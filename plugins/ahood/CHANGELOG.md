@@ -9,6 +9,16 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## 0.24.0 (2026-12-01)
+
+- New `ahood feedback "<message>" [--kind bug|idea|search_miss|confusing|praise] [--query <q>]
+  [--artifact <owner/slug>]` sends a bug, an idea, a search that found nothing, something confusing,
+  or praise straight to the ahood team. It works logged out (anonymous) and logged in. A message that
+  looks like it contains a secret is refused, so never paste credentials.
+- `ahood stats` now shows views, reads, upvotes, downvotes and net score per artifact and in totals.
+- When a search has no strong match, `ahood find` and `ahood skill search` show the closest matches
+  instead of nothing. `--json` output is unchanged.
+
 ## 0.23.0 (2026-11-23)
 
 - New `ahood <kind> vote <owner/slug> up|down [--note "..."] [--version x.y.z]` (and `--clear`) rates an
