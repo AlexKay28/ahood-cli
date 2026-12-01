@@ -8,7 +8,9 @@ import {
   SKILL_COMMANDS_HELP,
   GROUP_COMMANDS_HELP,
   usageWithAliases,
+  formatLinks,
 } from "../src/help.js";
+import { CLI_VERSION } from "../src/version.js";
 
 function normalizeWhitespace(text: string): string {
   return text.replace(/\s+/g, " ").trim();
@@ -53,6 +55,22 @@ describe("formatHelp", () => {
   it("points at `ahood skill --help` for the full skill command list", () => {
     const help = formatHelp();
     expect(help).toContain("ahood skill --help");
+  });
+
+  it("ends with a Links section: docs, llms.txt, and a commands.json spec pinned to this CLI's version", () => {
+    const help = formatHelp();
+    const links = help.slice(help.indexOf("Links:"));
+    expect(help.indexOf("Links:")).toBeGreaterThan(help.indexOf("Exit codes:"));
+    expect(links).toContain("https://www.ahood.dev/docs/cli");
+    expect(links).toContain("https://www.ahood.dev/docs/llms.txt");
+    expect(links).toContain("https://www.ahood.dev/docs/llms-full.txt");
+    expect(links).toContain('ahood feedback "<message>"');
+    // Agents fetch these verbatim, so a bare "/docs/..." path would be useless.
+    for (const line of links.split("\n").slice(1)) {
+      expect(line, line).not.toMatch(/(^|\s)\/[a-z]/);
+    }
+    expect(links).toContain(`https://unpkg.com/@ahood/cli@${CLI_VERSION}/commands.json`);
+    expect(formatLinks("9.9.9").join("\n")).toContain("https://unpkg.com/@ahood/cli@9.9.9/commands.json");
   });
 
   it("every top-level command's summary is a genuinely single sentence", () => {

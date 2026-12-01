@@ -21,6 +21,7 @@
 // <command>` / `ahood skill <verb> --help`. Keep `summary` self-contained --
 // it must not depend on the reader having also seen `desc`.
 import { KINDS, type CliKind } from "./kind-info.js";
+import { CLI_VERSION } from "./version.js";
 
 export type CommandHelp = { usage: string; summary: string; desc: string; flags?: string[]; examples?: string[] };
 
@@ -1211,6 +1212,25 @@ export function formatSnapHelp(): string {
 // full, plus a single summary line each pointing at `ahood skill --help`,
 // `ahood group --help`, and `ahood snap --help` for their (much longer)
 // entity command lists.
+// Agents read `ahood help` to orient themselves, so it ends with where to go
+// next. The spec URL is pinned to this binary's version: commands.json ships in
+// the npm package and is generated from this file, so an agent reading it sees
+// exactly the commands its own CLI accepts, not whatever main has since grown.
+export function formatLinks(version: string = CLI_VERSION): string[] {
+  return [
+    "Links:",
+    "  Docs                 https://www.ahood.dev/docs",
+    "  CLI reference        https://www.ahood.dev/docs/cli",
+    `  CLI spec (JSON)      https://unpkg.com/@ahood/cli@${version}/commands.json`,
+    "  Docs for agents      https://www.ahood.dev/docs/llms.txt",
+    "  Docs, full text      https://www.ahood.dev/docs/llms-full.txt",
+    "  REST API             https://www.ahood.dev/docs/api",
+    "  MCP server           https://www.ahood.dev/docs/mcp",
+    "  Browse the registry  https://www.ahood.dev/browse",
+    '  Send feedback        ahood feedback "<message>" (or https://www.ahood.dev/feedback)',
+  ];
+}
+
 export function formatHelp(): string {
   const skillGroupUsage = "ahood skill <command>";
   const skillGroupSummary =
@@ -1274,6 +1294,6 @@ export function formatHelp(): string {
     "            4 authentication required or rejected, 5 not found,",
     "            6 network/transport error or upstream server (5xx) error.",
     "",
-    "Full reference: https://www.ahood.dev/docs",
+    ...formatLinks(),
   ].join("\n");
 }
