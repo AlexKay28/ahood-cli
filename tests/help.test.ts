@@ -63,7 +63,12 @@ describe("formatHelp", () => {
     expect(help.indexOf("Links:")).toBeGreaterThan(help.indexOf("Exit codes:"));
     expect(links).toContain("https://www.ahood.dev/docs/cli");
     expect(links).toContain("https://www.ahood.dev/docs/llms.txt");
+    expect(links).toContain("https://www.ahood.dev/docs/llms-full.txt");
     expect(links).toContain('ahood feedback "<message>"');
+    // Agents fetch these verbatim, so a bare "/docs/..." path would be useless.
+    for (const line of links.split("\n").slice(1)) {
+      expect(line, line).not.toMatch(/(^|\s)\/[a-z]/);
+    }
     expect(links).toContain(`https://unpkg.com/@ahood/cli@${CLI_VERSION}/commands.json`);
     expect(formatLinks("9.9.9").join("\n")).toContain("https://unpkg.com/@ahood/cli@9.9.9/commands.json");
   });
