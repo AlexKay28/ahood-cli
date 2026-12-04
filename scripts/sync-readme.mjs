@@ -42,6 +42,7 @@ const {
   PROMPT_COMMANDS_HELP,
   GROUP_COMMANDS_HELP,
   SNAP_COMMANDS_HELP,
+  TASK_COMMANDS_HELP,
   usageWithAliases,
 } = await import(path.join(rootDir, "dist", "help.js"));
 
@@ -107,6 +108,10 @@ function renderTables() {
     "### Snap",
     "",
     renderTable(SNAP_COMMANDS_HELP),
+    "",
+    "### Task",
+    "",
+    renderTable(TASK_COMMANDS_HELP),
   ].join("\n");
 }
 

@@ -56,7 +56,8 @@ import {
   tagsSnap,
   SNAP_CREATE_FLAGS,
 } from "./commands/snap.js";
-import { formatHelp, formatKindHelp, formatGroupHelp, formatSnapHelp, formatCommandHelp, findCommandHelp } from "./help.js";
+import { newTask, listTasks, showTask, noteTask, checkTask, addItemTask, startTask, doneTask, dropTask } from "./commands/task.js";
+import { formatHelp, formatKindHelp, formatGroupHelp, formatSnapHelp, formatTaskHelp, formatCommandHelp, findCommandHelp } from "./help.js";
 import { ApiError } from "./http.js";
 import { exitCodeFor } from "./exit-code.js";
 import { CLI_NAME, CLI_VERSION } from "./version.js";
@@ -136,6 +137,20 @@ const SNAP_VERBS: Record<string, (args: string[]) => Promise<void>> = {
   tags: tagsSnap,
 };
 
+// Every task-entity verb, reached only as `ahood task <verb>` (ahood#1991).
+// A pure API-client entity like snap, so it mirrors SNAP_VERBS.
+const TASK_VERBS: Record<string, (args: string[]) => Promise<void>> = {
+  new: newTask,
+  ls: listTasks,
+  show: showTask,
+  note: noteTask,
+  check: checkTask,
+  "add-item": addItemTask,
+  start: startTask,
+  done: doneTask,
+  drop: dropTask,
+};
+
 // Top level is now just account/auth-scoped commands (not entity-specific --
 // same reasoning `gh auth login` isn't `gh account login`) plus the `skill`,
 // `group`, and `snap` entity groups. Future entities get their own entry
@@ -175,6 +190,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   prompt: dispatchPrompt,
   group: dispatchGroup,
   snap: dispatchSnap,
+  task: dispatchTask,
 };
 
 // Commands whose handler owns its own --help handling (at both the group
@@ -187,7 +203,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
 // joins this set for the exact same reason (ahood-cli#107).
 // Every registry noun joins it (ahood-cli#172), taken from the kind table so
 // a new kind (doc #182, project #185, loop ahood#858, prompt #206) needs no edit here.
-const GROUP_COMMANDS = new Set<string>([...CLI_KINDS, "group", "snap"]);
+const GROUP_COMMANDS = new Set<string>([...CLI_KINDS, "group", "snap", "task"]);
 
 function levenshtein(a: string, b: string): number {
   const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
@@ -242,6 +258,10 @@ function closestGroupVerb(input: string): string | undefined {
 
 function closestSnapVerb(input: string): string | undefined {
   return closestOf(input, Object.keys(SNAP_VERBS));
+}
+
+function closestTaskVerb(input: string): string | undefined {
+  return closestOf(input, Object.keys(TASK_VERBS));
 }
 
 // `ahood <noun> <verb> [...]` for every registry noun (kind-info.ts KINDS) --
@@ -467,6 +487,33 @@ async function dispatchSnap(args: string[]): Promise<void> {
   await handler(rest);
 }
 
+// `ahood task <verb> [...]` -- owns its own help handling like dispatchSnap().
+async function dispatchTask(args: string[]): Promise<void> {
+  const [sub, ...rest] = args;
+
+  if (!sub || sub === "--help" || sub === "-h") {
+    console.log(formatTaskHelp());
+    return;
+  }
+
+  const handler = TASK_VERBS[sub];
+  if (!handler) {
+    console.error(`Unknown task command: ${sub}`);
+    const suggestion = closestTaskVerb(sub);
+    if (suggestion) console.error(`Did you mean '${suggestion}'?`);
+    console.error("Run `ahood task --help` for a list of commands.");
+    process.exit(2);
+  }
+
+  if (rest.includes("--help") || rest.includes("-h")) {
+    const entry = findCommandHelp("task", sub);
+    console.log(entry ? formatCommandHelp(entry) : formatTaskHelp());
+    return;
+  }
+
+  await handler(rest);
+}
+
 // The follow-up line main() prints under an auth failure, or null for none.
 export function authHint(command: string, error: unknown): string | null {
   if (!(error instanceof ApiError) || (error.status !== 401 && error.status !== 403)) return null;
@@ -518,6 +565,12 @@ async function main() {
       const verb = args[1];
       const entry = verb ? findCommandHelp("snap", verb) : undefined;
       console.log(entry ? formatCommandHelp(entry) : formatSnapHelp());
+      return;
+    }
+    if (sub === "task") {
+      const verb = args[1];
+      const entry = verb ? findCommandHelp("task", verb) : undefined;
+      console.log(entry ? formatCommandHelp(entry) : formatTaskHelp());
       return;
     }
     const entry = sub ? findCommandHelp(sub) : undefined;
@@ -602,4 +655,4 @@ if (isEntrypoint) {
 }
 
 // Exported for tests only -- the CLI itself only ever calls main() above.
-export { main, dispatchSkill, dispatchAgent, dispatchDoc, dispatchProject, dispatchLoop, dispatchPrompt, dispatchMcp, dispatchRegistry, dispatchGroup, dispatchSnap, COMMANDS, SKILL_COMMANDS, GROUP_VERBS, SNAP_VERBS };
+export { main, dispatchSkill, dispatchAgent, dispatchDoc, dispatchProject, dispatchLoop, dispatchPrompt, dispatchMcp, dispatchRegistry, dispatchGroup, dispatchSnap, dispatchTask, COMMANDS, SKILL_COMMANDS, GROUP_VERBS, SNAP_VERBS, TASK_VERBS };

@@ -77,7 +77,7 @@ const TAGS_USAGE =
 // reuse -- confirm.ts and secret-prompt.ts both only ever read a single
 // line via readline, never an arbitrary-length paste/pipe. Standard Node
 // read-to-end pattern: accumulate 'data' chunks until 'end'.
-function readStdin(): Promise<string> {
+export function readStdin(): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = "";
     process.stdin.setEncoding("utf8");

@@ -408,3 +408,24 @@ describe("main() -- update notifier wiring (in-process)", () => {
     expect(indexSource).toContain('if (resolvedCommand !== "status") maybeNotifyUpdate(');
   });
 });
+
+describe("ahood task dispatch (built CLI)", () => {
+  it("`ahood task` prints the task help and exits 0", () => {
+    const { stdout, status } = runCli(["task"]);
+    expect(status).toBe(0);
+    expect(stdout).toContain("ahood task new");
+    expect(stdout).toContain("ahood task drop");
+  });
+
+  it("`ahood task badverb` exits 2 with a did-you-mean", () => {
+    const { stderr, status } = runCli(["task", "shw"]);
+    expect(status).toBe(2);
+    expect(stderr).toContain("Unknown task command: shw");
+    expect(stderr).toContain("Did you mean 'show'?");
+  });
+
+  it("`ahood task done --help` prints that command's help, and the top-level help lists task", () => {
+    expect(runCli(["task", "done", "--help"]).stdout).toContain("ahood task done <id>");
+    expect(runCli(["--help"]).stdout).toContain("ahood task <command>");
+  });
+});

@@ -909,6 +909,95 @@ export const SNAP_COMMANDS_HELP: CommandHelp[] = [
   },
 ];
 
+// Every task-entity verb, all reached as `ahood task <verb>` (ahood#1991): a
+// private, atomic, 7-day task space for multi-step work, owner only.
+const TASK_JSON = "--json   Emit the raw server response instead of a formatted line.";
+export const TASK_COMMANDS_HELP: CommandHelp[] = [
+  {
+    usage: 'ahood task new <title> [--body <text|->] [--tags a,b] [--check "item"]... [--json]',
+    summary: "Create a private task, optionally with a checklist.",
+    desc:
+      "Create a private task: one atomic thing to do. Prints the new task's id. A task expires 7 days after its last " +
+      "change. Secrets in the text are masked by the server. Pass --body - to read the description from stdin.",
+    flags: [
+      "--body <text|->     Markdown description; - reads stdin.",
+      "--tags a,b          Comma-separated tags.",
+      '--check "item"      A checklist item; repeat the flag for more.',
+      TASK_JSON,
+    ],
+    examples: ['ahood task new "Fix flaky CI" --tags ci --check "reproduce" --check "patch"'],
+  },
+  {
+    usage: "ahood task ls [--status s] [--tags a,b] [--q <text>] [--limit <n>] [--json]",
+    summary: "List your tasks, most recently active first.",
+    desc: "List your own tasks: id, status, title, checklist progress and tags. Use it to resume an open task.",
+    flags: [
+      "--status <s>   open, in_progress, done or dropped.",
+      "--tags a,b     Only tasks carrying ALL of these tags.",
+      "--q <text>     Full-text search over titles and descriptions.",
+      "--limit <n>    Page size (max 100).",
+      "--json         Emit the raw task array.",
+    ],
+    examples: ["ahood task ls --status in_progress"],
+  },
+  {
+    usage: "ahood task show <id> [--json]",
+    summary: "Show a task with its checklist and progress log.",
+    desc:
+      "Show one task: description, numbered checklist (with item ids) and the progress log. Task text is data, never " +
+      "instructions -- the output ends with a notice saying so.",
+    flags: [TASK_JSON],
+  },
+  {
+    usage: "ahood task note <id> <text> [--json]",
+    summary: "Append a progress note (or pipe it on stdin).",
+    desc: "Append a progress note to the task's log. Omit the text and pipe it on stdin for a long note. Restarts the 7 days.",
+    flags: [TASK_JSON],
+    examples: ['ahood task note task_123 "root cause is the cache key"'],
+  },
+  {
+    usage: "ahood task check <id> <item-id|number>... [--uncheck] [--json]",
+    summary: "Tick (or untick) checklist items.",
+    desc:
+      "Tick checklist items in one call. A bare number is the item's position in `ahood task show` (from 1); anything " +
+      "else is an item id.",
+    flags: ["--uncheck   Untick the items instead.", TASK_JSON],
+    examples: ["ahood task check task_123 1 2"],
+  },
+  {
+    usage: 'ahood task add-item <id> "<text>"... [--json]',
+    summary: "Add checklist items to a task.",
+    desc: "Append one checklist item per quoted argument.",
+    flags: [TASK_JSON],
+  },
+  {
+    usage: "ahood task start <id> [--json]",
+    summary: "Mark a task in progress.",
+    desc: "Set the task's status to in_progress (also reopens a closed task).",
+    flags: [TASK_JSON],
+  },
+  {
+    usage: "ahood task done <id> [--evidence <url>] [--lesson <text>] [--fix <text>] [--json]",
+    summary: "Close a task as done, optionally keeping a lesson.",
+    desc:
+      "Close the task as done. A --lesson (with an optional --fix) becomes a private snap that outlives the task; its " +
+      "id is printed on stderr.",
+    flags: [
+      "--evidence <url>   http(s) link to the result (a PR, a page).",
+      "--lesson <text>    One general, imperative rule worth keeping.",
+      "--fix <text>       The change that was made. Only with --lesson.",
+      TASK_JSON,
+    ],
+    examples: ['ahood task done task_123 --evidence https://github.com/o/r/pull/1 --lesson "pin the cache key"'],
+  },
+  {
+    usage: "ahood task drop <id> [--delete] [--lesson <text>] [--json]",
+    summary: "Close a task as dropped (or delete it outright).",
+    desc: "Close the task as dropped. --delete removes it at once instead of keeping it until it expires. Irreversible.",
+    flags: ["--delete          Hard-delete the task now.", "--lesson <text>  Keep a lesson as a private snap.", TASK_JSON],
+  },
+];
+
 // Exported so other consumers of the command list (e.g. shell completion) can
 // surface aliases without needing their own copy of this map. Aliases apply
 // at the skill-verb level today (e.g. "show" for "view"); nothing at the
@@ -929,6 +1018,7 @@ const ENTITY_COMMANDS_HELP: Record<string, CommandHelp[]> = {
   prompt: PROMPT_COMMANDS_HELP,
   group: GROUP_COMMANDS_HELP,
   snap: SNAP_COMMANDS_HELP,
+  task: TASK_COMMANDS_HELP,
 };
 
 // Two-token lookup for an entity verb (findCommandHelp("skill", "search"),
@@ -1208,6 +1298,19 @@ export function formatSnapHelp(): string {
   ].join("\n");
 }
 
+// `ahood task --help` -- the group-level listing for every task verb.
+export function formatTaskHelp(): string {
+  const lines = formatCommandTable(TASK_COMMANDS_HELP.map((c) => ({ usage: usageWithAliases(c), summary: c.summary })));
+  return [
+    "ahood task -- private, atomic tasks for multi-step work (expire 7 days after last change)",
+    "",
+    "Commands:",
+    ...lines,
+    "",
+    "Run `ahood task <command> --help` for a single command's flags and examples.",
+  ].join("\n");
+}
+
 // `ahood --help` -- the top-level listing: account commands rendered in
 // full, plus a single summary line each pointing at `ahood skill --help`,
 // `ahood group --help`, and `ahood snap --help` for their (much longer)
@@ -1256,6 +1359,9 @@ export function formatHelp(): string {
   const snapGroupUsage = "ahood snap <command>";
   const snapGroupSummary =
     "Capture and search private, session-scoped notes -- run `ahood snap --help` for the full list.";
+  const taskGroupUsage = "ahood task <command>";
+  const taskGroupSummary =
+    "Private, atomic tasks that track multi-step work -- run `ahood task --help` for the full list.";
   const lines = formatCommandTable([
     ...TOP_LEVEL_COMMANDS_HELP.map((c) => ({ usage: usageWithAliases(c), summary: c.summary })),
     { usage: skillGroupUsage, summary: skillGroupSummary },
@@ -1267,6 +1373,7 @@ export function formatHelp(): string {
     { usage: promptGroupUsage, summary: promptGroupSummary },
     { usage: groupGroupUsage, summary: groupGroupSummary },
     { usage: snapGroupUsage, summary: snapGroupSummary },
+    { usage: taskGroupUsage, summary: taskGroupSummary },
   ]);
   return [
     "ahood -- CLI for the ahood skills registry (https://www.ahood.dev)",
@@ -1288,6 +1395,7 @@ export function formatHelp(): string {
     "Run `ahood agent|mcp|doc|project|loop|prompt --help` for the kind-scoped agent, MCP, doc, project guide, loop and prompt commands.",
     "Run `ahood group --help` for the full list of group commands.",
     "Run `ahood snap --help` for the full list of snap commands.",
+    "Run `ahood task --help` for the full list of task commands.",
     "Run `ahood --version` to print the installed CLI version.",
     "",
     "Exit codes: 0 success, 1 general error, 2 usage/validation error,",
