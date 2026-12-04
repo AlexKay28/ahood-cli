@@ -9,6 +9,7 @@ import {
   PROMPT_COMMANDS_HELP,
   GROUP_COMMANDS_HELP,
   SNAP_COMMANDS_HELP,
+  TASK_COMMANDS_HELP,
   COMMAND_ALIASES,
   type CommandHelp,
 } from "../help.js";
@@ -29,6 +30,7 @@ const NOUNS: Array<[string, CommandHelp[]]> = [
   ["prompt", PROMPT_COMMANDS_HELP],
   ["group", GROUP_COMMANDS_HELP],
   ["snap", SNAP_COMMANDS_HELP],
+  ["task", TASK_COMMANDS_HELP],
 ];
 
 function unique(names: string[]): string[] {

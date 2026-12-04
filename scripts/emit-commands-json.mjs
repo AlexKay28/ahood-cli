@@ -34,6 +34,7 @@ export const GROUPS = [
   ["prompt", "PROMPT_COMMANDS_HELP"],
   ["group", "GROUP_COMMANDS_HELP"],
   ["snap", "SNAP_COMMANDS_HELP"],
+  ["task", "TASK_COMMANDS_HELP"],
 ];
 
 // Aliases come from help.ts's own usageWithAliases (the token it rewrites to

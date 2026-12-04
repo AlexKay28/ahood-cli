@@ -604,6 +604,20 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 | `ahood snap share <id> [--json]` | Mint (or return the existing) shareable link for a snap. |
 | `ahood snap unshare <id> [--yes]` | Revoke a snap's share link (the snap itself is untouched; prompts for confirmation unless --yes is passed). |
 | `ahood snap tags <id> [tag ...] [--clear] [--json]` | Print a snap's tags, or replace them with the tags given. |
+
+### Task
+
+| Command | What it does |
+| --- | --- |
+| `ahood task new <title> [--body <text\|->] [--tags a,b] [--check "item"]... [--json]` | Create a private task, optionally with a checklist. |
+| `ahood task ls [--status s] [--tags a,b] [--q <text>] [--limit <n>] [--json]` | List your tasks, most recently active first. |
+| `ahood task show <id> [--json]` | Show a task with its checklist and progress log. |
+| `ahood task note <id> <text> [--json]` | Append a progress note (or pipe it on stdin). |
+| `ahood task check <id> <item-id\|number>... [--uncheck] [--json]` | Tick (or untick) checklist items. |
+| `ahood task add-item <id> "<text>"... [--json]` | Add checklist items to a task. |
+| `ahood task start <id> [--json]` | Mark a task in progress. |
+| `ahood task done <id> [--evidence <url>] [--lesson <text>] [--fix <text>] [--json]` | Close a task as done, optionally keeping a lesson. |
+| `ahood task drop <id> [--delete] [--lesson <text>] [--json]` | Close a task as dropped (or delete it outright). |
 <!-- COMMANDS_TABLE_END -->
 
 Run `ahood --help`, `ahood skill --help`, `ahood agent --help`, `ahood mcp --help`, `ahood group --help`, `ahood snap --help`, or `ahood <command> --help` (also `ahood help <command>` / `ahood help <skill|agent|mcp|group|snap> <verb>`) for the same reference — including per-command flags and examples — directly in your terminal. `ahood --version` prints the installed CLI version.
