@@ -9,6 +9,16 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## 0.26.0 (2026-12-05)
+
+- Tasks work offline: a task write that can't reach ahood is queued and `ahood task sync` sends it
+  later, in order. A task created offline gets a `local:<n>` id that later queued writes can use.
+- New `ahood task import --from claude|beads|github` copies Claude Code tasks, Beads issues or open
+  GitHub issues into ahood tasks (one way). `--dry-run` shows what would be created; an item is not
+  imported twice within 7 days.
+- `ahood task new` lists skills you used on your similar closed tasks ("Used in N of your similar
+  tasks"), once the ahood server supports it.
+
 ## 0.25.0 (2026-12-05)
 
 - New `ahood task new | ls | show | note | check | add-item | start | done | drop` keeps a private,
