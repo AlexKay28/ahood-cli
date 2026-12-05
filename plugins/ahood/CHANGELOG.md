@@ -9,6 +9,17 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## 0.25.0 (2026-12-05)
+
+- New `ahood task new | ls | show | note | check | add-item | start | done | drop` keeps a private,
+  atomic task (title, description, checklist, progress log, tags) that you and your agents can pick
+  up from anywhere, no GitHub project needed. A task expires 7 days after its last change. `done
+  --lesson` turns what you learned into a snap. Secrets in task text are masked by the server, but
+  never put them there.
+- The using-ahood skill now tells agents to resume or create a task for multi-step work, log
+  progress, and close it with evidence and a lesson.
+- `ahood help` links to ahood.dev and prints a CLI spec pinned to the installed version.
+
 ## 0.24.0 (2026-12-01)
 
 - New `ahood feedback "<message>" [--kind bug|idea|search_miss|confusing|praise] [--query <q>]
