@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Generated from src/setup/templates/claude-plugin.ts's claudePluginSessionStartHook() by `npm run sync-plugin`; edit that function, not this file.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { extractNeedles, sessionFile, writeJson } from "./snap-signals.mjs";
 
 export const CACHE_FILE_ENV = "AHOOD_SESSION_START_CACHE_FILE";
 export const INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -32,11 +33,11 @@ export function isStale(cache, now = Date.now()) {
   return Number.isNaN(checkedAt) || now - checkedAt >= INTERVAL_MS;
 }
 
-/** Marks a SUCCESSFUL status run (ahood-cli#284: marking before it hid notices for 24h whenever a cold npx blew the budget). `owned` is the keys the server said are the user's own, for the artifact list. */
-function writeCache(path, owned) {
+/** Marks a SUCCESSFUL status run (ahood-cli#284: marking before it hid notices for 24h whenever a cold npx blew the budget). `owned` is the keys the server said are the user's own, for the artifact list; `consented` is whether the account consented to self-evolution, which the snap hooks read (ahood-cli#286). */
+function writeCache(path, owned, consented) {
   try {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ checked_at: new Date().toISOString(), owned }));
+    writeFileSync(path, JSON.stringify({ checked_at: new Date().toISOString(), owned, ...(typeof consented === "boolean" ? { consented } : {}) }));
   } catch {
     // Best-effort: no cache written just means the next session tries again.
   }
@@ -96,20 +97,20 @@ function readJson(path) {
 /** owner/slug@version from the project lockfile first, then ~/.ahood/installed.json; deduped, never throws. */
 export function collectArtifacts(cwd, env) {
   const seen = new Map();
-  const add = (owner, slug, version) => {
+  const add = (owner, slug, version, path) => {
     if (typeof owner !== "string" || typeof slug !== "string" || !owner || !slug) return;
     const key = (owner + "/" + slug).toLowerCase();
-    if (!seen.has(key)) seen.set(key, { key, ref: owner + "/" + slug, version: typeof version === "string" ? version : "" });
+    if (!seen.has(key)) seen.set(key, { key, ref: owner + "/" + slug, version: typeof version === "string" ? version : "", path: typeof path === "string" ? path : "" });
   };
   const lock = readJson(join(cwd, ".claude", "skills.lock.json"));
   if (lock && typeof lock === "object" && !Array.isArray(lock)) {
     for (const [ref, entry] of Object.entries(lock)) {
       const [owner, slug] = ref.split("/");
-      add(owner, slug, entry && entry.version);
+      add(owner, slug, entry && entry.version, join(cwd, ".claude", "skills", String(slug)));
     }
   }
   const installed = readJson(installedFile(env));
-  for (const item of installed && Array.isArray(installed.items) ? installed.items : []) if (item) add(item.owner, item.slug, item.version);
+  for (const item of installed && Array.isArray(installed.items) ? installed.items : []) if (item) add(item.owner, item.slug, item.version, item.installedPath);
   return [...seen.values()];
 }
 
@@ -123,6 +124,28 @@ export function describeArtifacts(artifacts, owned) {
   return "ahood artifacts in this session: " + named.join(", ") + (rest > 0 ? ", and " + rest + " more" : "") + ". Name the one you used if you snap; session context is attached automatically.";
 }
 
+const MAX_SKILL_TEXT = 100000;
+
+/** What an artifact's own text names: its SKILL.md (a skill directory) or the file itself. */
+function artifactText(path) {
+  try {
+    const target = statSync(path).isDirectory() ? join(path, "SKILL.md") : path;
+    return readFileSync(target, "utf-8").slice(0, MAX_SKILL_TEXT);
+  } catch {
+    return "";
+  }
+}
+
+/** Leaves the failure hook this session's owned artifacts and the commands and paths each one names (ahood-cli#286). Best effort. */
+function saveSessionOwned(sessionId, artifacts, owned, env) {
+  if (!sessionId) return;
+  const mine = new Set((owned || []).map((k) => String(k).toLowerCase()));
+  const list = artifacts
+    .filter((a) => mine.has(a.key))
+    .map((a) => ({ ref: a.ref, needles: a.path ? extractNeedles(artifactText(a.path)) : [] }));
+  writeJson(sessionFile(env, "session", sessionId), { owned: list });
+}
+
 function ownedKeys(status) {
   return Array.isArray(status.items) ? status.items.filter((i) => i && i.is_owner).map((i) => i.owner + "/" + i.slug) : [];
 }
@@ -133,19 +156,23 @@ export function decide(input, env) {
   const path = cachePath(env);
   const cache = readCache(path);
   let owned = cache && Array.isArray(cache.owned) ? cache.owned : [];
+  let consented = cache && typeof cache.consented === "boolean" ? cache.consented : undefined;
   const parts = [];
   if (isStale(cache)) {
     // At most once per 24h, and only a status run that answered counts as the check.
     const status = runStatus(env);
     if (status) {
       owned = ownedKeys(status);
-      writeCache(path, owned);
+      consented = status.plan && typeof status.plan.consented === "boolean" ? status.plan.consented : undefined;
+      writeCache(path, owned, consented);
       const notice = buildContext(status);
       if (notice) parts.push(notice);
     }
   }
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
-  const list = describeArtifacts(collectArtifacts(cwd, env), owned);
+  const artifacts = collectArtifacts(cwd, env);
+  saveSessionOwned(input.session_id, artifacts, owned, env);
+  const list = describeArtifacts(artifacts, owned);
   if (list) parts.push(list);
   if (parts.length === 0) return null;
   return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: parts.join("\n") } };

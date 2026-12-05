@@ -28,10 +28,16 @@ const stop = (extra: Record<string, unknown> = {}) => ({
 });
 
 describe("hooks/hooks.json", () => {
-  it("registers exactly SessionStart and Stop, each one command hook running its own bundled script", () => {
+  it("registers exactly SessionStart, UserPromptSubmit, PostToolUseFailure and Stop, each one command hook running its own bundled script", () => {
     const config = JSON.parse(readFileSync(join(PLUGIN, "hooks", "hooks.json"), "utf-8"));
     expect(Object.keys(config)).toEqual(["hooks"]);
-    expect(Object.keys(config.hooks).sort()).toEqual(["SessionStart", "Stop"]);
+    expect(Object.keys(config.hooks).sort()).toEqual(["PostToolUseFailure", "SessionStart", "Stop", "UserPromptSubmit"]);
+    expect(config.hooks.UserPromptSubmit[0].hooks).toEqual([
+      { type: "command", command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/correction-flag.mjs"', timeout: 5 },
+    ]);
+    expect(config.hooks.PostToolUseFailure[0].hooks).toEqual([
+      { type: "command", command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/failure-flag.mjs"', timeout: 5 },
+    ]);
     expect(config.hooks.Stop).toHaveLength(1);
     const [stopGroup] = config.hooks.Stop;
     expect(stopGroup.matcher).toBeUndefined(); // Stop takes no matcher
@@ -308,11 +314,15 @@ describe("hooks/snap-prompt.mjs", () => {
     expect(bad.stdout).toBe("");
   });
 
-  it("cannot reach the network or run the CLI: it imports node:fs, node:os, node:path and node:url only", () => {
-    const source = readFileSync(SCRIPT, "utf-8");
-    const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
-    expect(imports.sort()).toEqual(["node:fs", "node:os", "node:path", "node:url"]);
-    expect(source).not.toMatch(/\bfetch\(|node:http|node:https|node:net|child_process|import\(/);
+  it("cannot reach the network or run the CLI: the snap hooks import node:fs, node:os, node:path, node:url and their own snap-signals.mjs only", () => {
+    const allowed = new Set(["node:fs", "node:os", "node:path", "node:url", "./snap-signals.mjs"]);
+    for (const name of ["snap-prompt.mjs", "snap-signals.mjs", "correction-flag.mjs", "failure-flag.mjs"]) {
+      const source = readFileSync(join(PLUGIN, "hooks", name), "utf-8");
+      const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+      expect(imports.length, name).toBeGreaterThan(0);
+      for (const imported of imports) expect(allowed.has(imported), `${name} imports ${imported}`).toBe(true);
+      expect(source, name).not.toMatch(/\bfetch\(|node:http|node:https|node:net|child_process|import\(/);
+    }
   });
 });
 
