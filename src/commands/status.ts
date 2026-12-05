@@ -6,9 +6,10 @@ import { UsageError } from "../usage-error.js";
 import { itemKey, migrateProjectLockfileOrWarn, readInstalled, type InstalledItem } from "../installed.js";
 import { reconcileLockfileSkillId } from "../lockfile.js";
 import { LOCKFILE_PATH } from "../spec.js";
+import { fetchEvolutionOverview, formatEvolutionNotes, formatEvolutionRows, type EvolutionOverview } from "./evolution.js";
 import { highestSeverityNotice, maybeNotifyUpdate, noticeAnnouncementLine, type CliNotice } from "../update-notifier.js";
 
-const USAGE = "Usage: ahood status [--json]";
+const USAGE = "Usage: ahood status [--json] [--no-evolution]";
 
 // web #1552 step 4 / #1554 step 2 (ahood_status, now shipped on origin/dev
 // e6601682 -- lib/status/installed.ts, lib/client-versions.ts's
@@ -235,11 +236,17 @@ function stateOf(r: StatusRow): string {
 }
 
 export async function status(args: string[]): Promise<void> {
-  const leftover = unrecognizedArgs(args, ["--json"], []);
+  const leftover = unrecognizedArgs(args, ["--json", "--no-evolution"], []);
   if (leftover.length > 0) throw new UsageError(`Unknown argument: ${leftover[0]}\n${USAGE}`);
   const json = args.includes("--json");
 
-  const { rows, plan, ahood, notices } = await loadStatusRows();
+  // ahood-cli#285: the evolution block is the server's view of every owned
+  // artifact, not just those installed here. Best effort: a failure leaves
+  // `evolution` null and the installed-only block below.
+  const [{ rows, plan, ahood, notices }, evolution] = await Promise.all([
+    loadStatusRows(),
+    args.includes("--no-evolution") || process.env.AHOOD_STATUS_NO_EVOLUTION === "1" ? Promise.resolve(null) : fetchEvolutionOverview().catch((): EvolutionOverview | null => null),
+  ]);
   // ahood#1552 step 5: status sees the server's own `ahood.client` block (if
   // and when the server sends one -- optional, see AhoodStatusBlock above),
   // so it calls the shared notifier directly with that fresher data instead
@@ -254,11 +261,12 @@ export async function status(args: string[]): Promise<void> {
   const notice = json ? null : highestSeverityNotice(notices);
   if (notice) console.error(noticeAnnouncementLine(notice));
   if (json) {
-    console.log(JSON.stringify({ items: rows, plan, ahood, notices }));
+    console.log(JSON.stringify({ items: rows, plan, ahood, notices, evolution }));
     return;
   }
   if (rows.length === 0) {
     console.log("Nothing installed with ahood yet. Install something with `ahood skill add <owner>/<slug>`.");
+    printServerEvolution(evolution);
     return;
   }
 
@@ -280,11 +288,26 @@ export async function status(args: string[]): Promise<void> {
     console.log(`${itemKey(r)}: files missing from ${r.installed_path} -- reinstall with \`ahood ${r.kind ?? "skill"} add ${itemKey(r)}\`.`);
   }
 
+  if (evolution) return printServerEvolution(evolution);
+  printInstalledEvolution(rows, plan);
+}
+
+/** The evolution block from the server's owner view; says nothing when the account owns nothing enrolled. */
+function printServerEvolution(evolution: EvolutionOverview | null): void {
+  if (!evolution || (evolution.artifacts.length === 0 && evolution.not_enrolled === 0)) return;
+  console.log("");
+  console.log("Your artifacts (self-evolution):");
+  for (const l of evolution.artifacts.length > 0 ? formatEvolutionRows(evolution) : []) console.log(`  ${l}`);
+  for (const n of formatEvolutionNotes(evolution)) console.log(`  ${n}`);
+}
+
+/** The pre-#285 block, built from installed.json only: used when the server's owner view could not be read. */
+function printInstalledEvolution(rows: StatusRow[], plan: ServerStatus["plan"] | null): void {
   const own = new Map<string, StatusRow>();
   for (const r of rows) if (r.is_owner && r.evolution && !own.has(itemKey(r))) own.set(itemKey(r), r);
   if (own.size === 0) return;
   console.log("");
-  console.log("Your artifacts (self-evolution):");
+  console.log("Your artifacts (self-evolution; installed here only -- the registry list was unavailable):");
   let pending = 0;
   for (const [key, r] of own) {
     const e = r.evolution!;

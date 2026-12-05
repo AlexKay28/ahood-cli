@@ -45,7 +45,7 @@ function writeCache(path, owned) {
 /** Runs the pinned CLI's `status --json`, at most BUDGET_MS; null on any failure (no token, no network, a non-zero exit, a malformed response). */
 export function runStatus(env) {
   try {
-    const out = execFileSync(ARGV[0], ARGV.slice(1), { timeout: BUDGET_MS, encoding: "utf-8", env, stdio: ["ignore", "pipe", "ignore"] });
+    const out = execFileSync(ARGV[0], ARGV.slice(1), { timeout: BUDGET_MS, encoding: "utf-8", env: { ...env, AHOOD_STATUS_NO_EVOLUTION: "1" }, stdio: ["ignore", "pipe", "ignore"] });
     return JSON.parse(out);
   } catch {
     return null;

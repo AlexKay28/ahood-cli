@@ -12,6 +12,7 @@ import { KINDS, strictKind, type KindScope } from "../kinds.js";
 // list-mine". No owner argument or other filtering; that's out of scope
 // for the rename.
 type OwnSkill = {
+  id?: string;
   slug: string;
   name: string;
   tagline: string | null;

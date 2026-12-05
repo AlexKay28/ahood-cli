@@ -24,6 +24,7 @@ import { status } from "./commands/status.js";
 import { sync } from "./commands/sync.js";
 import { pin, unpin } from "./commands/pin.js";
 import { review } from "./commands/review.js";
+import { evolution } from "./commands/evolution.js";
 import { find } from "./commands/find.js";
 import { stats } from "./commands/stats.js";
 import { feedback } from "./commands/feedback.js";
@@ -169,6 +170,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   pin,
   unpin,
   review,
+  evolution,
   // ahood#1019: the discovery and owner verbs the /ahood plugin commands call.
   // `find` is `skill search` across kinds with --kind/--sort (one request,
   // search.ts); `try` IS `ahood skill read` (the legacy, any-kind handler,
