@@ -618,6 +618,8 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 | `ahood task start <id> [--json]` | Mark a task in progress. |
 | `ahood task done <id> [--evidence <url>] [--lesson <text>] [--fix <text>] [--json]` | Close a task as done, optionally keeping a lesson. |
 | `ahood task drop <id> [--delete] [--lesson <text>] [--json]` | Close a task as dropped (or delete it outright). |
+| `ahood task sync [--json]` | Replay task writes queued while offline. |
+| `ahood task import --from claude\|beads\|github [--list <dir\|id>] [--path <issues.jsonl>] [--repo owner/name] [--label x] [--include-done] [--dry-run] [--json]` | Create tasks from Claude Code Tasks, Beads or GitHub issues (one-way). |
 <!-- COMMANDS_TABLE_END -->
 
 Run `ahood --help`, `ahood skill --help`, `ahood agent --help`, `ahood mcp --help`, `ahood group --help`, `ahood snap --help`, or `ahood <command> --help` (also `ahood help <command>` / `ahood help <skill|agent|mcp|group|snap> <verb>`) for the same reference — including per-command flags and examples — directly in your terminal. `ahood --version` prints the installed CLI version.

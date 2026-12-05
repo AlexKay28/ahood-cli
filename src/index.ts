@@ -56,7 +56,8 @@ import {
   tagsSnap,
   SNAP_CREATE_FLAGS,
 } from "./commands/snap.js";
-import { newTask, listTasks, showTask, noteTask, checkTask, addItemTask, startTask, doneTask, dropTask } from "./commands/task.js";
+import { newTask, listTasks, showTask, noteTask, checkTask, addItemTask, startTask, doneTask, dropTask, syncTasks } from "./commands/task.js";
+import { importTasks } from "./commands/task-import.js";
 import { formatHelp, formatKindHelp, formatGroupHelp, formatSnapHelp, formatTaskHelp, formatCommandHelp, findCommandHelp } from "./help.js";
 import { ApiError } from "./http.js";
 import { exitCodeFor } from "./exit-code.js";
@@ -149,6 +150,8 @@ const TASK_VERBS: Record<string, (args: string[]) => Promise<void>> = {
   start: startTask,
   done: doneTask,
   drop: dropTask,
+  sync: syncTasks,
+  import: (args) => importTasks(args),
 };
 
 // Top level is now just account/auth-scoped commands (not entity-specific --

@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 type Credentials = { token: string };
 
-function credentialsDir(): string {
+export function credentialsDir(): string {
   return join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "ahood");
 }
 
