@@ -1586,7 +1586,7 @@
       "id": "snap",
       "commands": [
         {
-          "usage": "ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--json]",
+          "usage": "ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--no-context] [--json]",
           "summary": "Capture a new private snap, from an argument or piped stdin.",
           "desc": "Capture a new private snap. Pass the content as an argument, or omit it and pipe content on stdin (e.g. `echo \"...\" | ahood snap create`, or a piped heredoc) -- useful for capturing a whole session's worth of freeform text at once. Prints the new snap's id on success. An unrecognized flag is refused rather than folded into the note; pass content that itself starts with `--` after a bare `--`. The optional structured header (--failed, --worked, --fix, --lesson, --artifact) records what went wrong, what worked, the fix, the general lesson and which artifact it is about, so your artifacts' self-evolution can read them; `ahood snap --lesson ... <content>` (no verb) is the same command. On success the server also says whether this snap feeds that artifact's evolution -- printed on its own line -- and, if not, which of your artifacts are enrolled. Session context is attached automatically (which artifacts you used, the model, the git remote host/path and HEAD commit; credentials are never sent). A snap is private to you until you share it.",
           "flags": [
@@ -1598,6 +1598,7 @@
             "--artifact <owner/slug or slug>  The skill, agent or MCP server it is about (optionally @version). A bare slug of your own artifact also works. Repeat it: the first is the primary artifact, the rest are sent as other artifacts used in the session (owner/slug required).",
             "--used <owner/slug[@version]>  An artifact the session used; repeatable. Default: what is installed here (project lockfile + ~/.ahood/installed.json), at most 50.",
             "--model <id>               The model id this session ran on (or set AHOOD_MODEL).",
+            "--no-context               Send no repo/commit and no installed refs (or set AHOOD_SNAP_CONTEXT=0); the model and explicit --used stay.",
             "--json                     Emit {id, created_at} instead of just the bare id.",
             "--                         End of options: everything after it is content, verbatim."
           ],

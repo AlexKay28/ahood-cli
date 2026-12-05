@@ -234,6 +234,7 @@ import { extractNeedles, sessionFile, writeJson } from "./snap-signals.mjs";
 export const CACHE_FILE_ENV = "AHOOD_SESSION_START_CACHE_FILE";
 export const INTERVAL_MS = 24 * 60 * 60 * 1000;
 export const BUDGET_MS = 3000;
+export const FAILURE_BACKOFF_MS = 60 * 60 * 1000;
 const ARGV = ${SESSION_START_ARGV};
 const SEVERITY_RANK = { required: 2, action: 1, info: 0 };
 
@@ -251,8 +252,12 @@ export function readCache(path) {
   }
 }
 
+/** True when a status run is due: never run, older than 24h, or an old-format cache with no consent field (ahood-cli#292). A run that failed less than FAILURE_BACKOFF_MS ago is not retried. */
 export function isStale(cache, now = Date.now()) {
   if (!cache) return true;
+  const failedAt = Date.parse(cache.failed_at);
+  if (!Number.isNaN(failedAt) && now - failedAt < FAILURE_BACKOFF_MS) return false;
+  if (!("consented" in cache)) return true;
   const checkedAt = Date.parse(cache.checked_at);
   return Number.isNaN(checkedAt) || now - checkedAt >= INTERVAL_MS;
 }
@@ -261,9 +266,19 @@ export function isStale(cache, now = Date.now()) {
 function writeCache(path, owned, consented) {
   try {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ checked_at: new Date().toISOString(), owned, ...(typeof consented === "boolean" ? { consented } : {}) }));
+    writeFileSync(path, JSON.stringify({ checked_at: new Date().toISOString(), owned, consented: typeof consented === "boolean" ? consented : null }));
   } catch {
     // Best-effort: no cache written just means the next session tries again.
+  }
+}
+
+/** Records a FAILED status run (no token, offline, timeout) so the next sessions within FAILURE_BACKOFF_MS do not retry it; keeps what the last good run knew. */
+function writeFailure(path, cache) {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify({ ...(cache || {}), checked_at: cache?.checked_at ?? new Date(0).toISOString(), failed_at: new Date().toISOString() }));
+  } catch {
+    // Best-effort.
   }
 }
 
@@ -308,6 +323,9 @@ export function buildContext(status) {
 }
 
 export const MAX_LISTED_ARTIFACTS = 30;
+const REF_RE = /^[a-z0-9][a-z0-9._-]*\\/[a-z0-9][a-z0-9._-]*(@[0-9A-Za-z.+-]+)?$/i;
+const MAX_REF_LENGTH = 100;
+const MAX_COLLECTED = 50;
 const installedFile = (env) => env.AHOOD_INSTALLED_FILE || join(homedir(), ".ahood", "installed.json");
 
 function readJson(path) {
@@ -323,8 +341,9 @@ export function collectArtifacts(cwd, env) {
   const seen = new Map();
   const add = (owner, slug, version, path) => {
     if (typeof owner !== "string" || typeof slug !== "string" || !owner || !slug) return;
+    if (seen.size >= MAX_COLLECTED || slug.includes("@") || (owner + "/" + slug).length > MAX_REF_LENGTH || !REF_RE.test(owner + "/" + slug)) return;
     const key = (owner + "/" + slug).toLowerCase();
-    if (!seen.has(key)) seen.set(key, { key, ref: owner + "/" + slug, version: typeof version === "string" ? version : "", path: typeof path === "string" ? path : "" });
+    if (!seen.has(key)) seen.set(key, { key, ref: owner + "/" + slug, version: typeof version === "string" && version.length <= 50 && /^[0-9A-Za-z.+-]+$/.test(version) ? version : "", path: typeof path === "string" ? path : "" });
   };
   const lock = readJson(join(cwd, ".claude", "skills.lock.json"));
   if (lock && typeof lock === "object" && !Array.isArray(lock)) {
@@ -391,6 +410,8 @@ export function decide(input, env) {
       writeCache(path, owned, consented);
       const notice = buildContext(status);
       if (notice) parts.push(notice);
+    } else {
+      writeFailure(path, cache);
     }
   }
   const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();

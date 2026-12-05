@@ -41,10 +41,10 @@ describe("ahood status (ahood#979)", () => {
   });
   afterEach(() => env.restore());
 
-  it("with nothing installed, says so without calling the API (no login needed)", async () => {
+  it("with nothing installed, makes one best-effort call for consent/plan and still prints the empty state", async () => {
     const calls = stubMeApi(() => json({ error: "unexpected" }, 500));
     await status([]);
-    expect(calls).toEqual([]);
+    expect(calls).toHaveLength(1);
     expect(io.stdout()).toContain("Nothing installed with ahood yet");
   });
 

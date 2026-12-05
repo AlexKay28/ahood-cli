@@ -765,7 +765,8 @@ export async function planMcpUpdate(
   for (const variable of manifest.packages?.[0]?.environment_variables ?? []) {
     redactedEnv[variable.name] = "<redacted>";
     if (process.env[variable.name]) continue;
-    if (variable.is_secret ? !carried[variable.name] : variable.is_required) newPrompts.push(sanitizeForTerminal(variable.name));
+    // An optional secret the user never set is not a prompt (updateMcpEntry only warns about it).
+    if (variable.is_required && !(variable.is_secret && carried[variable.name])) newPrompts.push(sanitizeForTerminal(variable.name));
   }
   const currentEntry =
     typeof existingEntry === "object" && existingEntry !== null && Object.keys(carried).length > 0

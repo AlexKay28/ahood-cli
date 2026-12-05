@@ -834,7 +834,7 @@ export const GROUP_COMMANDS_HELP: CommandHelp[] = [
 export const SNAP_COMMANDS_HELP: CommandHelp[] = [
   {
     usage:
-      "ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--json]",
+      "ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--no-context] [--json]",
     summary: "Capture a new private snap, from an argument or piped stdin.",
     desc:
       "Capture a new private snap. Pass the content as an argument, or omit it and pipe content on stdin " +
@@ -860,6 +860,7 @@ export const SNAP_COMMANDS_HELP: CommandHelp[] = [
       "--used <owner/slug[@version]>  An artifact the session used; repeatable. Default: what is installed here " +
         "(project lockfile + ~/.ahood/installed.json), at most 50.",
       "--model <id>               The model id this session ran on (or set AHOOD_MODEL).",
+      "--no-context               Send no repo/commit and no installed refs (or set AHOOD_SNAP_CONTEXT=0); the model and explicit --used stay.",
       "--json                     Emit {id, created_at} instead of just the bare id.",
       "--                         End of options: everything after it is content, verbatim.",
     ],

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { evolution, friendlyEvolutionError } from "../src/commands/evolution.js";
 import { status } from "../src/commands/status.js";
 import { ApiError } from "../src/http.js";
@@ -229,10 +231,51 @@ describe("ahood evolution (overview) and status", () => {
     expect(JSON.parse(io.out[0]).evolution.artifacts).toHaveLength(1);
   });
 
+  it("a 404 from the trend endpoint is asked once, not once per row", async () => {
+    const calls = stubRegistry(({ method, path, body }) => {
+      if (path.startsWith("/api/v1/enhancements/artifacts/") && path.endsWith("/trend")) return { status: 404, body: { error: "Not found" } };
+      if (path === "/api/v1/me/status") {
+        const installed = (body as { installed: { owner: string; slug: string }[] }).installed;
+        return { body: { plan: { evolution_available: true, consented: true }, items: installed.map((i) => ({ owner: i.owner, slug: i.slug, status: "ok", kind: "skill", latest_version: "1.0.0", is_owner: true, evolution: { enabled: true, promotion_mode: "review", probe_mode: "off", pending_proposals: 0 } })) } };
+      }
+      return route("ok")({ method, path, body });
+    });
+    await evolution(["--json"]);
+    expect(calls.filter((c) => c.path.endsWith("/trend"))).toHaveLength(1);
+  });
+
+  it("enable/disable/mode/auto-enroll mark the hooks' status cache stale; consent given records it", async () => {
+    const cache = join(env.dir, "hook-cache.json");
+    process.env.AHOOD_SESSION_START_CACHE_FILE = cache;
+    try {
+      const fresh = { checked_at: new Date().toISOString(), owned: ["me/x"], consented: false };
+      const stale = () => Date.now() - Date.parse(JSON.parse(readFileSync(cache, "utf-8")).checked_at) > 25 * 3600 * 1000;
+      stubRegistry(({ method }) => ({ body: method === "POST" ? { consented: true, auto_enroll: true } : POLICY }));
+      for (const args of [["disable", "me/x"], ["mode", "me/x", "--probes", "shadow"], ["enable", "me/x"]]) {
+        writeFileSync(cache, JSON.stringify(fresh));
+        await evolution(args);
+        expect(stale()).toBe(true);
+        expect(JSON.parse(readFileSync(cache, "utf-8")).consented).toBe(false);
+      }
+      writeFileSync(cache, JSON.stringify(fresh));
+      await evolution(["enable", "me/x", "--give-consent"]);
+      expect(JSON.parse(readFileSync(cache, "utf-8"))).toMatchObject({ consented: true, owned: ["me/x"] });
+      expect(stale()).toBe(true);
+      // No cache file: nothing is created.
+      rmSync(cache);
+      await evolution(["disable", "me/x"]);
+      expect(existsSync(cache)).toBe(false);
+    } finally {
+      delete process.env.AHOOD_SESSION_START_CACHE_FILE;
+    }
+  });
+
   it("status --no-evolution skips the owner reads", async () => {
     const calls = stubRegistry(route("ok"));
     await status(["--json", "--no-evolution"]);
-    expect(calls).toEqual([]);
+    // Only the one status call that learns consent (nothing installed); no owner reads.
+    expect(calls.map((c) => c.path)).toEqual(["/api/v1/me/status"]);
     expect(JSON.parse(io.out[0]).evolution).toBeNull();
+    expect(JSON.parse(io.out[0]).plan).toEqual({ evolution_available: true, consented: true });
   });
 });

@@ -206,7 +206,16 @@ export async function loadStatusRows(): Promise<{
 }> {
   migrateProjectLockfileOrWarn();
   const items = readInstalled().items;
-  if (items.length === 0) return { items, rows: [], plan: null, ahood: null, notices: [] };
+  if (items.length === 0) {
+    // Nothing installed: one call still learns consent/plan (publish-only owners, the session hooks).
+    // Best effort -- an offline or logged-out run keeps the plain empty state.
+    const res = await apiJson<ServerStatus>("/api/v1/me/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ installed: [] }),
+    }).catch(() => null);
+    return { items, rows: [], plan: res?.plan ?? null, ahood: res?.ahood ?? null, notices: Array.isArray(res?.notices) ? res.notices : [] };
+  }
   const { byKey, plan, ahood, notices } = await fetchStatus(items);
   const mismatched = reconcileSkillIds(items, byKey);
   return {

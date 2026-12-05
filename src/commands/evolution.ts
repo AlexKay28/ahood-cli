@@ -1,3 +1,6 @@
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ApiError, apiJson } from "../http.js";
 import { confirmYesNo, isInteractive } from "../confirm.js";
 import { flagValue, unrecognizedArgs } from "../flags.js";
@@ -43,6 +46,23 @@ const jsonInit = (method: string, body?: unknown): RequestInit =>
 
 const policyPath = (owner: string, skill: string) =>
   `/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}/enhancement`;
+
+/** The status cache the plugin's SessionStart hook writes and the snap hooks read (same path rule as hooks/snap-signals.mjs). */
+export function consentCachePath(env: NodeJS.ProcessEnv = process.env): string {
+  return env.AHOOD_SESSION_START_CACHE_FILE || join(env.CLAUDE_PLUGIN_DATA || join(tmpdir(), "ahood-session-start"), "status-cache.json");
+}
+
+/** After a command that changes evolution state: marks an existing hook cache stale (the next session re-reads the server), and records consent at once when it is now known true. Best effort, never throws. */
+export function refreshConsentCache(consented?: true, env: NodeJS.ProcessEnv = process.env): void {
+  const path = consentCachePath(env);
+  try {
+    if (!existsSync(path)) return;
+    const cache = JSON.parse(readFileSync(path, "utf-8")) as Record<string, unknown>;
+    writeFileSync(path, JSON.stringify({ ...cache, checked_at: new Date(0).toISOString(), ...(consented ? { consented: true } : {}) }));
+  } catch {
+    // The hooks fall back to their own 24h refresh.
+  }
+}
 
 /** The server answers with an `error` string (and, for some failures, a `code`). Turns the ones an owner can act on into a usage error (exit 2) with plain words; anything else is rethrown untouched. */
 export function friendlyEvolutionError(error: unknown): unknown {
@@ -102,6 +122,7 @@ async function enable(args: string[]): Promise<void> {
   const body: Record<string, unknown> = { enabled: true };
   if (args.includes("--give-consent")) body.give_consent = true;
   const policy = await patchPolicy(owner, skill, body);
+  refreshConsentCache(args.includes("--give-consent") ? true : undefined);
   emit(json, { artifact: `${owner}/${skill}`, ...policy }, describePolicy(`${owner}/${skill}`, policy));
 }
 
@@ -110,6 +131,7 @@ async function disable(args: string[]): Promise<void> {
   const ref = oneRef(args, DISABLE_USAGE, ["--json"], []);
   const { owner, skill } = parseOwnerSkill(ref, DISABLE_USAGE);
   const policy = await patchPolicy(owner, skill, { enabled: false });
+  refreshConsentCache();
   emit(json, { artifact: `${owner}/${skill}`, ...policy }, describePolicy(`${owner}/${skill}`, policy));
 }
 
@@ -160,6 +182,7 @@ async function mode(args: string[]): Promise<void> {
   let last: PolicyBody | null = null;
   for (const step of steps) last = await patchPolicy(owner, skill, step);
   const policy = last as PolicyBody;
+  refreshConsentCache();
   emit(json, { artifact: ref, ...policy }, describePolicy(ref, policy));
 }
 
@@ -181,6 +204,7 @@ async function autoEnroll(args: string[]): Promise<void> {
     throw friendlyEvolutionError(error);
   }
   const state = result.auto_enroll === true;
+  refreshConsentCache(true);
   emit(
     json,
     { consented: true, auto_enroll: state },
@@ -267,8 +291,8 @@ export async function fetchEvolutionOverview(): Promise<EvolutionOverview> {
       const t = await apiJson<{ totals?: TrendTotals }>(`/api/v1/enhancements/artifacts/${encodeURIComponent(row.id)}/trend`);
       if (t.totals) row.trend = { versions: t.totals.versions, cost_microusd: t.totals.cost_microusd };
     } catch (error) {
-      // 403: session-only today -- stop asking for the rest; anything else just leaves this row blank.
-      if (error instanceof ApiError && error.status === 403) trendAvailable = false;
+      // 403 (session-only today) or 404 (no such endpoint): stop asking for the rest; anything else just leaves this row blank.
+      if (error instanceof ApiError && (error.status === 403 || error.status === 404)) trendAvailable = false;
     }
   }
 

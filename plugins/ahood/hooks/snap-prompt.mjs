@@ -13,14 +13,16 @@
 // never runs the ahood CLI. Only an owner who sets AHOOD_SNAP_AUTO=private tells the agent to save the
 // snap without asking, and then privately.
 //
-// It prompts at most AHOOD_SNAP_MAX_PROMPTS times per session (default 1; a counter file named after the
-// session id under $CLAUDE_PLUGIN_DATA, or the OS temp dir), and never while stop_hook_active is true,
-// i.e. while Claude is already continuing because of a Stop hook -- the guard Claude Code 2.1.282 itself
-// names when it overrides a looping Stop hook.
+// Stop fires every turn, so the generic offer is made once per session (a marker file named after the
+// session id under $CLAUDE_PLUGIN_DATA, or the OS temp dir) and does not use the signal budget. A
+// correction or drift prompt has its own budget, AHOOD_SNAP_MAX_PROMPTS (default 2), and fires only for a
+// signal newer than the last one prompted for (signals-<session>.json), so one signal never prompts twice.
+// Never while stop_hook_active is true, i.e. while Claude is already continuing because of a Stop hook --
+// the guard Claude Code 2.1.282 itself names when it overrides a looping Stop hook.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { ENABLE_ENV, autoPrivate, driftMin, maxPrompts, readJson, safeId, sessionFile, snapHooksOn, stateDir } from "./snap-signals.mjs";
+import { ENABLE_ENV, autoPrivate, driftMin, maxPrompts, readJson, safeId, sessionFile, snapHooksOn, stateDir, writeJson } from "./snap-signals.mjs";
 
 export { ENABLE_ENV };
 
@@ -93,27 +95,33 @@ function markerPath(env, sessionId) {
   return join(stateDir(env), `prompted-${safeId(sessionId)}`);
 }
 
-/** Prompts already made in this session; a marker file with no number (the pre-#286 format) counts as one. */
-function promptsMade(marker) {
-  if (!existsSync(marker)) return 0;
-  const n = Number.parseInt(readFileSync(marker, "utf-8"), 10);
-  return Number.isInteger(n) && n > 0 ? n : 1;
-}
-
-function reasonFor(sessionId, env) {
+/** The newest unprompted signal as {reason, record(state)}, or null: a correction beyond the count already prompted, else a drifting artifact whose failure count grew. */
+function pendingSignal(sessionId, env, state) {
   const auto = autoPrivate(env);
   const session = readJson(sessionFile(env, "session", sessionId));
   const owned = session && Array.isArray(session.owned) ? session.owned.map((a) => a && a.ref).filter((r) => typeof r === "string") : [];
   const correction = readJson(sessionFile(env, "correction", sessionId));
-  if (correction && correction.count > 0) return correctionPrompt(owned, auto);
+  if (correction && Number.isInteger(correction.count) && correction.count > state.correction) {
+    return { reason: correctionPrompt(owned, auto), record: (s) => ({ ...s, correction: correction.count }) };
+  }
   const failures = readJson(sessionFile(env, "failures", sessionId));
   if (failures && typeof failures === "object") {
     const worst = Object.entries(failures)
-      .filter(([, e]) => e && e.count >= driftMin(env) && Array.isArray(e.samples))
+      .filter(([ref, e]) => e && e.count >= driftMin(env) && e.count > (state.drift[ref] || 0) && Array.isArray(e.samples))
       .sort((a, b) => b[1].count - a[1].count)[0];
-    if (worst) return driftPrompt(worst[0], worst[1], auto);
+    if (worst) return { reason: driftPrompt(worst[0], worst[1], auto), record: (s) => ({ ...s, drift: { ...s.drift, [worst[0]]: worst[1].count } }) };
   }
-  return genericPrompt(auto);
+  return null;
+}
+
+function readState(env, sessionId) {
+  const raw = readJson(sessionFile(env, "signals", sessionId));
+  const drift = raw && raw.drift && typeof raw.drift === "object" ? raw.drift : {};
+  return {
+    prompts: raw && Number.isInteger(raw.prompts) ? raw.prompts : 0,
+    correction: raw && Number.isInteger(raw.correction) ? raw.correction : 0,
+    drift,
+  };
 }
 
 /** The hook's decision for one Stop event: the JSON to print, or null to print nothing. */
@@ -121,17 +129,20 @@ export function decide(input, env) {
   if (!snapHooksOn(env)) return null;
   if (!input || input.hook_event_name !== "Stop" || input.stop_hook_active === true) return null;
   if (!input.session_id) return null;
+  if (maxPrompts(env) <= 0) return null;
   const marker = markerPath(env, input.session_id);
-  const made = promptsMade(marker);
-  if (made >= maxPrompts(env)) return null;
+  const state = readState(env, input.session_id);
+  const signal = state.prompts < maxPrompts(env) ? pendingSignal(input.session_id, env, state) : null;
+  if (!signal && existsSync(marker)) return null; // the generic offer was made (any prompt counts as it)
   try {
     mkdirSync(dirname(marker), { recursive: true });
-    writeFileSync(marker, String(made + 1));
+    writeFileSync(marker, "1");
+    if (signal && !writeJson(sessionFile(env, "signals", input.session_id), { ...signal.record(state), prompts: state.prompts + 1 })) return null;
   } catch {
     // No marker means no per-session limit, so ask nothing at all.
     return null;
   }
-  return { decision: "block", reason: reasonFor(input.session_id, env) };
+  return { decision: "block", reason: signal ? signal.reason : genericPrompt(autoPrivate(env)) };
 }
 
 function main() {

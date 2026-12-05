@@ -105,7 +105,7 @@ describe("ahood sync updates MCP servers (ahood-cli#284)", () => {
   it("lists, and does not touch, a server whose new version needs a new secret", async () => {
     entries["alice/srv"] = await mcpEntry("1.0.0", npmManifest("1.0.0", []));
     await add(["alice/srv"]);
-    entries["alice/srv"] = await mcpEntry("2.0.0", npmManifest("2.0.0", [{ name: "NEW_KEY", is_secret: true, is_required: false }]));
+    entries["alice/srv"] = await mcpEntry("2.0.0", npmManifest("2.0.0", [{ name: "NEW_KEY", is_secret: true, is_required: true }]));
     stubStatus("2.0.0");
     io.out.length = 0;
 
@@ -142,6 +142,17 @@ describe("ahood sync updates MCP servers (ahood-cli#284)", () => {
     io.out.length = 0;
     await sync(["--yes", "--json"]);
     expect(JSON.parse(io.out.at(-1)!).results[0].action).toBe("updated");
+  });
+
+  it("an optional secret the user never set is not a prompt: sync updates the server", async () => {
+    entries["alice/srv"] = await mcpEntry("1.0.0", npmManifest("1.0.0", []));
+    await add(["alice/srv"]);
+    entries["alice/srv"] = await mcpEntry("2.0.0", npmManifest("2.0.0", [{ name: "OPT_KEY", is_secret: true, is_required: false }]));
+    stubStatus("2.0.0");
+    io.out.length = 0;
+    await sync(["--yes", "--json"]);
+    expect(JSON.parse(io.out.at(-1)!).results[0].action).toBe("updated");
+    expect(mcpJson().args).toEqual(["-y", "@example/srv@2.0.0"]);
   });
 
   it("reports an entry edited by hand as failed, like `ahood mcp update` refuses it", async () => {

@@ -30,7 +30,7 @@ type SnapDetail = {
 };
 
 const CREATE_USAGE =
-  "Usage: ahood snap create <content> [--tags tag1,tag2] [--failed <text>] [--worked <text>] [--fix <text>] [--lesson <text>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] (or pipe content on stdin; put -- before content that starts with --)";
+  "Usage: ahood snap create <content> [--tags tag1,tag2] [--failed <text>] [--worked <text>] [--fix <text>] [--lesson <text>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--no-context] (or pipe content on stdin; put -- before content that starts with --)";
 
 // The registry's SNAP PROTOCOL: `structured.artifact` only feeds automatic
 // skill evolution when it is exactly <ahood username>/<slug of an artifact
@@ -64,7 +64,7 @@ const ARTIFACT_REF_RE = /^(?:[a-z0-9]+(-[a-z0-9]+)*\/)?[a-z0-9]+(-[a-z0-9]+)*(@[
 
 // Every flag `snap create` consumes -- exported so `ahood snap --lesson ...`
 // (no verb) can be routed to create by index.ts.
-export const SNAP_CREATE_FLAGS = ["--json", "--tags", "--used", "--model", ...STRUCTURED_FLAG_NAMES];
+export const SNAP_CREATE_FLAGS = ["--json", "--no-context", "--tags", "--used", "--model", ...STRUCTURED_FLAG_NAMES];
 const LIST_USAGE = "Usage: ahood snap list [--json] [--limit <n>] [--tags tag1,tag2]";
 const SEARCH_USAGE = "Usage: ahood snap search <query> [--json] [--limit <n>] [--tags tag1,tag2]";
 const SHOW_USAGE = "Usage: ahood snap show <id> [--json]";
@@ -154,7 +154,7 @@ export async function createSnap(args: string[]): Promise<void> {
   const REPEATABLE = ["--artifact", "--used"];
   const leftover = unrecognizedIndices(
     flagArgs,
-    ["--json"],
+    ["--json", "--no-context"],
     ["--tags", "--model", ...STRUCTURED_FLAG_NAMES.filter((f) => !REPEATABLE.includes(f))],
     REPEATABLE,
   );
@@ -179,6 +179,7 @@ export async function createSnap(args: string[]): Promise<void> {
       used: flagValues(flagArgs, "--used").map((v) => v.trim()).filter(Boolean),
       extraArtifacts,
       model: flagValue(flagArgs, "--model")?.trim() || undefined,
+      noContext: flagArgs.includes("--no-context"),
     });
   } catch (error) {
     if (error instanceof UsageError) throw new UsageError(`${error.message}\n${CREATE_USAGE}`);

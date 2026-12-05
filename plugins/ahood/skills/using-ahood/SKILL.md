@@ -49,6 +49,7 @@ user corrects you. One snap = one artifact. The registry's SNAP PROTOCOL:
    GitHub handle may differ from your ahood one). A bare slug of your own skill also works -- the server
    resolves it. Omit **artifact** only when the session was not about an ahood artifact.
    Name the artifact you were using; session context (installed artifacts, model, repo) is attached automatically.
+   If the user does not want repo or installed-artifact context sent, add `--no-context` (or set `AHOOD_SNAP_CONTEXT=0`).
 2. **failed** -- concrete: what broke, or what the user corrected (the command, the symptom).
 3. **fix** -- the change made or needed.
 4. **lesson** -- ONE general imperative rule the artifact should contain ("Always X before Y,

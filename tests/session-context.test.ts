@@ -38,7 +38,7 @@ describe("parseUsedRef", () => {
     expect(parseUsedRef("alice/pdf", "--used")).toEqual({ ref: "alice/pdf" });
     expect(parseUsedRef("alice/pdf@1.2.3", "--used")).toEqual({ ref: "alice/pdf", version: "1.2.3" });
     expect(parseUsedRef("alice/pdf@1.2.3-rc.1", "--used")).toEqual({ ref: "alice/pdf", version: "1.2.3-rc.1" });
-    for (const bad of ["pdf", "alice/pdf@latest", "alice/pdf@1.2", "a b/c", "alice/pdf/extra"]) {
+    for (const bad of ["alice/pdf@01.2.3", "alice/pdf@1.02.3", "alice/pdf@1.2.3-01", "pdf", "alice/pdf@latest", "alice/pdf@1.2", "a b/c", "alice/pdf/extra"]) {
       expect(() => parseUsedRef(bad, "--used")).toThrow(/--used must be owner\/slug/);
     }
   });
@@ -88,6 +88,20 @@ describe("snap create sends structured.context", () => {
     writeFileSync(".claude/skills.lock.json", JSON.stringify({ "alice/pdf": { version: "1.0.0", checksum_sha256: "x" }, "carol/y": { version: "2.0.0", checksum_sha256: "x" } }));
     await createSnap(["note"]);
     expect(context()).toEqual({ used: [{ ref: "alice/pdf", version: "1.0.0" }, { ref: "carol/y", version: "2.0.0" }, { ref: "bob/x" }] });
+  });
+
+  it("--no-context and AHOOD_SNAP_CONTEXT=0 skip installed refs and the repo; the model and explicit --used stay", async () => {
+    installed([{ owner: "alice", slug: "pdf", version: "1.0.0" }]);
+    await createSnap(["note", "--no-context", "--model", "m1"]);
+    expect(context()).toEqual({ model: "m1" });
+    bodies.length = 0;
+    process.env.AHOOD_SNAP_CONTEXT = "0";
+    try {
+      await createSnap(["note", "--used", "bob/x@1.0.0"]);
+    } finally {
+      delete process.env.AHOOD_SNAP_CONTEXT;
+    }
+    expect(context()).toEqual({ used: [{ ref: "bob/x", version: "1.0.0" }] });
   });
 
   it("caps used[] at 50", async () => {

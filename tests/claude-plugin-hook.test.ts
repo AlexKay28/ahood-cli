@@ -192,17 +192,24 @@ describe("hooks/session-start.mjs", () => {
     const update = { items: [{ owner: "alice", slug: "x", update_available: true, installed_version: "1.0.0", latest_version: "1.1.0" }], plan: {}, notices: [] };
     const { run, dataDir, npxStub } = runHook({}, sessionStart(), { exit: 0, stdout: JSON.stringify(update), slowSeconds: 6 });
     expect(run().stdout).toBe(""); // timed out
-    expect(existsSync(join(dataDir, "status-cache.json"))).toBe(false);
+    // Only a failure mark (ahood-cli#292), never a "checked" one: the notice is still due once the backoff ends.
+    const cache = join(dataDir, "status-cache.json");
+    const mark = JSON.parse(readFileSync(cache, "utf-8"));
+    expect(mark.failed_at).toBeTypeOf("string");
+    expect(mark.consented).toBeUndefined();
+    writeFileSync(cache, JSON.stringify({ ...mark, failed_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString() }));
     writeFileSync(npxStub, `#!/bin/sh\necho '${JSON.stringify(update)}'\n`);
     chmodSync(npxStub, 0o755);
     expect(JSON.parse(run().stdout).hookSpecificOutput.additionalContext).toContain("alice/x 1.0.0→1.1.0");
     expect(existsSync(join(dataDir, "status-cache.json"))).toBe(true);
   });
 
-  it("a failed status run (non-zero exit) leaves no cache either", () => {
+  it("a failed status run (non-zero exit) records only a failure mark, so it is not retried for an hour", () => {
     const { run, dataDir } = runHook({}, sessionStart(), { exit: 1, stdout: "" });
     run();
-    expect(existsSync(join(dataDir, "status-cache.json"))).toBe(false);
+    const mark = JSON.parse(readFileSync(join(dataDir, "status-cache.json"), "utf-8"));
+    expect(mark.failed_at).toBeTypeOf("string");
+    expect(mark.owned).toBeUndefined();
   });
 
   describe("the artifact list (ahood-cli#287)", () => {

@@ -15,6 +15,8 @@ import { UsageError } from "./usage-error.js";
 export const MAX_USED = 50;
 export const MAX_MODEL_LENGTH = 100;
 export const MODEL_ENV = "AHOOD_MODEL";
+/** AHOOD_SNAP_CONTEXT=0 (or `snap create --no-context`) skips the repo, commit and installed refs. */
+export const CONTEXT_ENV = "AHOOD_SNAP_CONTEXT";
 
 export type UsedRef = { ref: string; version?: string };
 export type SessionContext = {
@@ -24,7 +26,9 @@ export type SessionContext = {
 };
 
 const SEGMENT = "[a-z0-9]+(?:-[a-z0-9]+)*";
-const SEMVER = "\\d+\\.\\d+\\.\\d+(?:-[0-9a-z.-]+)?(?:\\+[0-9a-z.-]+)?";
+const NUM = "(?:0|[1-9]\\d*)";
+const PRE_ID = "(?:0|[1-9]\\d*|\\d*[a-z-][0-9a-z-]*)";
+const SEMVER = `${NUM}\\.${NUM}\\.${NUM}(?:-${PRE_ID}(?:\\.${PRE_ID})*)?(?:\\+[0-9a-z-]+(?:\\.[0-9a-z-]+)*)?`;
 const USED_RE = new RegExp(`^(${SEGMENT})/(${SEGMENT})(?:@(${SEMVER}))?$`, "i");
 const SEMVER_RE = new RegExp(`^${SEMVER}$`, "i");
 const COMMIT_RE = /^[0-9a-f]{7,40}$/i;
@@ -109,6 +113,8 @@ export type ContextInput = {
   extraArtifacts: string[];
   /** `--model`. */
   model?: string;
+  /** `--no-context`: send no repo/commit and no installed refs (explicit --used/--artifact and the model stay). */
+  noContext?: boolean;
 };
 
 /**
@@ -121,9 +127,10 @@ export function buildSessionContext(input: ContextInput, env: NodeJS.ProcessEnv 
     ...input.extraArtifacts.map((s) => parseUsedRef(s, "--artifact (second and later values)")),
     ...input.used.map((s) => parseUsedRef(s, "--used")),
   ];
-  const used = dedupe(explicit.length > 0 ? explicit : installedUsed()).slice(0, MAX_USED);
+  const optOut = input.noContext === true || env[CONTEXT_ENV] === "0";
+  const used = dedupe(explicit.length > 0 ? explicit : optOut ? [] : installedUsed()).slice(0, MAX_USED);
   const model = cleanModel(input.model ?? env[MODEL_ENV]);
-  const repo = detectRepo();
+  const repo = optOut ? undefined : detectRepo();
   const context: SessionContext = {
     ...(model ? { model } : {}),
     ...(used.length > 0 ? { used } : {}),

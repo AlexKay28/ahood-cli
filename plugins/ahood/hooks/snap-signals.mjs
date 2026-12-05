@@ -69,8 +69,8 @@ function positiveInt(value, fallback) {
   return Number.isInteger(n) && n >= 0 ? n : fallback;
 }
 
-/** Prompts allowed per session: default 1, 0 turns the Stop prompt off. */
-export const maxPrompts = (env) => positiveInt(env[MAX_PROMPTS_ENV], 1);
+/** Correction/drift prompts allowed per session: default 2, 0 turns the Stop prompt off (the generic offer is made once and does not count). */
+export const maxPrompts = (env) => positiveInt(env[MAX_PROMPTS_ENV], 2);
 /** Failures against one owned skill before a drift snap is proposed: default 2. */
 export const driftMin = (env) => Math.max(1, positiveInt(env[DRIFT_MIN_ENV], 2));
 /** Only the exact value `private` lets the agent save without asking (and then privately). */
@@ -84,16 +84,23 @@ const NOT_A_CORRECTION = /^(no|nope|nah)[,.!:;]?\s+(problem|worries|worry|need|t
 
 // Sentence-initial phrases. Each is anchored: the same words inside a longer
 // sentence ("there is no, ..." / "we said ...") do not count.
+// Approval words cancel a leading "no" ("No, that works great, ship it") and "not what I expected, it's even better".
+const POSITIVE = /\b(good|great|works?|fine|perfect|ship|thanks|thank you|lgtm|nice|awesome|better|love|happy)\b/;
+// What follows a leading "no," when it is a correction: a negation, a pointer at the work, or an instruction.
+const NO_CONTINUATION = /^(no|nope|nah)[,.!:;]\s*(that'?s|that is|this is|it'?s|it is|that|this|it|you|i (said|meant|asked|wanted|told)|don'?t|do not|never|stop|wrong|incorrect|not|actually|wait|use|keep|do|try|change|make|put|add|fix|revert|undo|go|take|read|open|run|stick|leave|edit|call|rename|move|remove|delete)\b/;
+
+// A third element true means POSITIVE words in the same sentence cancel the match.
 const CORRECTION_PATTERNS = [
-  ["no", /^(no|nope|nah)[,.!:;]\s*\S/],
-  ["wrong", /^(that'?s|that is|this is|it'?s|it is) (wrong|incorrect|not right|not correct|not what)\b/],
+  ["no", NO_CONTINUATION, true],
+  ["wrong", /^(that'?s|that is|this is|it'?s|it is) (wrong|incorrect|not right|not correct)\b/],
+  ["not-what-i-expected", /^(that'?s|that is|this is|it'?s|it is) not what i expected\b/, true],
   ["wrong", /^(wrong|incorrect)\b[,.!:;]?/],
   ["not-what-i-asked", /^(that'?s|that is|this is|it'?s) not what i (asked|wanted|meant|said)\b/],
   ["i-said", /^i (already |just |clearly )?(said|meant)\s+(?:["'“]|that\b|to\b|use\b|you\b|not\b|only\b|the\b|i\b|we\b|it\b)|^i (already |just |clearly )?(told you|asked you|asked for)\b/],
   ["stop-doing", /^(stop|quit) (doing|using|adding|changing|touching|editing|making|writing|creating|deleting|removing|rewriting)\b/],
   ["dont", /^(?:(?:no|stop|wait|actually)[,!.]?\s+)?(don'?t|do not|never) (do|use|add|change|touch|edit|make|write|create|delete|remove|run|modify|rewrite|commit|push|install|call|import|put)\b/],
   ["you-did-not", /^you (didn'?t|did not|forgot|missed|ignored|misunderstood|shouldn'?t have|should not have|broke)\b/],
-  ["actually", /^(actually|wait)[,!.]?\s+(no|that|don'?t|do not|i )/],
+  ["actually", /^(actually|wait)[,!.]?\s+(no\b|that'?s (wrong|not|incorrect)|that is (wrong|not|incorrect)|don'?t|do not|i (meant|said|didn'?t|don'?t)|not\b)/],
   ["why-did-you", /^why did you (change|delete|remove|add|touch|edit|rewrite|ignore|skip|use)\b/],
   ["still-broken", /^(that|it) (still )?(didn'?t|did not|doesn'?t|does not) work\b|^still (broken|wrong|failing|not working)\b/],
 ];
@@ -120,7 +127,9 @@ export function detectCorrection(prompt) {
   for (const sentence of sentences.slice(0, 4)) {
     if (NOT_A_CORRECTION.test(sentence)) continue;
     if (/^(don'?t|do not) (worry|hesitate|bother|mind|forget|be)\b/.test(sentence)) continue;
-    for (const [label, pattern] of CORRECTION_PATTERNS) if (pattern.test(sentence)) return label;
+    for (const [label, pattern, positiveCancels] of CORRECTION_PATTERNS) {
+      if (pattern.test(sentence) && !(positiveCancels && POSITIVE.test(sentence))) return label;
+    }
   }
   // "no. use the other file": a bare leading "no" sentence followed by an imperative.
   if (sentences.length > 1 && /^(no|nope|nah)[.,!:;]?$/.test(sentences[0]) && IMPERATIVE.test(sentences[1])) return "no";
@@ -136,6 +145,8 @@ const fnv = (word) => {
 
 /** Hashes of the prompt's distinct words (not the words), kept to spot a repeated instruction without storing the text. */
 export function promptFingerprint(prompt) {
+  // A slash command (/loop re-submits one on purpose) is never a repeated instruction.
+  if (proseOf(prompt).startsWith("/")) return null;
   const words = wordSet(proseOf(prompt));
   return words.length >= 5 ? words.map(fnv) : null;
 }
