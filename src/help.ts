@@ -69,8 +69,9 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "version, shows a unified diff against the installed files, and asks y/N per artifact before writing it " +
       "-- never without consent. A pinned install is moved only to its pinned version. The write is the " +
       "ordinary atomic install (`ahood <kind> add`) run in that install's own project, so its project lockfile " +
-      "moves with it. With no terminal to ask on, it refuses unless --yes is given. MCP servers are skipped " +
-      "(they can prompt for secrets): update those with `ahood mcp update`.",
+      "moves with it. With no terminal to ask on, it refuses unless --yes is given. An MCP server is updated " +
+      "the same way (env values redacted in its diff) unless the new version needs a secret or required " +
+      "variable the installed entry lacks; those are listed with an `ahood mcp update <ref>` hint.",
     flags: [
       "--yes, -y   Accept every update without asking.",
       "--dry-run   Show the diffs, change nothing.",
@@ -800,7 +801,7 @@ export const GROUP_COMMANDS_HELP: CommandHelp[] = [
 export const SNAP_COMMANDS_HELP: CommandHelp[] = [
   {
     usage:
-      "ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>] [--json]",
+      "ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--json]",
     summary: "Capture a new private snap, from an argument or piped stdin.",
     desc:
       "Capture a new private snap. Pass the content as an argument, or omit it and pipe content on stdin " +
@@ -811,7 +812,9 @@ export const SNAP_COMMANDS_HELP: CommandHelp[] = [
       "what worked, the fix, the general lesson and which artifact it is about, so your artifacts' " +
       "self-evolution can read them; `ahood snap --lesson ... <content>` (no verb) is the same command. " +
       "On success the server also says whether this snap feeds that artifact's evolution -- printed on its own " +
-      "line -- and, if not, which of your artifacts are enrolled. A snap is private to you until you share it.",
+      "line -- and, if not, which of your artifacts are enrolled. Session context is attached automatically " +
+      "(which artifacts you used, the model, the git remote host/path and HEAD commit; credentials are never sent). " +
+      "A snap is private to you until you share it.",
     flags: [
       "--tags <comma,separated>   Attach tags to the new snap.",
       "--failed <text>            What went wrong, or what the user corrected.",
@@ -819,7 +822,11 @@ export const SNAP_COMMANDS_HELP: CommandHelp[] = [
       "--fix <text>               The change made or needed.",
       "--lesson <text>            The general takeaway (no names or private details).",
       "--artifact <owner/slug or slug>  The skill, agent or MCP server it is about (optionally @version). A bare " +
-        "slug of your own artifact also works.",
+        "slug of your own artifact also works. Repeat it: the first is the primary artifact, the rest are sent as " +
+        "other artifacts used in the session (owner/slug required).",
+      "--used <owner/slug[@version]>  An artifact the session used; repeatable. Default: what is installed here " +
+        "(project lockfile + ~/.ahood/installed.json), at most 50.",
+      "--model <id>               The model id this session ran on (or set AHOOD_MODEL).",
       "--json                     Emit {id, created_at} instead of just the bare id.",
       "--                         End of options: everything after it is content, verbatim.",
     ],

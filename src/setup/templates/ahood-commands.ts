@@ -39,7 +39,7 @@ export const AHOOD_SNAP_PROMPT = [
   "ahood snap hook (opt-in): before ending, offer the user a private ahood snap of this session.",
   "If nothing here is worth keeping (no deliverable handed over, no correction from the user), end your turn without asking.",
   "Otherwise draft it: a one-line summary plus failed / worked / fix / lesson (no names or private details) /",
-  "artifact (owner/slug, if one ahood skill, agent or MCP server was involved). Leave out secrets.",
+  "artifact (owner/slug, if one ahood skill, agent or MCP server was involved; add --model <your model id> if you know it). Leave out secrets.",
   "Show the draft and ask whether to save it. Save only on the user's explicit yes, with",
   '`ahood snap create "<summary>" --failed "..." --worked "..." --fix "..." --lesson "..." --artifact <owner/slug>`',
   "or the ahood MCP tool create_snap. Do not save it in this turn: wait for the answer.",
@@ -298,7 +298,9 @@ const AHOOD_VERB_COMMANDS: AhoodCommand[] = [
       "3. Show the draft and ask whether to save it. Snaps are private to the user.",
       "4. On yes: " +
         ahoodCli('snap create "<summary>" --failed "<...>" --worked "<...>" --fix "<...>" --lesson "<...>" --artifact <owner/slug or slug>') +
-        " (omit the flags you have nothing for).",
+        " (omit the flags you have nothing for). Add `--model <your model id>` when you know it, and a further " +
+        "`--artifact <owner/slug>` for each other artifact you used; the installed artifacts and the git repo are " +
+        "attached automatically.",
       "5. Read the reply: if it says the artifact is not enabled for evolution or not found, tell the user (they " +
         "can enable evolution on the artifact's page) or fix the name and retry.",
       "",

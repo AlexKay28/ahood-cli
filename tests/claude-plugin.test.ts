@@ -138,14 +138,15 @@ describe("/ahood command files", () => {
         expect(fields["disable-model-invocation"]).toBe("true");
       });
 
-      it("pre-approves only read-only `ahood` calls -- nothing that syncs, approves, rejects, pins or saves", () => {
+      it("pre-approves only read-only `ahood` calls -- nothing that syncs, approves, rejects or pins (and `snap create` only for /ahood-snap)", () => {
         const allowed = (fields["allowed-tools"] ?? []) as string[];
         expect(Array.isArray(allowed)).toBe(true);
         for (const tool of allowed) {
           // The same pinned CLI the body runs (ahood#1018), or the grant never matches.
           expect(tool.startsWith(`Bash(npx -y @ahood/cli@${CLI_VERSION} `)).toBe(true);
           expect(tool).toMatch(/^Bash\([^()]+\)$/);
-          expect(tool).not.toMatch(/--yes|\bapprove\b|\breject\b|\bpin\b|snap create|sync \*|sync <|@\S+ \*/);
+          if (/snap create/.test(tool)) expect(["ahood", "ahood-snap"]).toContain(c.name); // ahood-cli#284: the drafted-and-confirmed snap
+          expect(tool).not.toMatch(/--yes|\bapprove\b|\breject\b|\bpin\b|sync \*|sync <|@\S+ \*/);
         }
       });
 

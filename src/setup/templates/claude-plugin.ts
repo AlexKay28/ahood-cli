@@ -24,7 +24,8 @@ export const CLAUDE_PLUGIN_DIR = "plugins/ahood";
  * with, as exact commands, spelled as the bodies spell them (`npx -y
  * @ahood/cli@<version> ...`, ahood#1018) or the grant would never match.
  * Everything that changes state -- `sync <x> --yes`, `review approve|reject`,
- * `snap create`, `pin` -- is deliberately left out, so after the user says yes in chat Claude Code
+ * `pin` -- is deliberately left out (`/ahood-snap`'s `snap create` is the one
+ * exception: its body shows the draft and asks first), so after the user says yes in chat Claude Code
  * still asks its own permission before running it (a second, independent
  * consent). An empty list means the command pre-approves nothing.
  */
@@ -43,7 +44,8 @@ export const CLAUDE_COMMAND_ALLOWED_TOOLS: Record<string, string[]> = {
   "ahood-stats": [bash("stats --json")],
   "ahood-sync": [bash("sync --dry-run --json"), bash("skill diff *")],
   "ahood-review": [bash("review --json"), bash("review show *")],
-  "ahood-snap": [],
+  // The command drafts, shows and asks first (ahood-cli#284), so the user's yes in chat is the consent; both calls are exactly what its body runs.
+  "ahood-snap": [bash("status --json"), bash("snap create *")],
 };
 
 /** The `/ahood <verb>` arguments the dashboard command routes to another command's steps. */
@@ -221,7 +223,7 @@ export function claudePluginSessionStartHook(): string {
 // Generated from src/setup/templates/claude-plugin.ts's claudePluginSessionStartHook() by \`npm run sync-plugin\`; edit that function, not this file.
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -251,10 +253,11 @@ export function isStale(cache, now = Date.now()) {
   return Number.isNaN(checkedAt) || now - checkedAt >= INTERVAL_MS;
 }
 
-function writeCache(path) {
+/** Marks a SUCCESSFUL status run (ahood-cli#284: marking before it hid notices for 24h whenever a cold npx blew the budget). \`owned\` is the keys the server said are the user's own, for the artifact list. */
+function writeCache(path, owned) {
   try {
     mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify({ checked_at: new Date().toISOString() }));
+    writeFileSync(path, JSON.stringify({ checked_at: new Date().toISOString(), owned }));
   } catch {
     // Best-effort: no cache written just means the next session tries again.
   }
@@ -300,15 +303,73 @@ export function buildContext(status) {
   return \`ahood: \${facts.join("; ")}. Tell the user in one line and suggest \\\`/ahood sync\\\` (and \\\`npx @ahood/cli@latest setup\\\` for the CLI); never run them yourself.\`;
 }
 
+export const MAX_LISTED_ARTIFACTS = 30;
+const installedFile = (env) => env.AHOOD_INSTALLED_FILE || join(homedir(), ".ahood", "installed.json");
+
+function readJson(path) {
+  try {
+    return JSON.parse(readFileSync(path, "utf-8"));
+  } catch {
+    return null;
+  }
+}
+
+/** owner/slug@version from the project lockfile first, then ~/.ahood/installed.json; deduped, never throws. */
+export function collectArtifacts(cwd, env) {
+  const seen = new Map();
+  const add = (owner, slug, version) => {
+    if (typeof owner !== "string" || typeof slug !== "string" || !owner || !slug) return;
+    const key = (owner + "/" + slug).toLowerCase();
+    if (!seen.has(key)) seen.set(key, { key, ref: owner + "/" + slug, version: typeof version === "string" ? version : "" });
+  };
+  const lock = readJson(join(cwd, ".claude", "skills.lock.json"));
+  if (lock && typeof lock === "object" && !Array.isArray(lock)) {
+    for (const [ref, entry] of Object.entries(lock)) {
+      const [owner, slug] = ref.split("/");
+      add(owner, slug, entry && entry.version);
+    }
+  }
+  const installed = readJson(installedFile(env));
+  for (const item of installed && Array.isArray(installed.items) ? installed.items : []) if (item) add(item.owner, item.slug, item.version);
+  return [...seen.values()];
+}
+
+/** The "artifacts in this session" line: the user's own first (marked), at most MAX_LISTED_ARTIFACTS, null when none. */
+export function describeArtifacts(artifacts, owned) {
+  if (artifacts.length === 0) return null;
+  const mine = new Set((owned || []).map((k) => String(k).toLowerCase()));
+  const sorted = [...artifacts.filter((a) => mine.has(a.key)), ...artifacts.filter((a) => !mine.has(a.key))];
+  const named = sorted.slice(0, MAX_LISTED_ARTIFACTS).map((a) => a.ref + (a.version ? "@" + a.version : "") + (mine.has(a.key) ? " (yours)" : ""));
+  const rest = sorted.length - named.length;
+  return "ahood artifacts in this session: " + named.join(", ") + (rest > 0 ? ", and " + rest + " more" : "") + ". Name the one you used if you snap; session context is attached automatically.";
+}
+
+function ownedKeys(status) {
+  return Array.isArray(status.items) ? status.items.filter((i) => i && i.is_owner).map((i) => i.owner + "/" + i.slug) : [];
+}
+
 /** The hook's decision for one SessionStart event: the JSON to print, or null to print nothing. */
 export function decide(input, env) {
   if (!input || input.hook_event_name !== "SessionStart") return null;
   const path = cachePath(env);
-  if (!isStale(readCache(path))) return null; // at most once per 24h -- nothing new to say this session
-  writeCache(path);
-  const context = buildContext(runStatus(env));
-  if (!context) return null;
-  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: context } };
+  const cache = readCache(path);
+  let owned = cache && Array.isArray(cache.owned) ? cache.owned : [];
+  const parts = [];
+  if (isStale(cache)) {
+    // At most once per 24h, and only a status run that answered counts as the check.
+    const status = runStatus(env);
+    if (status) {
+      owned = ownedKeys(status);
+      writeCache(path, owned);
+      const notice = buildContext(status);
+      if (notice) parts.push(notice);
+    }
+  }
+  const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd();
+  const list = describeArtifacts(collectArtifacts(cwd, env), owned);
+  if (list) parts.push(list);
+  if (parts.length === 0) return null;
+  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: parts.join("\\n") } };
 }
 
 function main() {
