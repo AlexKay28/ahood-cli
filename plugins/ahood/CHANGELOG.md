@@ -9,6 +9,19 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## 0.27.0 (2026-12-05)
+
+- New `ahood evolution enable | disable | mode | auto-enroll` turns self-evolution on or off for your
+  skills and sets its mode; `ahood status` shows each skill's evolution state from the server.
+- Snaps carry session context: the artifact version you used, the model and the repo. Turn it off
+  with `ahood snap create --no-context` or `AHOOD_SNAP_CONTEXT=0`. SessionStart lists the
+  artifacts installed in the project.
+- If you consented to evolution, the plugin offers a snap once per session. It also suggests one
+  after you correct the agent, or when a skill's command keeps failing. Set `AHOOD_SNAP_MAX_PROMPTS`
+  to cap these.
+- `ahood sync` now updates MCP servers that need no new secrets (including servers that add only
+  an optional secret).
+
 ## 0.26.0 (2026-12-05)
 
 - Tasks work offline: a task write that can't reach ahood is queued and `ahood task sync` sends it
