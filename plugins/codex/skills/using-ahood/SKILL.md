@@ -48,6 +48,7 @@ user corrects you. One snap = one artifact. The registry's SNAP PROTOCOL:
    tool `list_my_skills` -- the **ahood username**, never a GitHub handle (a common miss: your
    GitHub handle may differ from your ahood one). A bare slug of your own skill also works -- the server
    resolves it. Omit **artifact** only when the session was not about an ahood artifact.
+   Name the artifact you were using; session context (installed artifacts, model, repo) is attached automatically.
 2. **failed** -- concrete: what broke, or what the user corrected (the command, the symptom).
 3. **fix** -- the change made or needed.
 4. **lesson** -- ONE general imperative rule the artifact should contain ("Always X before Y,

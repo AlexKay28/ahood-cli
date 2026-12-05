@@ -740,6 +740,40 @@ export async function resolveMcpServerConfig(
   return { manifest, serverConfig, secretNames };
 }
 
+/** What `ahood sync` needs before it may update an installed MCP server without
+ *  asking anything (ahood-cli#284): the env variables the new version would have
+ *  to prompt for or refuse on (a secret or required variable that is neither in
+ *  the installed entry's env nor exported), plus the current and next entries
+ *  with every env value redacted, for the diff preview. */
+export async function planMcpUpdate(
+  buffer: Buffer,
+  existingEntry: unknown,
+): Promise<{ newPrompts: string[]; currentEntry: unknown; nextEntry: Record<string, unknown> }> {
+  const content = await extractSingleFileContent(buffer, "server.json");
+  let manifest: ServerManifest;
+  try {
+    manifest = JSON.parse(content.toString("utf-8")) as ServerManifest;
+  } catch {
+    throw new Error("The downloaded archive's server.json is not valid JSON -- this published version is malformed and cannot be installed.");
+  }
+  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) {
+    throw new Error("The downloaded archive's server.json is valid JSON but its top level is not an object -- this published version is malformed and cannot be installed.");
+  }
+  const carried = readMcpEntryEnv(existingEntry) ?? {};
+  const newPrompts: string[] = [];
+  const redactedEnv: Record<string, string> = {};
+  for (const variable of manifest.packages?.[0]?.environment_variables ?? []) {
+    redactedEnv[variable.name] = "<redacted>";
+    if (process.env[variable.name]) continue;
+    if (variable.is_secret ? !carried[variable.name] : variable.is_required) newPrompts.push(sanitizeForTerminal(variable.name));
+  }
+  const currentEntry =
+    typeof existingEntry === "object" && existingEntry !== null && Object.keys(carried).length > 0
+      ? { ...(existingEntry as Record<string, unknown>), env: Object.fromEntries(Object.keys(carried).map((k) => [k, "<redacted>"])) }
+      : existingEntry;
+  return { newPrompts, currentEntry, nextEntry: buildMcpServerConfig(manifest, redactedEnv) };
+}
+
 // Whether the config that was (or is about to be) written to disk actually
 // carries a credential: `env` also holds non-secret configuration now
 // (ahood-cli#120), so only names the manifest declared as secrets count.
