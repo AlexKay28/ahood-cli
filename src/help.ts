@@ -49,16 +49,20 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
     examples: ["ahood token create ci-runner", "ahood token list --json", "ahood token revoke <id>", "ahood token revoke <id> --yes"],
   },
   {
-    usage: "ahood status [--json]",
+    usage: "ahood status [--json] [--no-evolution]",
     summary: "Show every install on this machine against the registry: updates, pins, and evolution on your own artifacts.",
     desc:
       "Reads ~/.ahood/installed.json (every install `ahood <kind> add` has made on this machine, in any project; " +
       "AHOOD_INSTALLED_FILE overrides the path) and asks the registry (POST /api/v1/me/status) for each " +
       "artifact's latest version. Prints installed vs latest, whether an update is available, pins, and -- on " +
-      "artifacts you own -- whether self-evolution is on and how many proposals wait for your review. Installs " +
+      "artifacts you own -- whether self-evolution is on and how many proposals wait for your review (the evolution " +
+      "block lists every artifact you own from the registry, installed here or not). Installs " +
       "recorded only in the current project's .claude/skills.lock.json (from before this file existed) are " +
       "imported on first run. Needs a login (the token's 'read' scope).",
-    flags: ["--json    Emit {items, plan} instead of a table."],
+    flags: [
+      "--json          Emit {items, plan, ahood, notices, evolution} instead of a table.",
+      "--no-evolution  Skip the registry read of your own artifacts' evolution state (faster; evolution is null).",
+    ],
     examples: ["ahood status", "ahood status --json"],
   },
   {
@@ -114,6 +118,35 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "--json              Emit the API response; each proposal carries its `diff` ({files, unchanged_binaries, truncated}, null with `diff_error` when unreadable).",
     ],
     examples: ["ahood review", "ahood review show <id>", "ahood review --json", "ahood review approve <id>", "ahood review reject <id>"],
+  },
+  {
+    usage:
+      "ahood evolution [enable <owner/slug> [--give-consent] | disable <owner/slug> | mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes] | auto-enroll on|off [--give-consent]] [--json]",
+    summary: "Enrol your artifacts in self-evolution, set their modes, and see where each one stands.",
+    desc:
+      "Bare `ahood evolution` lists your enrolled artifacts from the registry (not from this machine's installs): " +
+      "promotion mode, evidence probes, pending proposals, latest version and, when the registry gives a token the " +
+      "trend, versions evolved and cost over 13 weeks. `enable`/`disable` switch one artifact's evolution " +
+      "(PATCH /api/v1/skills/<owner>/<slug>/enhancement); enabling needs your one-time owner consent, which " +
+      "`--give-consent` grants. `mode` sets promotion (`review` = you approve each version, `automatic` = publish " +
+      "without review, which needs probes at `gate` and asks you to confirm or pass --yes) and evidence probes " +
+      "(`off|shadow|gate`; shadow and gate need Pro). `auto-enroll on|off` sets whether new artifacts are enrolled " +
+      "automatically (POST /api/v1/enhancements/consent); it never grants consent unless you pass --give-consent. " +
+      "Refusals such as probes_required, automatic_requires_gate or consent_required exit 2 with what to run next. " +
+      "Reading needs the token's 'read' scope; changing settings needs 'publish'.",
+    flags: [
+      "--promotion <review|automatic>  (mode) Who approves new versions.",
+      "--probes <off|shadow|gate>       (mode) How much evidence a proposal needs.",
+      "--yes                            (mode) Confirm --promotion automatic without a prompt.",
+      "--give-consent                   (enable, auto-enroll) Grant the one-time owner consent first.",
+      "--json                           Emit the result (or {plan, auto_enroll, artifacts, not_enrolled, trend_available}) as JSON.",
+    ],
+    examples: [
+      "ahood evolution",
+      "ahood evolution enable alice/pdf-tools",
+      "ahood evolution mode alice/pdf-tools --probes gate --promotion automatic --yes",
+      "ahood evolution auto-enroll on",
+    ],
   },
   {
     usage: "ahood find [<query>] [--kind <kind>] [--sort rank|downloads|stars|recent|updated] [--limit <n>] [--json]",
