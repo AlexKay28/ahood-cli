@@ -996,6 +996,35 @@ export const TASK_COMMANDS_HELP: CommandHelp[] = [
     desc: "Close the task as dropped. --delete removes it at once instead of keeping it until it expires. Irreversible.",
     flags: ["--delete          Hard-delete the task now.", "--lesson <text>  Keep a lesson as a private snap.", TASK_JSON],
   },
+  {
+    usage: "ahood task sync [--json]",
+    summary: "Replay task writes queued while offline.",
+    desc:
+      "Task writes (new, note, check, add-item, start, done, drop) that failed with a network error are queued in " +
+      "task-queue.jsonl next to your credentials. sync replays them in order, maps `local:<n>` placeholder ids to the real ids, " +
+      "and stops at the first failure, keeping the rest. Reads are never queued.",
+    flags: [TASK_JSON],
+  },
+  {
+    usage:
+      "ahood task import --from claude|beads|github [--list <dir|id>] [--path <issues.jsonl>] [--repo owner/name] [--label x] [--include-done] [--dry-run] [--json]",
+    summary: "Create tasks from Claude Code Tasks, Beads or GitHub issues (one-way).",
+    desc:
+      "One-way import: each source item becomes one atomic task (never nested) carrying an `Imported from <source>:<id>` marker " +
+      "line in its body. Re-running skips markers imported within the last 7 days (a task's lifetime), tracked in task-imported.json " +
+      "next to your credentials. Two-way sync is NOT supported: later changes in the source or in ahood are not mirrored.",
+    flags: [
+      "--from claude|beads|github  Source to read.",
+      "--list <dir|id>             claude: a task list dir or id under ~/.claude/tasks (default: most recently modified).",
+      "--path <file>               beads: issues file (default .beads/issues.jsonl).",
+      "--repo owner/name           github: repository (default: the current checkout, via gh).",
+      "--label <x>                 github: only issues with this label.",
+      "--include-done              Also import completed/closed items (created, then closed as done).",
+      "--dry-run                   Print what would be created; create nothing.",
+      TASK_JSON,
+    ],
+    examples: ["ahood task import --from claude --dry-run", "ahood task import --from github --repo owner/name --label bug"],
+  },
 ];
 
 // Exported so other consumers of the command list (e.g. shell completion) can

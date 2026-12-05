@@ -3,6 +3,7 @@ import { flagValue, unrecognizedArgs } from "../flags.js";
 import { UsageError } from "../usage-error.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { readStdin } from "./snap.js";
+import { reportQueued, syncQueue, writeOrQueue } from "../task-queue.js";
 
 // Mirrors /api/v1/tasks (ahood#1991): a private, atomic task that expires 7
 // days after its last change. Owner only; the server masks secrets.
@@ -37,14 +38,10 @@ const CHECK_USAGE = "Usage: ahood task check <id> <item-id|number>... [--uncheck
 const ADD_ITEM_USAGE = 'Usage: ahood task add-item <id> "<text>"... [--json]';
 const START_USAGE = "Usage: ahood task start <id> [--json]";
 const DONE_USAGE = "Usage: ahood task done <id> [--evidence <url>] [--lesson <text>] [--fix <text>] [--json]";
+const SYNC_USAGE = "Usage: ahood task sync [--json]";
 const DROP_USAGE = "Usage: ahood task drop <id> [--delete] [--lesson <text>] [--json]";
 
 const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
-const jsonInit = (method: string, body: unknown): RequestInit => ({
-  method,
-  headers: { "Content-Type": "application/json" },
-  body: JSON.stringify(body),
-});
 
 // Strips every occurrence of a repeatable value flag (`--check a --check b`),
 // which flagValue/unrecognizedArgs deliberately refuse to see twice.
@@ -101,10 +98,53 @@ export async function newTask(args: string[]): Promise<void> {
   if (tagsArg !== undefined) body.tags = splitTags(tagsArg);
   if (checklist.length > 0) body.checklist = checklist;
 
-  const created = await apiJson<{ id: string; expires_at: string }>("/api/v1/tasks", jsonInit("POST", body));
+  const outcome = await createTask(body);
+  if (outcome.queued) {
+    printResult(json, { id: outcome.id, queued: true }, outcome.id);
+    return;
+  }
+  const created = outcome.created;
   printResult(json, created, created.id);
-  if (!json) console.error(`Task saved -- private, expires ${created.expires_at} unless updated.`);
+  if (!json) {
+    console.error(`Task saved -- private, expires ${created.expires_at} unless updated.`);
+    // Additive field (ahood#1998): absent on older servers.
+    for (const s of (created.suggestions ?? []).slice(0, 5)) {
+      console.error(`Used in ${s.used_in} of your similar tasks: ${clean(s.skill.owner, 80)}/${clean(s.skill.slug, 80)} (${clean(s.skill.name, 80)})`);
+    }
+  }
 }
+
+export type CreatedTask = {
+  id: string;
+  expires_at: string;
+  suggestions?: { skill: { owner: string; slug: string; name: string }; used_in: number }[];
+};
+
+// POST /api/v1/tasks, or queue it offline under a `local:<n>` placeholder id.
+export async function createTask(body: Record<string, unknown>): Promise<{ queued: true; id: string } | { queued: false; created: CreatedTask }> {
+  const outcome = await writeOrQueue<CreatedTask>("POST", "/api/v1/tasks", body);
+  if (!outcome.queued) return { queued: false, created: outcome.result };
+  reportQueued(outcome);
+  return { queued: true, id: outcome.localId! };
+}
+
+export async function syncTasks(args: string[]): Promise<void> {
+  const json = args.includes("--json");
+  const extra = unrecognizedArgs(args, ["--json"], [])[0];
+  if (extra !== undefined) throw new UsageError(`Unexpected argument: ${extra}\n${SYNC_USAGE}`);
+  const report = await syncQueue();
+  if (json) console.log(JSON.stringify(report));
+  else if (report.sent === 0 && !report.failure) console.log("Nothing to sync.");
+  else {
+    console.log(`Synced ${report.sent} queued write${report.sent === 1 ? "" : "s"}; ${report.remaining} pending.`);
+    for (const [local, id] of Object.entries(report.ids)) console.log(`${local} -> ${id}`);
+  }
+  if (report.failure) {
+    console.error(`sync stopped: ${report.failure}`);
+    process.exitCode = 1;
+  }
+}
+
 
 export async function listTasks(args: string[]): Promise<void> {
   const json = args.includes("--json");
@@ -168,10 +208,17 @@ export async function showTask(args: string[]): Promise<void> {
 
 // Shared tail of every verb that PATCHes one task and prints the update.
 async function patchTask(id: string, json: boolean, patch: Record<string, unknown>, human: string): Promise<void> {
-  const updated = await apiJson<{ id: string; status: string; checklist?: { done: number; total: number }; expires_at: string }>(
+  const outcome = await writeOrQueue<{ id: string; status: string; checklist?: { done: number; total: number }; expires_at: string }>(
+    "PATCH",
     taskPath(id),
-    jsonInit("PATCH", patch),
+    patch,
   );
+  if (outcome.queued) {
+    reportQueued(outcome);
+    if (json) console.log(JSON.stringify({ id, queued: true }));
+    return;
+  }
+  const updated = outcome.result;
   const progress = updated.checklist ? ` (${updated.checklist.done}/${updated.checklist.total})` : "";
   printResult(json, updated, `${human} ${updated.id}: ${updated.status}${progress}`);
 }
@@ -203,6 +250,7 @@ export async function checkTask(args: string[]): Promise<void> {
       ids.push(ref);
       continue;
     }
+    if (/^local:\d+$/.test(id)) throw new UsageError(`Task ${id} is not synced yet; use item ids or run \`ahood task sync\` first.\n${CHECK_USAGE}`);
     items ??= (await apiJson<TaskDetail>(taskPath(id))).checklist;
     const item = items[Number(ref) - 1];
     if (!item) throw new UsageError(`No checklist item ${ref} on this task (it has ${items.length}).\n${CHECK_USAGE}`);
@@ -243,10 +291,17 @@ async function closeTask(
   }
   if (args.includes("--delete")) body.delete = true;
 
-  const closed = await apiJson<{ id: string; status?: string; deleted?: boolean; snap_id?: string }>(
+  const written = await writeOrQueue<{ id: string; status?: string; deleted?: boolean; snap_id?: string }>(
+    "POST",
     `${taskPath(id)}/close`,
-    jsonInit("POST", body),
+    body,
   );
+  if (written.queued) {
+    reportQueued(written);
+    if (json) console.log(JSON.stringify({ id, queued: true }));
+    return;
+  }
+  const closed = written.result;
   printResult(json, closed, closed.deleted ? `Deleted task ${closed.id}.` : `Closed task ${closed.id}: ${closed.status ?? outcome}`);
   if (!json && closed.snap_id) console.error(`Lesson saved as private snap ${closed.snap_id}.`);
 }
