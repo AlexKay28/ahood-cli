@@ -1,5 +1,8 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { Readable, Writable } from "node:stream";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { UsageError } from "../src/usage-error.js";
 import { createSnap, listSnaps, searchSnaps, showSnap, removeSnap, shareSnap, unshareSnap, tagsSnap } from "../src/commands/snap.js";
 
@@ -58,14 +61,18 @@ function stubTtyStdin(): void {
 describe("snap commands", () => {
   const originalApiUrl = process.env.AHOOD_API_URL;
   const originalToken = process.env.AHOOD_TOKEN;
+  const originalCwd = process.cwd();
 
   beforeEach(() => {
     process.env.AHOOD_API_URL = API_URL;
     process.env.AHOOD_TOKEN = "tok_test";
+    // ahood-cli#287: snap create attaches the cwd's git repo and lockfile; run in an empty dir.
+    process.chdir(mkdtempSync(join(tmpdir(), "ahood-snap-")));
   });
 
   afterEach(() => {
     vi.unstubAllGlobals();
+    process.chdir(originalCwd);
     if (originalApiUrl === undefined) delete process.env.AHOOD_API_URL;
     else process.env.AHOOD_API_URL = originalApiUrl;
     if (originalToken === undefined) delete process.env.AHOOD_TOKEN;

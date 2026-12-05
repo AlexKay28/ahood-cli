@@ -2,7 +2,7 @@
 // ahood#1554 step 5: the SessionStart hook (session-start.mjs) joins it below.
 import { describe, expect, it } from "vitest";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CLAUDE_PLUGIN_DIR, claudePluginSessionStartHook } from "../src/setup/templates/claude-plugin.js";
@@ -28,10 +28,16 @@ const stop = (extra: Record<string, unknown> = {}) => ({
 });
 
 describe("hooks/hooks.json", () => {
-  it("registers exactly SessionStart and Stop, each one command hook running its own bundled script", () => {
+  it("registers exactly SessionStart, UserPromptSubmit, PostToolUseFailure and Stop, each one command hook running its own bundled script", () => {
     const config = JSON.parse(readFileSync(join(PLUGIN, "hooks", "hooks.json"), "utf-8"));
     expect(Object.keys(config)).toEqual(["hooks"]);
-    expect(Object.keys(config.hooks).sort()).toEqual(["SessionStart", "Stop"]);
+    expect(Object.keys(config.hooks).sort()).toEqual(["PostToolUseFailure", "SessionStart", "Stop", "UserPromptSubmit"]);
+    expect(config.hooks.UserPromptSubmit[0].hooks).toEqual([
+      { type: "command", command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/correction-flag.mjs"', timeout: 5 },
+    ]);
+    expect(config.hooks.PostToolUseFailure[0].hooks).toEqual([
+      { type: "command", command: 'node "${CLAUDE_PLUGIN_ROOT}/hooks/failure-flag.mjs"', timeout: 5 },
+    ]);
     expect(config.hooks.Stop).toHaveLength(1);
     const [stopGroup] = config.hooks.Stop;
     expect(stopGroup.matcher).toBeUndefined(); // Stop takes no matcher
@@ -52,7 +58,7 @@ describe("hooks/hooks.json", () => {
 });
 
 describe("hooks/session-start.mjs", () => {
-  function runHook(env: Record<string, string>, input: unknown, statusStub?: { exit: number; stdout: string }) {
+  function runHook(env: Record<string, string>, input: unknown, statusStub?: { exit: number; stdout: string; slowSeconds?: number }) {
     const dataDir = mkdtempSync(join(tmpdir(), "ahood-session-start-"));
     // AHOOD_CLI_STUB, read by a tiny fake `npx` this test puts first on PATH,
     // stands in for the real network call runStatus() makes -- so these
@@ -63,18 +69,20 @@ describe("hooks/session-start.mjs", () => {
     writeFileSync(
       npxStub,
       statusStub
-        ? `#!/bin/sh\necho '${statusStub.stdout.replace(/'/g, "'\\''")}'\nexit ${statusStub.exit}\n`
+        ? `#!/bin/sh\n${statusStub.slowSeconds ? `exec sleep ${statusStub.slowSeconds}\n` : ""}echo '${statusStub.stdout.replace(/'/g, "'\\''")}'\nexit ${statusStub.exit}\n`
         : `#!/bin/sh\nexit 1\n`,
     );
     chmodSync(npxStub, 0o755);
     const childEnv: Record<string, string> = {
       PATH: `${binDir}:${process.env.PATH ?? ""}`,
       CLAUDE_PLUGIN_DATA: dataDir,
+      // ahood-cli#287: the hook lists installed artifacts; never read the real ones.
+      AHOOD_INSTALLED_FILE: join(dataDir, "installed.json"),
       ...env,
     };
     const run = () =>
-      spawnSync(process.execPath, [SESSION_START_SCRIPT], { input: JSON.stringify(input), env: childEnv, encoding: "utf-8" });
-    return { run, dataDir };
+      spawnSync(process.execPath, [SESSION_START_SCRIPT], { input: JSON.stringify(input), env: childEnv, encoding: "utf-8", cwd: dataDir });
+    return { run, dataDir, npxStub };
   }
 
   const sessionStart = (extra: Record<string, unknown> = {}) => ({ session_id: "sess-1", hook_event_name: "SessionStart", ...extra });
@@ -178,6 +186,83 @@ describe("hooks/session-start.mjs", () => {
     expect(result.stdout).toBe("");
   });
 
+  // ahood-cli#284: the "checked" mark used to be written BEFORE status ran, so
+  // a cold npx blowing the 3s budget hid every notice for the next 24h.
+  it("a status run that times out does not suppress the next session's notice", { timeout: 20000 }, () => {
+    const update = { items: [{ owner: "alice", slug: "x", update_available: true, installed_version: "1.0.0", latest_version: "1.1.0" }], plan: {}, notices: [] };
+    const { run, dataDir, npxStub } = runHook({}, sessionStart(), { exit: 0, stdout: JSON.stringify(update), slowSeconds: 6 });
+    expect(run().stdout).toBe(""); // timed out
+    // Only a failure mark (ahood-cli#292), never a "checked" one: the notice is still due once the backoff ends.
+    const cache = join(dataDir, "status-cache.json");
+    const mark = JSON.parse(readFileSync(cache, "utf-8"));
+    expect(mark.failed_at).toBeTypeOf("string");
+    expect(mark.consented).toBeUndefined();
+    writeFileSync(cache, JSON.stringify({ ...mark, failed_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString() }));
+    writeFileSync(npxStub, `#!/bin/sh\necho '${JSON.stringify(update)}'\n`);
+    chmodSync(npxStub, 0o755);
+    expect(JSON.parse(run().stdout).hookSpecificOutput.additionalContext).toContain("alice/x 1.0.0→1.1.0");
+    expect(existsSync(join(dataDir, "status-cache.json"))).toBe(true);
+  });
+
+  it("a failed status run (non-zero exit) records only a failure mark, so it is not retried for an hour", () => {
+    const { run, dataDir } = runHook({}, sessionStart(), { exit: 1, stdout: "" });
+    run();
+    const mark = JSON.parse(readFileSync(join(dataDir, "status-cache.json"), "utf-8"));
+    expect(mark.failed_at).toBeTypeOf("string");
+    expect(mark.owned).toBeUndefined();
+  });
+
+  describe("the artifact list (ahood-cli#287)", () => {
+    const quiet = { exit: 0, stdout: JSON.stringify({ items: [], plan: {}, notices: [] }) };
+    const installed = (items: unknown[]) => JSON.stringify({ version: 1, items });
+    const context = (stdout: string) => JSON.parse(stdout).hookSpecificOutput.additionalContext as string;
+
+    it("lists installed.json and the project lockfile as owner/slug@version, lockfile first, deduped", () => {
+      const { run, dataDir } = runHook({}, sessionStart(), quiet);
+      writeFileSync(join(dataDir, "installed.json"), installed([{ owner: "bob", slug: "b", version: "2.0.0" }, { owner: "alice", slug: "a", version: "1.0.0" }]));
+      mkdirSync(join(dataDir, ".claude"));
+      writeFileSync(join(dataDir, ".claude", "skills.lock.json"), JSON.stringify({ "alice/a": { version: "1.0.0" }, "carol/c": { version: "3.1.0" } }));
+      expect(context(run().stdout)).toContain("ahood artifacts in this session: alice/a@1.0.0, carol/c@3.1.0, bob/b@2.0.0.");
+    });
+
+    it("marks the user's own artifacts and lists them first once a status run has said which they are", () => {
+      const own = { exit: 0, stdout: JSON.stringify({ items: [{ owner: "bob", slug: "b", is_owner: true }, { owner: "alice", slug: "a", is_owner: false }], plan: {}, notices: [] }) };
+      const { run, dataDir } = runHook({}, sessionStart(), own);
+      writeFileSync(join(dataDir, "installed.json"), installed([{ owner: "alice", slug: "a", version: "1.0.0" }, { owner: "bob", slug: "b", version: "2.0.0" }]));
+      expect(context(run().stdout)).toContain("bob/b@2.0.0 (yours), alice/a@1.0.0.");
+      // The second session is inside the 24h window: no status run, same marks from the cache.
+      expect(context(run().stdout)).toContain("bob/b@2.0.0 (yours), alice/a@1.0.0.");
+    });
+
+    it("is bounded to 30 and says how many more", () => {
+      const { run, dataDir } = runHook({}, sessionStart(), quiet);
+      writeFileSync(join(dataDir, "installed.json"), installed(Array.from({ length: 35 }, (_, i) => ({ owner: "o", slug: `s${i}`, version: "1.0.0" }))));
+      const text = context(run().stdout);
+      expect(text).toContain("o/s29@1.0.0, and 5 more.");
+      expect(text).not.toContain("o/s30@");
+    });
+
+    it("prints nothing when nothing is installed, and survives a corrupt installed.json", () => {
+      const { run, dataDir } = runHook({}, sessionStart(), quiet);
+      writeFileSync(join(dataDir, "installed.json"), "{nope");
+      const result = run();
+      expect(result.status).toBe(0);
+      expect(result.stdout).toBe("");
+    });
+
+    it("sits beside the update notice, still once per 24h for the notice only", () => {
+      const update = { items: [{ owner: "alice", slug: "a", update_available: true, installed_version: "1.0.0", latest_version: "1.1.0" }], plan: {}, notices: [] };
+      const { run, dataDir } = runHook({}, sessionStart(), { exit: 0, stdout: JSON.stringify(update) });
+      writeFileSync(join(dataDir, "installed.json"), installed([{ owner: "alice", slug: "a", version: "1.0.0" }]));
+      const first = context(run().stdout);
+      expect(first).toContain("updates available: alice/a 1.0.0→1.1.0");
+      expect(first).toContain("ahood artifacts in this session: alice/a@1.0.0");
+      const second = context(run().stdout);
+      expect(second).not.toContain("updates available");
+      expect(second).toContain("ahood artifacts in this session: alice/a@1.0.0");
+    });
+  });
+
   it("ignores a non-SessionStart event and bad stdin, still exiting 0", () => {
     expect(runHook({}, sessionStart({ hook_event_name: "Stop" }), { exit: 0, stdout: "{}" }).run().stdout).toBe("");
     const bad = spawnSync(process.execPath, [SESSION_START_SCRIPT], { input: "not json", encoding: "utf-8" });
@@ -236,11 +321,15 @@ describe("hooks/snap-prompt.mjs", () => {
     expect(bad.stdout).toBe("");
   });
 
-  it("cannot reach the network or run the CLI: it imports node:fs, node:os, node:path and node:url only", () => {
-    const source = readFileSync(SCRIPT, "utf-8");
-    const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
-    expect(imports.sort()).toEqual(["node:fs", "node:os", "node:path", "node:url"]);
-    expect(source).not.toMatch(/\bfetch\(|node:http|node:https|node:net|child_process|import\(/);
+  it("cannot reach the network or run the CLI: the snap hooks import node:fs, node:os, node:path, node:url and their own snap-signals.mjs only", () => {
+    const allowed = new Set(["node:fs", "node:os", "node:path", "node:url", "./snap-signals.mjs"]);
+    for (const name of ["snap-prompt.mjs", "snap-signals.mjs", "correction-flag.mjs", "failure-flag.mjs"]) {
+      const source = readFileSync(join(PLUGIN, "hooks", name), "utf-8");
+      const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
+      expect(imports.length, name).toBeGreaterThan(0);
+      for (const imported of imports) expect(allowed.has(imported), `${name} imports ${imported}`).toBe(true);
+      expect(source, name).not.toMatch(/\bfetch\(|node:http|node:https|node:net|child_process|import\(/);
+    }
   });
 });
 

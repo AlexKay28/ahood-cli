@@ -380,7 +380,7 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 ## Keeping installs current: status, sync, pin, review
 
 - **`ahood status`** asks the registry about everything in `~/.ahood/installed.json` (every install on this machine, in any project) and prints installed vs latest, updates available, pins, and -- on artifacts you own -- whether self-evolution is on and how many proposals wait for you. Installs recorded only in a project's `.claude/skills.lock.json` (from CLI versions before this file existed) are imported the first time `status`, `sync` or `pin` runs inside that project.
-- **`ahood sync` never updates without consent.** For each install that is behind, it downloads the new version, shows a unified diff against the files on disk, and asks `y/N`. `--yes` accepts all, `--dry-run` only shows the diffs. With no terminal to ask on (piped, CI, an agent) and no `--yes`, it refuses -- exit `2` -- before downloading anything. Each accepted update is the ordinary atomic install run in that install's own project, so its project lockfile moves with it. MCP servers are listed but skipped (they can prompt for secrets); use `ahood mcp update`.
+- **`ahood sync` never updates without consent.** For each install that is behind, it downloads the new version, shows a unified diff against the files on disk, and asks `y/N`. `--yes` accepts all, `--dry-run` only shows the diffs. With no terminal to ask on (piped, CI, an agent) and no `--yes`, it refuses -- exit `2` -- before downloading anything. Each accepted update is the ordinary atomic install run in that install's own project, so its project lockfile moves with it. An MCP server is updated the same way (env values redacted in its diff) unless the new version needs a secret or required variable the installed entry lacks; those are listed with an `ahood mcp update <ref>` hint.
 - **`ahood pin <owner>/<slug>[@version]`** holds every install of it at one version (default: the one installed now); `sync` never moves it past that. `ahood unpin` releases it.
 - **`ahood review`** lists your pending self-evolution proposals with their evidence and, in a terminal, asks approve/reject/skip for each; `ahood review approve <id> [--version <v>]` and `ahood review reject <id>` decide one from a script. Listing needs the token's `read` scope and deciding its `publish` scope; a token without one gets exit `4` and a hint to `ahood login` again.
 - **`ahood snap create`** takes an optional structured header -- `--failed`, `--worked`, `--fix`, `--lesson`, `--artifact <owner/slug>` -- that your artifacts' self-evolution reads. A snap is private to you until you share it.
@@ -400,11 +400,12 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 | `ahood logout` | Removes the stored token. |
 | `ahood whoami [--json]` | Reports whether your stored token still authenticates. |
 | `ahood token create <name>\|list [--json]\|revoke <id> [--yes]` | Manage personal API tokens. |
-| `ahood status [--json]` | Show every install on this machine against the registry: updates, pins, and evolution on your own artifacts. |
+| `ahood status [--json] [--no-evolution]` | Show every install on this machine against the registry: updates, pins, and evolution on your own artifacts. |
 | `ahood sync [<owner>/<slug> \| <slug> ...] [--yes] [--dry-run] [--json]` | Update installs that are behind, showing each one's diff and asking y/N first. |
 | `ahood pin <owner>/<slug>[@version] [--json]` | Hold an install at one version so `ahood sync` never moves it past that. |
 | `ahood unpin <owner>/<slug> [--json]` | Remove a pin so `ahood sync` offers the latest version again. |
 | `ahood review [show <id> \| approve <id> [--version <semver>] \| reject <id>] [--limit <n>] [--json]` | List the self-evolution proposals waiting for your review with their diffs, and approve or reject them. |
+| `ahood evolution [enable <owner/slug> [--give-consent] \| disable <owner/slug> \| mode <owner/slug> [--promotion review\|automatic] [--probes off\|shadow\|gate] [--yes] \| auto-enroll on\|off [--give-consent]] [--json]` | Enrol your artifacts in self-evolution, set their modes, and see where each one stands. |
 | `ahood find [<query>] [--kind <kind>] [--sort rank\|downloads\|stars\|recent\|updated] [--limit <n>] [--json]` | Find skills, agents, MCP servers, docs, project guides, loops and prompts in the registry. |
 | `ahood try <owner>/<slug> [--json]` | Print an artifact's root document (SKILL.md, AGENT.md, LOOP.md, ...) without installing it. |
 | `ahood stats [--json]` | Show your own artifacts with their views, reads, downloads, stars and votes, the totals, recent activity and self-evolution counts. |
@@ -596,7 +597,7 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 
 | Command | What it does |
 | --- | --- |
-| `ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>] [--json]` | Capture a new private snap, from an argument or piped stdin. |
+| `ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--no-context] [--json]` | Capture a new private snap, from an argument or piped stdin. |
 | `ahood snap list [--json] [--limit <n>] [--tags tag1,tag2]` | List your own snaps, most recent first. |
 | `ahood snap search <query> [--json] [--limit <n>] [--tags tag1,tag2]` | Search your own snaps by content. |
 | `ahood snap show <id> [--json]` | Print a single snap's full content. |

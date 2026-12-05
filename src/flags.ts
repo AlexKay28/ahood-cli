@@ -59,6 +59,26 @@ export function flagValue(args: string[], flag: string): string | undefined {
   return found;
 }
 
+// Every value of a flag that may be given more than once (`--used a --used b`,
+// `--artifact a --artifact b`); the same swallow-protection and `--flag=value`
+// form as flagValue, but a repeat accumulates instead of being refused.
+export function flagValues(args: string[], flag: string): string[] {
+  const prefix = `${flag}=`;
+  const values: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg.startsWith(prefix)) {
+      values.push(arg.slice(prefix.length));
+    } else if (arg === flag) {
+      const value = args[i + 1];
+      if (value === undefined || value.startsWith("--")) throw new UsageError(`${flag} requires a value.`);
+      values.push(value);
+      i++;
+    }
+  }
+  return values;
+}
+
 // Returns the tokens left over after stripping the flags a command declares:
 // `booleanFlags` stand alone (--json), `valueFlags` consume the following token
 // and also accept the --flag=value form. Whatever remains is something the
@@ -90,7 +110,7 @@ export function unrecognizedArgs(args: string[], booleanFlags: string[], valueFl
 // the leftovers sit on BOTH sides of a flag the command consumed -- which is
 // precisely `snap create "note" --tags deploy bugfix` folding "bugfix" into the
 // note body (ahood-cli#134). Positions are the only way to see that gap.
-export function unrecognizedIndices(args: string[], booleanFlags: string[], valueFlags: string[]): number[] {
+export function unrecognizedIndices(args: string[], booleanFlags: string[], valueFlags: string[], repeatableFlags: string[] = []): number[] {
   const indices: number[] = [];
   const seen = new Set<string>();
   // Which index (if any) the value flag just seen actually consumed. The test
@@ -105,6 +125,14 @@ export function unrecognizedIndices(args: string[], booleanFlags: string[], valu
     const arg = args[i];
     if (i === consumedAt) continue;
     if (booleanFlags.includes(arg)) continue;
+    // A repeatable flag (`--used a --used b`) takes every occurrence: no
+    // first-occurrence check, one value token consumed each time.
+    if (repeatableFlags.includes(arg)) {
+      const next = args[i + 1];
+      if (next !== undefined && !next.startsWith("--")) consumedAt = i + 1;
+      continue;
+    }
+    if (repeatableFlags.some((f) => arg.startsWith(`${f}=`))) continue;
     if (valueFlags.includes(arg)) {
       assertFirstOccurrence(seen, arg);
       // Same swallow-protection as flagValue: a following "--" token is not

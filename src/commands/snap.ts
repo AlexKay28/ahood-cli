@@ -1,5 +1,6 @@
 import { apiJson } from "../http.js";
-import { flagValue, parseSearchQuery, unrecognizedArgs, unrecognizedIndices } from "../flags.js";
+import { flagValue, flagValues, parseSearchQuery, unrecognizedArgs, unrecognizedIndices } from "../flags.js";
+import { buildSessionContext, type SessionContext } from "../session-context.js";
 import { confirm } from "../confirm.js";
 import { UsageError } from "../usage-error.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
@@ -29,7 +30,7 @@ type SnapDetail = {
 };
 
 const CREATE_USAGE =
-  "Usage: ahood snap create <content> [--tags tag1,tag2] [--failed <text>] [--worked <text>] [--fix <text>] [--lesson <text>] [--artifact <owner/slug or slug>] (or pipe content on stdin; put -- before content that starts with --)";
+  "Usage: ahood snap create <content> [--tags tag1,tag2] [--failed <text>] [--worked <text>] [--fix <text>] [--lesson <text>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--no-context] (or pipe content on stdin; put -- before content that starts with --)";
 
 // The registry's SNAP PROTOCOL: `structured.artifact` only feeds automatic
 // skill evolution when it is exactly <ahood username>/<slug of an artifact
@@ -63,7 +64,7 @@ const ARTIFACT_REF_RE = /^(?:[a-z0-9]+(-[a-z0-9]+)*\/)?[a-z0-9]+(-[a-z0-9]+)*(@[
 
 // Every flag `snap create` consumes -- exported so `ahood snap --lesson ...`
 // (no verb) can be routed to create by index.ts.
-export const SNAP_CREATE_FLAGS = ["--json", "--tags", ...STRUCTURED_FLAG_NAMES];
+export const SNAP_CREATE_FLAGS = ["--json", "--no-context", "--tags", "--used", "--model", ...STRUCTURED_FLAG_NAMES];
 const LIST_USAGE = "Usage: ahood snap list [--json] [--limit <n>] [--tags tag1,tag2]";
 const SEARCH_USAGE = "Usage: ahood snap search <query> [--json] [--limit <n>] [--tags tag1,tag2]";
 const SHOW_USAGE = "Usage: ahood snap show <id> [--json]";
@@ -148,15 +149,43 @@ export async function createSnap(args: string[]): Promise<void> {
   // Whatever this command doesn't consume. --tags and its value (both
   // "--tags x" and "--tags=x" forms) are stripped the same way --json is, so
   // they never leak into the joined content.
-  const leftover = unrecognizedIndices(flagArgs, ["--json"], ["--tags", ...STRUCTURED_FLAG_NAMES]);
-  const structured: Record<string, string> = {};
+  // --artifact and --used may repeat (ahood-cli#287); every other value flag
+  // still refuses a repeat.
+  const REPEATABLE = ["--artifact", "--used"];
+  const leftover = unrecognizedIndices(
+    flagArgs,
+    ["--json", "--no-context"],
+    ["--tags", "--model", ...STRUCTURED_FLAG_NAMES.filter((f) => !REPEATABLE.includes(f))],
+    REPEATABLE,
+  );
+  const structured: Record<string, string | SessionContext> = {};
   for (const [flag, field] of Object.entries(SNAP_STRUCTURED_FLAGS)) {
+    if (REPEATABLE.includes(flag)) continue;
     const value = flagValue(flagArgs, flag)?.trim();
     if (value) structured[field] = value;
   }
-  if (structured.artifact !== undefined && !ARTIFACT_REF_RE.test(structured.artifact)) {
-    throw new UsageError(`--artifact must be owner/slug or slug, optionally @version (got "${structured.artifact}").\n${CREATE_USAGE}`);
+  // The first --artifact is the snap's primary artifact; the rest are `used`
+  // refs in the session context (the server needs owner/slug there).
+  const [primaryArtifact, ...extraArtifacts] = flagValues(flagArgs, "--artifact").map((v) => v.trim()).filter(Boolean);
+  if (primaryArtifact !== undefined) {
+    if (!ARTIFACT_REF_RE.test(primaryArtifact)) {
+      throw new UsageError(`--artifact must be owner/slug or slug, optionally @version (got "${primaryArtifact}").\n${CREATE_USAGE}`);
+    }
+    structured.artifact = primaryArtifact;
   }
+  let context: SessionContext | undefined;
+  try {
+    context = buildSessionContext({
+      used: flagValues(flagArgs, "--used").map((v) => v.trim()).filter(Boolean),
+      extraArtifacts,
+      model: flagValue(flagArgs, "--model")?.trim() || undefined,
+      noContext: flagArgs.includes("--no-context"),
+    });
+  } catch (error) {
+    if (error instanceof UsageError) throw new UsageError(`${error.message}\n${CREATE_USAGE}`);
+    throw error;
+  }
+  if (context) structured.context = context;
 
   // Every leftover used to be kept and folded into the note body, because
   // content is freeform and a blanket "--" rejection would break a note that
@@ -218,7 +247,7 @@ export async function createSnap(args: string[]): Promise<void> {
   // --tags`. Omitted entirely when --tags wasn't passed at all, so the
   // request body matches the "omitting tags is equivalent to []" contract
   // exactly instead of always sending an (empty) tags array.
-  const body: { content: string; tags?: string[]; structured?: Record<string, string> } = { content };
+  const body: { content: string; tags?: string[]; structured?: Record<string, string | SessionContext> } = { content };
   if (Object.keys(structured).length > 0) body.structured = structured;
   if (tagsArg !== undefined) {
     body.tags = tagsArg

@@ -49,16 +49,20 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
     examples: ["ahood token create ci-runner", "ahood token list --json", "ahood token revoke <id>", "ahood token revoke <id> --yes"],
   },
   {
-    usage: "ahood status [--json]",
+    usage: "ahood status [--json] [--no-evolution]",
     summary: "Show every install on this machine against the registry: updates, pins, and evolution on your own artifacts.",
     desc:
       "Reads ~/.ahood/installed.json (every install `ahood <kind> add` has made on this machine, in any project; " +
       "AHOOD_INSTALLED_FILE overrides the path) and asks the registry (POST /api/v1/me/status) for each " +
       "artifact's latest version. Prints installed vs latest, whether an update is available, pins, and -- on " +
-      "artifacts you own -- whether self-evolution is on and how many proposals wait for your review. Installs " +
+      "artifacts you own -- whether self-evolution is on and how many proposals wait for your review (the evolution " +
+      "block lists every artifact you own from the registry, installed here or not). Installs " +
       "recorded only in the current project's .claude/skills.lock.json (from before this file existed) are " +
       "imported on first run. Needs a login (the token's 'read' scope).",
-    flags: ["--json    Emit {items, plan} instead of a table."],
+    flags: [
+      "--json          Emit {items, plan, ahood, notices, evolution} instead of a table.",
+      "--no-evolution  Skip the registry read of your own artifacts' evolution state (faster; evolution is null).",
+    ],
     examples: ["ahood status", "ahood status --json"],
   },
   {
@@ -69,8 +73,9 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "version, shows a unified diff against the installed files, and asks y/N per artifact before writing it " +
       "-- never without consent. A pinned install is moved only to its pinned version. The write is the " +
       "ordinary atomic install (`ahood <kind> add`) run in that install's own project, so its project lockfile " +
-      "moves with it. With no terminal to ask on, it refuses unless --yes is given. MCP servers are skipped " +
-      "(they can prompt for secrets): update those with `ahood mcp update`.",
+      "moves with it. With no terminal to ask on, it refuses unless --yes is given. An MCP server is updated " +
+      "the same way (env values redacted in its diff) unless the new version needs a secret or required " +
+      "variable the installed entry lacks; those are listed with an `ahood mcp update <ref>` hint.",
     flags: [
       "--yes, -y   Accept every update without asking.",
       "--dry-run   Show the diffs, change nothing.",
@@ -113,6 +118,35 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "--json              Emit the API response; each proposal carries its `diff` ({files, unchanged_binaries, truncated}, null with `diff_error` when unreadable).",
     ],
     examples: ["ahood review", "ahood review show <id>", "ahood review --json", "ahood review approve <id>", "ahood review reject <id>"],
+  },
+  {
+    usage:
+      "ahood evolution [enable <owner/slug> [--give-consent] | disable <owner/slug> | mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes] | auto-enroll on|off [--give-consent]] [--json]",
+    summary: "Enrol your artifacts in self-evolution, set their modes, and see where each one stands.",
+    desc:
+      "Bare `ahood evolution` lists your enrolled artifacts from the registry (not from this machine's installs): " +
+      "promotion mode, evidence probes, pending proposals, latest version and, when the registry gives a token the " +
+      "trend, versions evolved and cost over 13 weeks. `enable`/`disable` switch one artifact's evolution " +
+      "(PATCH /api/v1/skills/<owner>/<slug>/enhancement); enabling needs your one-time owner consent, which " +
+      "`--give-consent` grants. `mode` sets promotion (`review` = you approve each version, `automatic` = publish " +
+      "without review, which needs probes at `gate` and asks you to confirm or pass --yes) and evidence probes " +
+      "(`off|shadow|gate`; shadow and gate need Pro). `auto-enroll on|off` sets whether new artifacts are enrolled " +
+      "automatically (POST /api/v1/enhancements/consent); it never grants consent unless you pass --give-consent. " +
+      "Refusals such as probes_required, automatic_requires_gate or consent_required exit 2 with what to run next. " +
+      "Reading needs the token's 'read' scope; changing settings needs 'publish'.",
+    flags: [
+      "--promotion <review|automatic>  (mode) Who approves new versions.",
+      "--probes <off|shadow|gate>       (mode) How much evidence a proposal needs.",
+      "--yes                            (mode) Confirm --promotion automatic without a prompt.",
+      "--give-consent                   (enable, auto-enroll) Grant the one-time owner consent first.",
+      "--json                           Emit the result (or {plan, auto_enroll, artifacts, not_enrolled, trend_available}) as JSON.",
+    ],
+    examples: [
+      "ahood evolution",
+      "ahood evolution enable alice/pdf-tools",
+      "ahood evolution mode alice/pdf-tools --probes gate --promotion automatic --yes",
+      "ahood evolution auto-enroll on",
+    ],
   },
   {
     usage: "ahood find [<query>] [--kind <kind>] [--sort rank|downloads|stars|recent|updated] [--limit <n>] [--json]",
@@ -800,7 +834,7 @@ export const GROUP_COMMANDS_HELP: CommandHelp[] = [
 export const SNAP_COMMANDS_HELP: CommandHelp[] = [
   {
     usage:
-      "ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>] [--json]",
+      "ahood snap create <content> [--tags tag1,tag2] [--failed <t>] [--worked <t>] [--fix <t>] [--lesson <t>] [--artifact <owner/slug or slug>]... [--used <owner/slug[@version]>]... [--model <id>] [--no-context] [--json]",
     summary: "Capture a new private snap, from an argument or piped stdin.",
     desc:
       "Capture a new private snap. Pass the content as an argument, or omit it and pipe content on stdin " +
@@ -811,7 +845,9 @@ export const SNAP_COMMANDS_HELP: CommandHelp[] = [
       "what worked, the fix, the general lesson and which artifact it is about, so your artifacts' " +
       "self-evolution can read them; `ahood snap --lesson ... <content>` (no verb) is the same command. " +
       "On success the server also says whether this snap feeds that artifact's evolution -- printed on its own " +
-      "line -- and, if not, which of your artifacts are enrolled. A snap is private to you until you share it.",
+      "line -- and, if not, which of your artifacts are enrolled. Session context is attached automatically " +
+      "(which artifacts you used, the model, the git remote host/path and HEAD commit; credentials are never sent). " +
+      "A snap is private to you until you share it.",
     flags: [
       "--tags <comma,separated>   Attach tags to the new snap.",
       "--failed <text>            What went wrong, or what the user corrected.",
@@ -819,7 +855,12 @@ export const SNAP_COMMANDS_HELP: CommandHelp[] = [
       "--fix <text>               The change made or needed.",
       "--lesson <text>            The general takeaway (no names or private details).",
       "--artifact <owner/slug or slug>  The skill, agent or MCP server it is about (optionally @version). A bare " +
-        "slug of your own artifact also works.",
+        "slug of your own artifact also works. Repeat it: the first is the primary artifact, the rest are sent as " +
+        "other artifacts used in the session (owner/slug required).",
+      "--used <owner/slug[@version]>  An artifact the session used; repeatable. Default: what is installed here " +
+        "(project lockfile + ~/.ahood/installed.json), at most 50.",
+      "--model <id>               The model id this session ran on (or set AHOOD_MODEL).",
+      "--no-context               Send no repo/commit and no installed refs (or set AHOOD_SNAP_CONTEXT=0); the model and explicit --used stay.",
       "--json                     Emit {id, created_at} instead of just the bare id.",
       "--                         End of options: everything after it is content, verbatim.",
     ],

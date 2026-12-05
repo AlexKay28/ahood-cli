@@ -2,7 +2,20 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, existsSync } 
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { createPatch } from "diff";
-import { add, downloadVerifiedArchive, extractSingleFileContent, extractTarGz, fetchVersionMeta, provenanceMetaForAsync, type VersionMeta } from "./add.js";
+import {
+  add,
+  downloadVerifiedArchive,
+  extractSingleFileContent,
+  extractTarGz,
+  fetchVersionMeta,
+  planMcpUpdate,
+  provenanceMetaForAsync,
+  readMcpConfig,
+  updateMcpEntry,
+  type VersionMeta,
+} from "./add.js";
+import { readLockfile } from "../lockfile.js";
+import { LOCKFILE_PATH } from "../spec.js";
 import { loadStatusRows, type StatusRow } from "./status.js";
 import { confirmYesNo, isInteractive } from "../confirm.js";
 import { unrecognizedArgs } from "../flags.js";
@@ -124,14 +137,17 @@ async function diffAgainstInstalled(row: StatusRow, kind: CliKind | null, buffer
 /** Runs the ordinary install in the install's own project directory. In
  *  --json mode the install's own progress lines go to stderr, so stdout
  *  stays one JSON document. */
-async function applyInProject(row: StatusRow, kind: CliKind | null, to: string, json: boolean): Promise<void> {
+async function applyInProject(row: StatusRow, kind: CliKind | null, to: string, json: boolean, meta: VersionMeta): Promise<void> {
   const previousCwd = process.cwd();
   const log = console.log;
   if (json) console.log = (...a: unknown[]) => console.error(...a);
   try {
     process.chdir(row.project_dir);
     const spec = `${itemKey(row)}@${to}`;
-    if (isPinnedFileKind(kind)) await add([spec], { noun: kind, kind });
+    // An installed MCP entry always trips add()'s collision check; the update
+    // path verifies the entry is still ahood's own before overwriting it.
+    if (kind === "mcp") await updateMcpEntry(row.owner, row.slug, meta, readLockfile(LOCKFILE_PATH)[itemKey(row)]);
+    else if (isPinnedFileKind(kind)) await add([spec], { noun: kind, kind });
     else await add([spec]);
   } finally {
     console.log = log;
@@ -163,12 +179,26 @@ function skipReason(row: StatusRow): string | null {
   // this is just the per-row reason sync's own skip list repeats it under.
   if (row.skill_id_mismatch) return "now points to a different skill in the registry -- refusing to update; reinstall explicitly if intended";
   if (row.missing) return `its files are gone from ${row.installed_path}; reinstall it with \`ahood ${row.kind ?? "skill"} add ${itemKey(row)}\``;
-  if (row.sync_target === null) return null;
-  if (row.kind === "mcp") {
-    return `MCP servers can prompt for secrets; update it with \`ahood mcp update ${itemKey(row)}\` in ${row.project_dir}`;
-  }
   return null;
 }
+
+/** Why a changed MCP server is listed instead of updated (ahood-cli#284). */
+function mcpNeedsInput(row: StatusRow, names: string[]): string {
+  return `the new version needs ${names.join(", ")} (a secret or required variable the installed entry lacks); update it with \`ahood mcp update ${itemKey(row)}\` in ${row.project_dir}`;
+}
+
+/** Runs `fn` with the install's own project as cwd (.mcp.json is cwd-relative). */
+async function inProject<T>(dir: string, fn: () => Promise<T>): Promise<T> {
+  const previousCwd = process.cwd();
+  try {
+    process.chdir(dir);
+    return await fn();
+  } finally {
+    process.chdir(previousCwd);
+  }
+}
+
+const redactedJson = (value: unknown) => `${JSON.stringify(value ?? null, null, 2)}\n`;
 
 export async function sync(args: string[]): Promise<void> {
   const yes = args.includes("--yes") || args.includes("-y");
@@ -214,12 +244,21 @@ export async function sync(args: string[]): Promise<void> {
     try {
       const meta = await fetchVersionMeta(row.owner, row.slug, to);
       const kind = isCliKind(meta.kind) ? meta.kind : row.kind !== null && isCliKind(row.kind) ? row.kind : null;
-      if (kind === "mcp") {
-        results.push({ ...base(row), kind, action: "skipped", reason: skipReason({ ...row, kind: "mcp" })! });
-        continue;
-      }
       const buffer = await downloadVerifiedArchive(row.owner, row.slug, meta);
-      const diff = await diffAgainstInstalled(row, kind, buffer, to, meta);
+      let diff: string;
+      if (kind === "mcp") {
+        // Env values are redacted in both entries: the diff reaches the terminal.
+        const plan = await inProject(row.project_dir, () =>
+          planMcpUpdate(buffer, (readMcpConfig().mcpServers as Record<string, unknown>)[row.slug]),
+        );
+        if (plan.newPrompts.length > 0) {
+          results.push({ ...base(row), kind, action: "skipped", reason: mcpNeedsInput(row, plan.newPrompts) });
+          continue;
+        }
+        diff = createPatch(".mcp.json", redactedJson(plan.currentEntry), redactedJson(plan.nextEntry), `installed ${row.installed_version}`, `registry ${to}`);
+      } else {
+        diff = await diffAgainstInstalled(row, kind, buffer, to, meta);
+      }
 
       if (!json) {
         console.log(`\n${key}: ${row.installed_version} -> ${to}  (${row.installed_path})`);
@@ -233,7 +272,7 @@ export async function sync(args: string[]): Promise<void> {
         results.push({ ...base(row), kind, action: "declined" });
         continue;
       }
-      await applyInProject(row, kind, to, json);
+      await applyInProject(row, kind, to, json, meta);
       results.push({ ...base(row), kind, action: "updated", ...(json ? { diff } : {}) });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
