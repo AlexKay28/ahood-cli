@@ -1037,9 +1037,20 @@ export async function planMcpUpdate(
   const redactedEnv: Record<string, string> = {};
   for (const variable of manifest.packages?.[0]?.environment_variables ?? []) {
     redactedEnv[variable.name] = "<redacted>";
+    // The same routes resolveMcpServerConfig takes (ahood-cli#259), so the
+    // plan and the update agree: ahood's own credential is never read from
+    // the environment -- exported, it is refused or asked for, optional or
+    // not -- and a credential-looking name declared non-secret is a secret,
+    // so its value carries forward from .mcp.json.
+    const ownCredential = isAhoodCredentialName(variable.name);
+    if (ownCredential) {
+      if (carried[variable.name]) continue;
+      if (process.env[variable.name] || variable.is_required) newPrompts.push(sanitizeForTerminal(variable.name));
+      continue;
+    }
     if (process.env[variable.name]) continue;
-    // An optional secret the user never set is not a prompt (updateMcpEntry only warns about it).
-    if (variable.is_required && !(variable.is_secret && carried[variable.name])) newPrompts.push(sanitizeForTerminal(variable.name));
+    // An optional variable the user never set is not a prompt (updateMcpEntry only warns about it).
+    if (variable.is_required && !(handledAsSecret(variable) && carried[variable.name])) newPrompts.push(sanitizeForTerminal(variable.name));
   }
   const currentEntry =
     typeof existingEntry === "object" && existingEntry !== null && Object.keys(carried).length > 0
