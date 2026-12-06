@@ -9,7 +9,7 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
-## Unreleased
+## 0.28.0 (2026-12-06)
 
 Items marked **Breaking** change a flag, an exit code or output a script may rely on.
 
