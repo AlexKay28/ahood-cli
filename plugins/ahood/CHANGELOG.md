@@ -9,6 +9,11 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## 0.27.1 (2026-12-06)
+
+- `ahood evolution mode`, `enable` and `disable` now print the policy's real state. Before,
+  `mode` printed "evolution off" even when evolution was on.
+
 ## 0.27.0 (2026-12-05)
 
 - New `ahood evolution enable | disable | mode | auto-enroll` turns self-evolution on or off for your
