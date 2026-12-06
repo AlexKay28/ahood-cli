@@ -1,6 +1,7 @@
 import { unrecognizedArgs } from "../flags.js";
 import { itemKey, migrateProjectLockfileOrWarn, readInstalled, updateInstalled, type InstalledItem } from "../installed.js";
 import { parseOwnerSkill, SEMVER_RE } from "../spec.js";
+import { NotInstalledError } from "../not-installed-error.js";
 import { UsageError } from "../usage-error.js";
 import { usageLine } from "../help.js";
 
@@ -34,11 +35,13 @@ function installsOf(items: InstalledItem[], key: string): InstalledItem[] {
   return items.filter((i) => itemKey(i).toLowerCase() === key.toLowerCase());
 }
 
-// Nothing is installed, so the entry's kind is unknown here: naming one noun
-// (`ahood skill add`) was wrong for an agent, mcp server, doc, project or loop
-// (ahood-cli#250), so the hint names the form per kind instead.
-function notInstalled(key: string): UsageError {
-  return new UsageError(
+// Not a UsageError: the spec is well-formed, the install is what's missing,
+// and remove/update report that same condition with the same exit code
+// (ahood-cli#255). Nothing is installed, so the entry's kind is unknown here:
+// naming one noun (`ahood skill add`) was wrong for an agent, mcp server, doc,
+// project or loop (ahood-cli#250), so the hint names the form per kind instead.
+function notInstalled(key: string): NotInstalledError {
+  return new NotInstalledError(
     `${key} is not installed (per \`ahood status\`) -- install it first with \`ahood <kind> add ${key}\`, ` +
       `where <kind> is the entry's kind: skill, agent, mcp, doc, project or loop.`,
   );

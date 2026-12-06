@@ -1,7 +1,7 @@
 import { existsSync, rmdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { confirm } from "../confirm.js";
-import { assertJsonHasConsent, jsonError, printJson } from "../json-output.js";
+import { assertJsonHasConsent, printJson } from "../json-output.js";
 import { readLockfile, removeLockfileEntry, withLock, writeJsonFileAtomic, type LockEntry } from "../lockfile.js";
 import {
   LOCKFILE_PATH, parseOwnerSkill, skillDir, agentPath, docPath, pinnedFilePath, MCP_CONFIG_PATH,
@@ -10,6 +10,7 @@ import {
 import { readMcpConfig, matchesMcpConfigHash } from "./add.js";
 import { parseArgs, YES_FLAGS } from "../flags.js";
 import { forgetInstallOrWarn } from "../installed.js";
+import { NotInstalledError } from "../not-installed-error.js";
 import {
   assertKind,
   ensureRemoteKind,
@@ -98,13 +99,9 @@ export async function remove(args: string[], scope?: KindScope): Promise<void> {
     !dirExisted && !agentExisted && !pinnedFileExisted && !isPinnedFileKind(lockEntry?.kind) && hadLockfileEntry;
 
   if (!dirExisted && !agentExisted && !pinnedFileExisted && !hadLockfileEntry) {
-    const message = `${key} was not installed -- nothing to remove.`;
-    console.error(message);
-    // Reported here rather than thrown, so main()'s catch never writes the
-    // --json failure document for it; this branch owes it (ahood-cli#251).
-    if (jsonOutput) printJson(jsonError(message, 1));
-    process.exitCode = 1;
-    return;
+    // Thrown rather than printed with exitCode = 1, so it shares one exit
+    // code with pin and update's "not installed" (ahood-cli#255).
+    throw new NotInstalledError(`${key} was not installed -- nothing to remove.`);
   }
 
   if (scope && strictKind(scope) !== undefined) await assertInstalledKind(scope, owner, skill, lockEntry);
