@@ -5,11 +5,12 @@ import { join, resolve } from "node:path";
 import { credentialsDir } from "../credentials.js";
 import { flagValue, unrecognizedArgs } from "../flags.js";
 import { UsageError } from "../usage-error.js";
+import { usageLine } from "../help.js";
 import { reportQueued, writeOrQueue } from "../task-queue.js";
 import { createTask } from "./task.js";
 
-export const IMPORT_USAGE =
-  "Usage: ahood task import --from claude|beads|github [--list <dir|id>] [--path <issues.jsonl>] [--repo owner/name] [--label x] [--include-done] [--dry-run] [--json]";
+// Read from help.ts, the entry --help renders (ahood-cli#250/#280).
+export const IMPORT_USAGE = usageLine("task", "import");
 
 // One source item becomes one atomic task; nothing is nested. `marker` is the
 // idempotency key written into the task body and into the local ledger.

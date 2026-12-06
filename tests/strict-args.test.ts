@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { COMMANDS, GROUP_VERBS, SKILL_COMMANDS, SNAP_VERBS } from "../src/index.js";
+import { COMMANDS, GROUP_VERBS, SKILL_COMMANDS, SNAP_VERBS, TASK_VERBS } from "../src/index.js";
 import { parseArgs, YES_FLAGS } from "../src/flags.js";
 import { UsageError } from "../src/usage-error.js";
 
@@ -60,9 +60,24 @@ const SNAP_VALID: Record<string, string[]> = {
   tags: ["snap_1"],
 };
 
+// `ahood task` (ahood#1991) joined after ahood-cli#260; same guarantee.
+const TASK_VALID: Record<string, string[]> = {
+  new: ["a title"],
+  ls: [],
+  show: ["t1"],
+  note: ["t1", "a note"],
+  check: ["t1", "1"],
+  "add-item": ["t1", "an item"],
+  start: ["t1"],
+  done: ["t1"],
+  drop: ["t1"],
+  sync: [],
+  import: ["--from", "beads"],
+};
+
 // Top-level commands that are handlers themselves. The rest of COMMANDS are
 // noun dispatchers, whose verbs are the three tables above.
-const DISPATCHERS = new Set(["mcp", "skill", "agent", "doc", "project", "loop", "prompt", "group", "snap"]);
+const DISPATCHERS = new Set(["mcp", "skill", "agent", "doc", "project", "loop", "prompt", "group", "snap", "task"]);
 const TOP_VALID: Record<string, string[][]> = {
   login: [[]],
   logout: [[]],
@@ -74,6 +89,7 @@ const TOP_VALID: Record<string, string[][]> = {
   pin: [["alice/foo"]],
   unpin: [["alice/foo"]],
   review: [[], ["show", "p_1"], ["approve", "p_1"], ["reject", "p_1"]],
+  evolution: [[], ["enable", "alice/foo"], ["disable", "alice/foo"], ["mode", "alice/foo", "--probes", "gate"], ["auto-enroll", "on"]],
   find: [["pdf"]],
   try: [["alice/foo"]],
   stats: [[]],
@@ -85,7 +101,7 @@ const TOP_VALID: Record<string, string[][]> = {
 // Free-text verbs: their positionals are a query, a note, a message or tags, so
 // a single-dash word is content there, not a flag. "--" tokens are still
 // refused (the --bogus table below covers them).
-const FREE_TEXT = new Set(["skill search", "snap search", "snap create", "snap tags", "feedback"]);
+const FREE_TEXT = new Set(["skill search", "snap search", "snap create", "snap tags", "feedback", "task new", "task note", "task add-item"]);
 
 type Case = { label: string; run: Handler; args: string[] };
 
@@ -96,6 +112,7 @@ function cases(): Case[] {
   }
   for (const [verb, args] of Object.entries(GROUP_VALID)) out.push({ label: `group ${verb}`, run: GROUP_VERBS[verb], args });
   for (const [verb, args] of Object.entries(SNAP_VALID)) out.push({ label: `snap ${verb}`, run: SNAP_VERBS[verb], args });
+  for (const [verb, args] of Object.entries(TASK_VALID)) out.push({ label: `task ${verb}`, run: TASK_VERBS[verb], args });
   for (const [command, variants] of Object.entries(TOP_VALID)) {
     for (const args of variants) out.push({ label: variants.length > 1 ? `${command} ${args[0]}` : command, run: COMMANDS[command], args });
   }
@@ -155,6 +172,7 @@ describe("strict argument parsing (ahood-cli#260)", () => {
     expect(Object.keys(SKILL_VALID).sort()).toEqual(Object.keys(SKILL_COMMANDS).sort());
     expect(Object.keys(GROUP_VALID).sort()).toEqual(Object.keys(GROUP_VERBS).sort());
     expect(Object.keys(SNAP_VALID).sort()).toEqual(Object.keys(SNAP_VERBS).sort());
+    expect(Object.keys(TASK_VALID).sort()).toEqual(Object.keys(TASK_VERBS).sort());
     expect(Object.keys(TOP_VALID).sort()).toEqual(
       Object.keys(COMMANDS)
         .filter((c) => !DISPATCHERS.has(c))
@@ -276,6 +294,24 @@ describe("strict argument parsing (ahood-cli#260)", () => {
       respondWith({});
       await run();
       expect(requests()).toEqual([{ method: "DELETE", url: `http://ahood.test${path}`, body: undefined }]);
+    });
+
+    it("evolution mode takes -y as --yes for --promotion automatic: no prompt", async () => {
+      respondWith({});
+      await COMMANDS.evolution(["mode", "alice/foo", "--promotion", "automatic", "--probes", "gate", "-y"]);
+      expect(requests().map((r) => r.method)).toEqual(["PATCH", "PATCH", "GET"]);
+    });
+
+    it("evolution mode --promotion automatic --json without --yes is refused before any request", async () => {
+      await expect(
+        COMMANDS.evolution(["mode", "alice/foo", "--promotion", "automatic", "--probes", "gate", "--json"]),
+      ).rejects.toThrow(/needs --yes/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("task check refuses a single-dash token instead of reading it as an item ref", async () => {
+      await expect(TASK_VERBS.check(["t1", "1", "-x"])).rejects.toThrow(/Unknown flag: -x/);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
 
     it("group leave takes -y as --yes", async () => {

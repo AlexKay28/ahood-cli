@@ -10,11 +10,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { AddressInfo } from "node:net";
-import { COMMANDS, GROUP_VERBS, SKILL_COMMANDS, SNAP_VERBS } from "../src/index.js";
+import { COMMANDS, GROUP_VERBS, SKILL_COMMANDS, SNAP_VERBS, TASK_VERBS } from "../src/index.js";
 import { CLI_KINDS } from "../src/kinds.js";
 import { tarGz } from "./helpers/fake-registry.js";
 
@@ -185,6 +185,31 @@ function reply(method: string, path: string, auth: string): Reply {
   if (is("POST", /^\/api\/v1\/snaps\/s1\/share$/)) return { body: { share_url: "https://ahood.test/s/abc" } };
   if (is("DELETE", /^\/api\/v1\/snaps\/s1\/share$/)) return { body: { shared: false } };
 
+  const TASK = { id: "t1", status: "open", checklist: { done: 0, total: 1 }, expires_at: "2027-01-01T00:00:00Z" };
+  if (is("POST", /^\/api\/v1\/tasks$/)) return { body: { id: "t1", expires_at: "2027-01-01T00:00:00Z" } };
+  if (is("GET", /^\/api\/v1\/tasks$/)) return { body: { tasks: [{ ...TASK, title: "x", tags: [], updated_at: "2026-01-01" }], next_cursor: null } };
+  if (is("GET", /^\/api\/v1\/tasks\/t1$/)) {
+    return {
+      body: {
+        ...TASK,
+        title: "x",
+        body: null,
+        tags: [],
+        evidence_url: null,
+        checklist: [{ id: "i1", position: 0, text: "item", done: false, done_at: null }],
+        log: [],
+      },
+    };
+  }
+  if (is("PATCH", /^\/api\/v1\/tasks\/t1$/)) return { body: TASK };
+  if (is("POST", /^\/api\/v1\/tasks\/t1\/close$/)) return { body: { id: "t1", status: "done" } };
+
+  const POLICY = { enabled: true, promotion_mode: "review", probe_mode: "off" };
+  if (is("PATCH", new RegExp(`^${skill}/enhancement$`))) return { body: POLICY };
+  if (is("GET", new RegExp(`^${skill}/enhancement$`))) return { body: POLICY };
+  if (is("GET", /^\/api\/v1\/enhancements\/consent$/)) return { body: { consented: true, auto_enroll: false } };
+  if (is("POST", /^\/api\/v1\/enhancements\/consent$/)) return { body: { consented: true, auto_enroll: true } };
+
   if (is("POST", /^\/api\/v1\/feedback$/)) return { body: { id: "f1" } };
   if (is("POST", /^\/api\/v1\/me\/status$/)) {
     return {
@@ -225,6 +250,9 @@ beforeAll(async () => {
     }),
   });
   mcpChecksum = createHash("sha256").update(mcpArchive).digest("hex");
+  // `task import --from beads` reads .beads/issues.jsonl from the project.
+  mkdirSync(join(dir, ".beads"));
+  writeFileSync(join(dir, ".beads", "issues.jsonl"), `${JSON.stringify({ id: "b1", title: "Imported", status: "open" })}\n`);
   server = createServer((req, res) => {
     req.resume();
     req.on("end", () => {
@@ -268,6 +296,14 @@ const TOP: Record<string, Row[]> = {
   sync: [{ args: ["sync", "--dry-run"], before: [ADD], keys: ["results"] }],
   pin: [{ args: ["pin", "alice/foo"], before: [ADD], keys: ["owner", "slug", "installs"] }],
   unpin: [{ args: ["unpin", "alice/foo"], before: [ADD, ["pin", "alice/foo"]], keys: ["owner", "slug", "unpinned"] }],
+  evolution: [
+    { args: ["evolution"], keys: ["plan", "auto_enroll", "artifacts", "not_enrolled", "trend_available"] },
+    { args: ["evolution", "enable", "alice/foo"], keys: ["artifact", "enabled", "promotion_mode", "probe_mode"] },
+    { args: ["evolution", "disable", "alice/foo"], keys: ["artifact", "enabled"] },
+    { args: ["evolution", "mode", "alice/foo", "--probes", "gate"], keys: ["artifact", "probe_mode"] },
+    { args: ["evolution", "mode", "alice/foo", "--promotion", "automatic", "--probes", "gate", "--yes"], keys: ["artifact", "promotion_mode"] },
+    { args: ["evolution", "auto-enroll", "on"], keys: ["consented", "auto_enroll"] },
+  ],
   review: [
     { args: ["review"], keys: ["items"] },
     { args: ["review", "show", "p1"], keys: ["candidate_id", "diff"] },
@@ -293,8 +329,10 @@ const SKILL: Record<string, Row[]> = {
   diff: [{ args: ["skill", "diff", "alice/foo", "1.0.0", "1.0.1"], keys: ["skillmd_diff", "manifest"] }],
   list: [{ args: ["skill", "list"] }],
   add: [{ args: ADD, keys: ["owner", "skill", "version", "kind", "installed_path"] }],
-  update: [{ args: ["skill", "update", "--dry-run"], before: [ADD] }],
-  outdated: [{ args: ["skill", "outdated"], before: [ADD] }],
+  // `ahood skill update`/`outdated` were removed (ahood#995); the handlers
+  // live on under the other kind nouns.
+  update: [{ args: ["agent", "update", "--dry-run"], before: [ADD] }],
+  outdated: [{ args: ["agent", "outdated"], before: [ADD] }],
   remove: [{ args: ["skill", "remove", "alice/foo", "--yes"], before: [ADD], keys: ["owner", "skill", "removed", "mcp_entry"] }],
   edit: [{ args: ["skill", "edit", "alice/foo", "--tagline", "x"], keys: ["owner", "skill", "slug", "tagline", "visibility", "tags"] }],
   unpublish: [
@@ -337,6 +375,22 @@ const SNAPS: Record<string, Row[]> = {
   ],
 };
 
+// `ahood task` (ahood#1991) arrived after ahood-cli#251; it is held to the
+// same contract.
+const TASKS: Record<string, Row[]> = {
+  new: [{ args: ["task", "new", "Fix it"], keys: ["id", "expires_at"] }],
+  ls: [{ args: ["task", "ls"] }],
+  show: [{ args: ["task", "show", "t1"], keys: ["id", "status", "checklist"] }],
+  note: [{ args: ["task", "note", "t1", "a note"], keys: ["id", "status"] }],
+  check: [{ args: ["task", "check", "t1", "1"], keys: ["id", "status"] }],
+  "add-item": [{ args: ["task", "add-item", "t1", "another"], keys: ["id", "status"] }],
+  start: [{ args: ["task", "start", "t1"], keys: ["id", "status"] }],
+  done: [{ args: ["task", "done", "t1"], keys: ["id", "status"] }],
+  drop: [{ args: ["task", "drop", "t1"], keys: ["id", "status"] }],
+  sync: [{ args: ["task", "sync"], keys: ["sent", "remaining", "ids"] }],
+  import: [{ args: ["task", "import", "--from", "beads", "--dry-run"], keys: ["dry_run", "would_create"] }],
+};
+
 // Top-level commands with no --json document, and why. Everything else in
 // COMMANDS must have a row in TOP (or be a noun covered by SKILL/GROUPS/SNAPS).
 const NO_JSON: Record<string, string> = {
@@ -344,7 +398,7 @@ const NO_JSON: Record<string, string> = {
   completion: "prints a shell script, which is the output",
   setup: "interactive harness wiring; has its own --dry-run report",
 };
-const NOUNS = new Set<string>([...CLI_KINDS, "group", "snap"]);
+const NOUNS = new Set<string>([...CLI_KINDS, "group", "snap", "task"]);
 
 describe("--json: stdout is exactly one JSON document on success", () => {
   it("covers every command in the dispatch maps", () => {
@@ -353,9 +407,10 @@ describe("--json: stdout is exactly one JSON document on success", () => {
     expect(Object.keys(SKILL).sort()).toEqual(Object.keys(SKILL_COMMANDS).sort());
     expect(Object.keys(GROUPS).sort()).toEqual(Object.keys(GROUP_VERBS).sort());
     expect(Object.keys(SNAPS).sort()).toEqual(Object.keys(SNAP_VERBS).sort());
+    expect(Object.keys(TASKS).sort()).toEqual(Object.keys(TASK_VERBS).sort());
   });
 
-  const rows = [TOP, SKILL, GROUPS, SNAPS].flatMap((table) => Object.values(table).flat());
+  const rows = [TOP, SKILL, GROUPS, SNAPS, TASKS].flatMap((table) => Object.values(table).flat());
   it.each(rows.map((row) => [row.args.join(" "), row] as const))("ahood %s --json", async (_name, row) => {
     for (const setup of row.before ?? []) {
       const prepared = await run(setup);
@@ -397,7 +452,8 @@ describe("--json: one error convention", () => {
 
   it("publish no longer has an error shape of its own", async () => {
     await run(["skill", "init", "unpublishable"]);
-    const doc = await expectFailure(["skill", "publish", "alice/missing@1.0.0", "--path", "unpublishable", "--json"], 1, /pass --name/);
+    // A missing --name for a new artifact is a usage error (exit 2, ahood-cli#255).
+    const doc = await expectFailure(["skill", "publish", "alice/missing@1.0.0", "--path", "unpublishable", "--json"], 2, /pass --name/);
     expect(Object.keys(doc).sort()).toEqual(["error", "exit_code"]);
   });
 
@@ -408,10 +464,13 @@ describe("--json: one error convention", () => {
   it("an unknown command and an unknown verb", async () => {
     await expectFailure(["nope", "--json"], 2, /Unknown command: nope/);
     await expectFailure(["group", "nope", "--json"], 2, /Unknown group command: nope/);
+    await expectFailure(["task", "nope", "--json"], 2, /Unknown task command: nope/);
+    await expectFailure(["evolution", "nope", "--json"], 2, /Unknown evolution command: nope/);
   });
 
   it("a locally reported failure (remove of something not installed)", async () => {
-    await expectFailure(["skill", "remove", "alice/never-installed", "--yes", "--json"], 1, /was not installed/);
+    // "Not installed" exits 5 (ahood-cli#255), thrown like any other failure.
+    await expectFailure(["skill", "remove", "alice/never-installed", "--yes", "--json"], 5, /was not installed/);
   });
 
   it("whoami keeps its own fields and adds the convention's", async () => {
@@ -438,6 +497,7 @@ describe("--json never prompts", () => {
     [["snap", "remove", "s1"]],
     [["snap", "unshare", "s1"]],
     [["token", "revoke", "t1"]],
+    [["evolution", "mode", "alice/foo", "--promotion", "automatic", "--probes", "gate"]],
   ])("ahood %j --json without --yes is refused (exit 2), not asked", async (args) => {
     const result = await run([...args, "--json"]);
     expect(result.code).toBe(2);

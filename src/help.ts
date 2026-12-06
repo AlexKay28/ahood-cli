@@ -155,7 +155,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
     flags: [
       "--promotion <review|automatic>  (mode) Who approves new versions.",
       "--probes <off|shadow|gate>       (mode) How much evidence a proposal needs.",
-      "--yes                            (mode) Confirm --promotion automatic without a prompt.",
+      "--yes, -y                        (mode) Confirm --promotion automatic without a prompt; required with --json.",
       "--give-consent                   (enable, auto-enroll) Grant the one-time owner consent first.",
       "--json                           Emit the result (or {plan, auto_enroll, artifacts, not_enrolled, trend_available}) as JSON.",
     ],
@@ -1031,7 +1031,7 @@ export const TASK_COMMANDS_HELP: CommandHelp[] = [
     examples: ['ahood task new "Fix flaky CI" --tags ci --check "reproduce" --check "patch"'],
   },
   {
-    usage: "ahood task ls [--status s] [--tags a,b] [--q <text>] [--limit <n>] [--json]",
+    usage: "ahood task ls [--status open|in_progress|done|dropped] [--tags a,b] [--q <text>] [--limit <n>] [--json]",
     summary: "List your tasks, most recently active first.",
     desc: "List your own tasks: id, status, title, checklist progress and tags. Use it to resume an open task.",
     flags: [

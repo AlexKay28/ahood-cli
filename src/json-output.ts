@@ -29,9 +29,10 @@ export function jsonError(message: string, exitCode: number): JsonError {
   return { error: message, exit_code: exitCode };
 }
 
-// confirm() (confirm.ts) asks on stdout, and stdout is promised to one JSON
-// document -- so a confirming verb in JSON mode takes its consent from --yes or
-// not at all, and is refused before any request. `ahood sync --json` already
+// A JSON caller is a script or an agent, not someone at a prompt (confirm()
+// asks on stderr since ahood-cli#277, but nobody is there to answer it) -- so a
+// confirming verb in JSON mode takes its consent from --yes or not at all, and
+// is refused before any request. `ahood sync --json` already
 // worked this way ("--json leaves no terminal to ask on"); this is that rule
 // for every other verb that prompts. Lives here, not in confirm.ts, because
 // half the test suite replaces that module wholesale to answer the prompt.

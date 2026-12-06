@@ -607,7 +607,7 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 | Command | What it does |
 | --- | --- |
 | `ahood task new <title> [--body <text\|->] [--tags a,b] [--check "item"]... [--json]` | Create a private task, optionally with a checklist. |
-| `ahood task ls [--status s] [--tags a,b] [--q <text>] [--limit <n>] [--json]` | List your tasks, most recently active first. |
+| `ahood task ls [--status open\|in_progress\|done\|dropped] [--tags a,b] [--q <text>] [--limit <n>] [--json]` | List your tasks, most recently active first. |
 | `ahood task show <id> [--json]` | Show a task with its checklist and progress log. |
 | `ahood task note <id> <text> [--json]` | Append a progress note (or pipe it on stdin). |
 | `ahood task check <id> <item-id\|number>... [--uncheck] [--json]` | Tick (or untick) checklist items. |

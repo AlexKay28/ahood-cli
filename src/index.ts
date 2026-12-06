@@ -513,11 +513,15 @@ async function dispatchTask(args: string[]): Promise<void> {
 
   const handler = TASK_VERBS[sub];
   if (!handler) {
-    console.error(`Unknown task command: ${sub}`);
     const suggestion = closestTaskVerb(sub);
-    if (suggestion) console.error(`Did you mean '${suggestion}'?`);
-    console.error("Run `ahood task --help` for a list of commands.");
-    process.exit(2);
+    exitUnknown(
+      [
+        `Unknown task command: ${sub}`,
+        ...(suggestion ? [`Did you mean '${suggestion}'?`] : []),
+        "Run `ahood task --help` for a list of commands.",
+      ],
+      rest,
+    );
   }
 
   if (rest.includes("--help") || rest.includes("-h")) {

@@ -1,6 +1,7 @@
 import { apiJson } from "../http.js";
 import { flagValue, unrecognizedArgs } from "../flags.js";
 import { UsageError } from "../usage-error.js";
+import { usageLine } from "../help.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { readStdin } from "./snap.js";
 import { reportQueued, syncQueue, writeOrQueue } from "../task-queue.js";
@@ -29,17 +30,18 @@ type TaskDetail = {
   log: { id: number; author_kind: string; body: string; created_at: string }[];
 };
 
-const NEW_USAGE =
-  'Usage: ahood task new <title> [--body <text|->] [--tags a,b] [--check "item"]... [--json] (--body - reads the description from stdin)';
-const LS_USAGE = "Usage: ahood task ls [--status open|in_progress|done|dropped] [--tags a,b] [--q <text>] [--limit <n>] [--json]";
-const SHOW_USAGE = "Usage: ahood task show <id> [--json]";
-const NOTE_USAGE = "Usage: ahood task note <id> <text> [--json] (or pipe the note on stdin)";
-const CHECK_USAGE = "Usage: ahood task check <id> <item-id|number>... [--uncheck] [--json] (number = the item's position in `task show`, from 1)";
-const ADD_ITEM_USAGE = 'Usage: ahood task add-item <id> "<text>"... [--json]';
-const START_USAGE = "Usage: ahood task start <id> [--json]";
-const DONE_USAGE = "Usage: ahood task done <id> [--evidence <url>] [--lesson <text>] [--fix <text>] [--json]";
-const SYNC_USAGE = "Usage: ahood task sync [--json]";
-const DROP_USAGE = "Usage: ahood task drop <id> [--delete] [--lesson <text>] [--json]";
+// Usage lines are read from help.ts, the entry --help renders, so they cannot
+// drift from it (ahood-cli#250/#280); a few carry a short hint after it.
+const NEW_USAGE = `${usageLine("task", "new")} (--body - reads the description from stdin)`;
+const LS_USAGE = usageLine("task", "ls");
+const SHOW_USAGE = usageLine("task", "show");
+const NOTE_USAGE = `${usageLine("task", "note")} (or pipe the note on stdin)`;
+const CHECK_USAGE = `${usageLine("task", "check")} (number = the item's position in \`task show\`, from 1)`;
+const ADD_ITEM_USAGE = usageLine("task", "add-item");
+const START_USAGE = usageLine("task", "start");
+const DONE_USAGE = usageLine("task", "done");
+const SYNC_USAGE = usageLine("task", "sync");
+const DROP_USAGE = usageLine("task", "drop");
 
 const taskPath = (id: string) => `/api/v1/tasks/${encodeURIComponent(id)}`;
 
@@ -64,10 +66,13 @@ function takeRepeated(args: string[], flag: string, usage: string): { values: st
   return { values, rest };
 }
 
-// Declared flags stripped, an unknown `--flag` refused (exit 2), positionals returned.
-function positionalsOf(args: string[], usage: string, bools: string[], values: string[]): string[] {
+// Declared flags stripped, an unknown flag refused (exit 2), positionals
+// returned. An id or item ref never starts with "-", so a single-dash token is
+// an unknown flag too (ahood-cli#260) -- except on the free-text verbs (`new`,
+// `note`, `add-item`), where it is a word of the title, note or item.
+function positionalsOf(args: string[], usage: string, bools: string[], values: string[], freeText = false): string[] {
   const positionals = unrecognizedArgs(args, bools, values);
-  const unknown = positionals.find((a) => a.startsWith("--"));
+  const unknown = positionals.find((a) => (freeText ? a.startsWith("--") : a.startsWith("-")));
   if (unknown) throw new UsageError(`Unknown flag: ${unknown}\n${usage}`);
   return positionals;
 }
@@ -90,7 +95,7 @@ export async function newTask(args: string[]): Promise<void> {
   const json = rest.includes("--json");
   const bodyArg = flagValue(rest, "--body");
   const tagsArg = flagValue(rest, "--tags");
-  const title = positionalsOf(rest, NEW_USAGE, ["--json"], ["--body", "--tags"]).join(" ").trim();
+  const title = positionalsOf(rest, NEW_USAGE, ["--json"], ["--body", "--tags"], true).join(" ").trim();
   if (!title) throw new UsageError(NEW_USAGE);
 
   const body: Record<string, unknown> = { title };
@@ -225,7 +230,7 @@ async function patchTask(id: string, json: boolean, patch: Record<string, unknow
 
 export async function noteTask(args: string[]): Promise<void> {
   const json = args.includes("--json");
-  const [id, ...words] = positionalsOf(args, NOTE_USAGE, ["--json"], []);
+  const [id, ...words] = positionalsOf(args, NOTE_USAGE, ["--json"], [], true);
   if (!id) throw new UsageError(NOTE_USAGE);
   let note = words.join(" ");
   if (!note) {
@@ -261,7 +266,7 @@ export async function checkTask(args: string[]): Promise<void> {
 
 export async function addItemTask(args: string[]): Promise<void> {
   const json = args.includes("--json");
-  const [id, ...texts] = positionalsOf(args, ADD_ITEM_USAGE, ["--json"], []);
+  const [id, ...texts] = positionalsOf(args, ADD_ITEM_USAGE, ["--json"], [], true);
   if (!id || texts.length === 0) throw new UsageError(ADD_ITEM_USAGE);
   await patchTask(id, json, { checklist: { add: texts } }, "Added to");
 }
