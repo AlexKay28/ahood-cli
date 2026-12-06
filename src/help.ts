@@ -25,6 +25,20 @@ import { CLI_VERSION } from "./version.js";
 
 export type CommandHelp = { usage: string; summary: string; desc: string; flags?: string[]; examples?: string[] };
 
+// `ahood evolution`'s verb forms: the one help entry's usage is composed from
+// them, and evolution.ts reads each verb's usage line here (evolutionUsage),
+// so the two cannot drift (ahood-cli#250/#280).
+const EVOLUTION_FORMS = {
+  enable: "enable <owner/slug> [--give-consent]",
+  disable: "disable <owner/slug>",
+  mode: "mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes|-y]",
+  "auto-enroll": "auto-enroll on|off [--give-consent]",
+} as const;
+
+export function evolutionUsage(verb?: keyof typeof EVOLUTION_FORMS): string {
+  return verb === undefined ? "Usage: ahood evolution [--json]" : `Usage: ahood evolution ${EVOLUTION_FORMS[verb]} [--json]`;
+}
+
 export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
   {
     usage: "ahood login",
@@ -139,7 +153,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
   },
   {
     usage:
-      "ahood evolution [enable <owner/slug> [--give-consent] | disable <owner/slug> | mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes] | auto-enroll on|off [--give-consent]] [--json]",
+      `ahood evolution [${Object.values(EVOLUTION_FORMS).join(" | ")}] [--json]`,
     summary: "Enrol your artifacts in self-evolution, set their modes, and see where each one stands.",
     desc:
       "Bare `ahood evolution` lists your enrolled artifacts from the registry (not from this machine's installs): " +

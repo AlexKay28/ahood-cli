@@ -110,7 +110,7 @@
           ]
         },
         {
-          "usage": "ahood evolution [enable <owner/slug> [--give-consent] | disable <owner/slug> | mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes] | auto-enroll on|off [--give-consent]] [--json]",
+          "usage": "ahood evolution [enable <owner/slug> [--give-consent] | disable <owner/slug> | mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes|-y] | auto-enroll on|off [--give-consent]] [--json]",
           "summary": "Enrol your artifacts in self-evolution, set their modes, and see where each one stands.",
           "desc": "Bare `ahood evolution` lists your enrolled artifacts from the registry (not from this machine's installs): promotion mode, evidence probes, pending proposals, latest version and, when the registry gives a token the trend, versions evolved and cost over 13 weeks. `enable`/`disable` switch one artifact's evolution (PATCH /api/v1/skills/<owner>/<slug>/enhancement); enabling needs your one-time owner consent, which `--give-consent` grants. `mode` sets promotion (`review` = you approve each version, `automatic` = publish without review, which needs probes at `gate` and asks you to confirm or pass --yes) and evidence probes (`off|shadow|gate`; shadow and gate need Pro). `auto-enroll on|off` sets whether new artifacts are enrolled automatically (POST /api/v1/enhancements/consent); it never grants consent unless you pass --give-consent. Refusals such as probes_required, automatic_requires_gate or consent_required exit 2 with what to run next. Reading needs the token's 'read' scope; changing settings needs 'publish'.",
           "flags": [

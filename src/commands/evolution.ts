@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ApiError, apiJson } from "../http.js";
 import { confirmYesNo, isInteractive } from "../confirm.js";
 import { flagValue, unrecognizedArgs, YES_FLAGS } from "../flags.js";
-import { usageLine } from "../help.js";
+import { evolutionUsage, usageLine } from "../help.js";
 import { assertJsonHasConsent } from "../json-output.js";
 import { parseOwnerSkill } from "../spec.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
@@ -22,11 +22,11 @@ import { listOwnSkills } from "./list.js";
 
 // Read from help.ts, like every registry verb's usage (ahood-cli#250/#280).
 const USAGE = usageLine("evolution");
-const ENABLE_USAGE = "Usage: ahood evolution enable <owner/slug> [--give-consent] [--json]";
-const DISABLE_USAGE = "Usage: ahood evolution disable <owner/slug> [--json]";
-const MODE_USAGE = "Usage: ahood evolution mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes] [--json]";
-const AUTO_ENROLL_USAGE = "Usage: ahood evolution auto-enroll on|off [--give-consent] [--json]";
-const LIST_USAGE = "Usage: ahood evolution [--json]";
+const ENABLE_USAGE = evolutionUsage("enable");
+const DISABLE_USAGE = evolutionUsage("disable");
+const MODE_USAGE = evolutionUsage("mode");
+const AUTO_ENROLL_USAGE = evolutionUsage("auto-enroll");
+const LIST_USAGE = evolutionUsage();
 
 const PROMOTIONS = ["review", "automatic"] as const;
 const PROBES = ["off", "shadow", "gate"] as const;

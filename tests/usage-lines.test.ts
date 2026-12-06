@@ -17,6 +17,8 @@ import { unpublish } from "../src/commands/unpublish.js";
 import { update } from "../src/commands/update.js";
 import { view } from "../src/commands/view.js";
 import { main } from "../src/index.js";
+import { evolution } from "../src/commands/evolution.js";
+import { findCommandHelp } from "../src/help.js";
 import type { KindScope } from "../src/kinds.js";
 import { setupEnv } from "./helpers/me-env.js";
 
@@ -109,5 +111,20 @@ describe("usage lines name the right command and placeholder (ahood-cli#250)", (
     expect(errors.join("\n")).not.toContain("skill versions");
     exit.mockRestore();
     vi.restoreAllMocks();
+  });
+
+  it("evolution's per-verb usage lines are the forms its help entry is built from", async () => {
+    const help = findCommandHelp("evolution")!.usage;
+    const cases: [string[], string][] = [
+      [["enable"], "enable <owner/slug> [--give-consent]"],
+      [["disable"], "disable <owner/slug>"],
+      [["mode"], "mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes|-y]"],
+      [["auto-enroll"], "auto-enroll on|off [--give-consent]"],
+    ];
+    for (const [args, form] of cases) {
+      const err = await evolution(args).catch((e) => e as Error);
+      expect((err as Error).message, args[0]).toContain(`Usage: ahood evolution ${form} [--json]`);
+      expect(help, args[0]).toContain(form);
+    }
   });
 });
