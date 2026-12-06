@@ -214,8 +214,10 @@ describe("whoami", () => {
 
     stubApiRoutes({ "/api/v1/auth/tokens": { status: 400, body: { error: "boom" } } });
     await whoami(["--json"]);
-    // `error` stays the bare underlying message it always was here.
-    expect(last()).toEqual({ authenticated: null, error: "boom", exit_code: 1 });
+    // `error` stays the bare underlying message it always was here; the exit
+    // code is the failure's own class, as on every other command (a 400 is 2;
+    // ahood-cli#256).
+    expect(last()).toEqual({ authenticated: null, error: "boom", exit_code: 2 });
     process.exitCode = 0;
   });
 

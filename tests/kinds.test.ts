@@ -386,14 +386,11 @@ describe("kind-scoped registry verbs", () => {
       expect(log).toHaveBeenCalledWith("No installed agents to check.");
     });
 
-    it("`agent outdated` heads its table with the kind's label; legacy `skill outdated` keeps SKILL", async () => {
+    it("`agent outdated` heads its table with the kind's label", async () => {
       await project();
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       await dispatchAgent(["outdated"]);
       expect(String(log.mock.calls[0][0])).toMatch(/^AGENT\s+CURRENT\s+LATEST\s+STATUS/);
-      log.mockClear();
-      await dispatchSkill(["outdated"]);
-      expect(String(log.mock.calls[0][0])).toMatch(/^SKILL\s+CURRENT\s+LATEST\s+STATUS/);
     });
   });
 

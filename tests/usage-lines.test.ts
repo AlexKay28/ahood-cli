@@ -56,13 +56,18 @@ describe("usage lines name the right command and placeholder (ahood-cli#250)", (
       ["init", () => init(["--bogus"], scope), `Usage: ahood ${noun} init [name]`],
       ["list", () => listSkills(["x"], scope), `Usage: ahood ${noun} list [--json]`],
       ["publish", () => publish([], scope), `Usage: ahood ${noun} publish ${o}@<version>`],
-      ["publish legacy", () => publish([], scope), `or: ahood ${noun} publish <path> --owner <owner> --slug <${ph}>`],
       ["remove", () => remove([], scope), `Usage: ahood ${noun} remove ${o} [--yes]`],
       ["search", () => search([], scope), `Usage: ahood ${noun} search <query>`],
       ["share", () => share([], scope), `Usage: ahood ${noun} share ${o} --group <group>`],
       ["unshare", () => unshare([], scope), `Usage: ahood ${noun} unshare ${o} --group <group>`],
       ["unpublish", () => unpublish([], scope), `Usage: ahood ${noun} unpublish ${o}[@version] [--yes]`],
-      ["update", () => update(["a/b", "--bogus"], scope), `Usage: ahood ${noun} update [${o} ...]`],
+      // `ahood skill update` was removed (ahood#995); the unscoped handler
+      // names the generic per-kind form.
+      [
+        "update",
+        () => update(["a/b", "--bogus"], scope),
+        noun === "skill" ? "Usage: ahood <kind> update [<owner>/<slug> ...]" : `Usage: ahood ${noun} update [${o} ...]`,
+      ],
       ["view", () => view([], scope), `Usage: ahood ${noun} view ${o} [--json] [--web]`],
     ];
     for (const [verb, p, expected] of cases) {

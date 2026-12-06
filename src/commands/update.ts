@@ -126,7 +126,10 @@ function outOfScope(scope: KindScope | undefined, key: string, actual: unknown, 
 }
 
 export async function update(args: string[], scope?: KindScope): Promise<void> {
-  const USAGE = usageLine(scope?.noun ?? "skill", "update");
+  // The unscoped (cross-kind) path has no help entry since `ahood skill
+  // update` was removed (ahood#995); only kind-scoped callers reach this from
+  // the CLI, so its usage names the generic form.
+  const USAGE = scope ? usageLine(scope.noun, "update") : "Usage: ahood <kind> update [<owner>/<slug> ...] [--dry-run] [--json]";
   const kind = strictKind(scope);
   // Every non-flag token is a target, so an undeclared flag used to become
   // one: `update --yes` went looking for an installed skill named "--yes"

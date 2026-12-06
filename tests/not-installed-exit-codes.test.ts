@@ -44,12 +44,15 @@ describe("exit codes for 'not installed' and local validation (ahood-cli#255)", 
   }
 
   it.each([
-    ["skill update alice/foo", 5, /alice\/foo is not installed/],
+    // `ahood skill update`/`outdated` were removed (ahood#995); the kind-scoped
+    // verbs carry the same rules.
+    ["agent update alice/foo", 5, /alice\/foo is not installed/],
     ["skill remove alice/foo --yes", 5, /alice\/foo was not installed/],
     ["pin alice/foo", 5, /alice\/foo is not installed/],
     ["unpin alice/foo", 5, /alice\/foo is not installed/],
-    ["skill update --bogus", 2, /--bogus/],
-    ["skill outdated --yes", 2, /--yes/],
+    ["agent update --bogus", 2, /--bogus/],
+    ["agent outdated --yes", 2, /--yes/],
+    ["skill update alice/foo", 2, /`ahood skill update` was removed/],
   ])("`ahood %s` exits %i", (command, status, stderr) => {
     const result = run(command.split(" "));
     expect(result.stderr).toMatch(stderr);
@@ -64,10 +67,10 @@ describe("exit codes for 'not installed' and local validation (ahood-cli#255)", 
     expect(result.status).toBe(2);
   });
 
-  it("a no-args `ahood skill update` still exits 0 past a lockfile entry that vanished", () => {
+  it("a no-args `ahood agent update` still exits 0 past a lockfile entry that vanished", () => {
     mkdirSync(path.join(cwd, ".claude"));
     writeFileSync(path.join(cwd, ".claude", "skills.lock.json"), JSON.stringify({ "alice/vanished": null }));
-    const result = run(["skill", "update"]);
+    const result = run(["agent", "update"]);
     expect(result.stderr).toContain("Skipping alice/vanished: not currently installed.");
     expect(result.status).toBe(0);
   });
