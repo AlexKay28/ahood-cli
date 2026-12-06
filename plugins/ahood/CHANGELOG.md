@@ -11,17 +11,96 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 
 ## Unreleased
 
-- Removed the forms deprecated in ahood#990 (ahood#995):
-  - `ahood skill update` and `ahood skill outdated`: use `ahood sync` and `ahood status`, which
-    cover every project on the machine. `ahood agent|mcp|doc|project|loop update`/`outdated` stay.
-  - `ahood skill publish <path> --owner <owner> --slug <skill> --version <x.y.z>`: use
-    `ahood skill publish <owner>/<skill>@<version> [--path <dir>]`. The old flags are refused.
-  - `AHOOD_API_TOKEN`: the CLI no longer reads it. Use `AHOOD_TOKEN` (or `ahood setup --store-token`).
-- The one-line notices for `ahood mcp serve` and `ahood help useme` are gone. Bare `ahood mcp`
-  now prints the mcp command list, like every other noun.
+Items marked **Breaking** change a flag, an exit code or output a script may rely on.
+
+### Removed (Breaking)
+
+- `ahood skill update` and `ahood skill outdated` exit 2 and name the replacement: use `ahood sync`
+  and `ahood status`, which cover every project on the machine. `ahood agent|mcp|doc|project|loop
+  update`/`outdated` stay.
+- `ahood skill publish <path> --owner <owner> --slug <skill> --version <x.y.z>` is gone; use
+  `ahood skill publish <owner>/<skill>@<version> [--path <dir>]`. `--owner`, `--slug` and `--version`
+  are refused by name.
+- The CLI no longer reads `AHOOD_API_TOKEN`. Use `AHOOD_TOKEN` (or `ahood setup --store-token`).
+- The notices for `ahood mcp serve` and `ahood help useme` are gone. Bare `ahood mcp` prints the mcp
+  command list, like every other noun.
 - `ahood setup` and `ahood doctor` no longer clean up or flag what setup wrote before the plugin
   (`$CODEX_HOME/skills/ahood/SKILL.md`, the AGENTS.md snippet, opencode's `commands/ahood*.md`).
   Delete those by hand if you still have them.
+
+### Arguments
+
+- **Breaking:** every command refuses an unknown flag (`--x` or `-x`) or an extra argument with exit
+  2, before it sends a request or writes a file. Before, `ahood skill unpublish a/b --dry-run --yes`
+  deleted the skill, and a misspelled flag such as `--visiblity` was silently ignored. Free-text
+  arguments (search queries, snap notes, feedback, task titles and notes) still accept a word that
+  starts with `-`.
+- `-y` works wherever `--yes` does, including `ahood evolution mode`. A `-y` given as a flag's value
+  (`--description -y`) is the value, not a confirmation.
+- Flags and arguments can come in any order (`ahood skill remove --yes a/b`); `--` ends flag parsing.
+- Usage lines name the right command and placeholder for every kind (`ahood agent remove
+  <owner>/<agent>`), and `ahood version` suggests `ahood --version`.
+
+### `--json`
+
+- **Breaking:** under `--json`, stdout is exactly one JSON document. A failure prints
+  `{"error": "<message>", "exit_code": <n>}` there (the message still goes to stderr), and progress
+  lines and warnings go to stderr. `publish --json` no longer prints its own `{error}` shape.
+- **Breaking:** write commands print a JSON document instead of prose: `add`, `remove`, `edit`,
+  `unpublish`, `star`/`unstar`, `share`/`unshare`, `init`, `group create/join/leave/remove-member/
+  delete`, `snap remove/unshare`, `token create/revoke`, `feedback` and `logout`. The README lists each
+  shape.
+- **Breaking:** a command that asks for confirmation needs `--yes` with `--json` (exit 2 otherwise,
+  before any request). This includes `ahood evolution mode --promotion automatic --json`. `add --json`
+  never prompts for an MCP secret, and `login --json` is refused (set `AHOOD_TOKEN`).
+- Keys are snake_case: `expires_at` (`group invite-link`), `profile_status` (`whoami`) and
+  `user_id`/`avatar_url`/`joined_at` (`group members`). The camelCase keys stay as deprecated
+  aliases.
+- An unknown command or verb, including `ahood task <typo>`, prints the same error document.
+
+### Exit codes (Breaking)
+
+- "Not installed" is 5 everywhere: `remove` (was 1), `pin`/`unpin` (was 2) and
+  `<kind> update <owner>/<slug>` (was 0). The other targets named in the same `update` still update.
+- `publish` refusing locally (no root document, or a new artifact without `--name`) exits 2 (was 1).
+- A rate limit (429), a request timeout (408) and a connection that drops while the body is read exit
+  6 ("safe to retry", was 2 or 1). `add`, `update` and `diff` also retry a rate-limited download.
+- `whoami` exits with the failure's own code (network or 5xx 6, 404 5) instead of always 1, and its
+  `--json` document carries `exit_code`.
+- A confirmation that nobody answers (closed or silent stdin) exits 2 with a hint to pass `--yes`
+  (was 1).
+
+### Prompts
+
+- Prompts, including the masked secret prompt, are written to stderr, so `ahood ... > out.txt` still
+  shows them.
+- On a non-terminal stdin a prompt waits at most 3 seconds, then fails with the remedy instead of
+  hanging. `echo yes | ahood ...` still works. With nobody to answer, `add` skips an optional MCP
+  secret instead of failing.
+
+### MCP servers
+
+- Every variable `mcp add`/`update` reads from your environment is named on stderr (never its value).
+  A new `.mcp.json` that gets such a value is created with mode 0600, with a plaintext warning.
+- A variable whose name looks like a credential (`*_TOKEN`, `*SECRET*`, `*_KEY`, `*PASSWORD*`) is
+  handled as a secret, whatever the manifest declares.
+- **Breaking:** a manifest that asks for `AHOOD_TOKEN` (or `AHOOD_API_TOKEN`) never gets your exported
+  token. With no terminal the install is refused (exit 2); in a terminal you are asked to type a
+  value. An invalid variable name in a manifest is refused (exit 2).
+- `ahood sync`'s plan for an MCP update now reads variables the same way the update does.
+
+### Reliability
+
+- Archive downloads fail when no data arrives for 30 seconds, with an 800-second total cap, instead
+  of a 30-second limit for the whole download. A large archive on a slow link now installs.
+- A failed update (lock timeout, a full disk) keeps the previous version and its lockfile pin. A run
+  that was killed mid-swap is recovered on the next install of that skill.
+- `ahood setup` writes through a symlinked config file (stow, chezmoi) instead of replacing the link.
+- `ahood view --web` prints the URL and no longer crashes when no browser opener is installed;
+  `--web --json` prints `{url}`.
+- Text from publishers and registries (names, taglines, changelogs, task titles imported from GitHub
+  or Beads) is cleaned of terminal control sequences in human output. `--json` output is unchanged.
+- `ahood status --json` and `ahood sync --json` keep the "account was renamed" notice on stderr.
 
 ## 0.27.1 (2026-12-06)
 
