@@ -3,10 +3,12 @@ import { join } from "node:path";
 import { pack } from "tar-stream";
 import { createGzip } from "node:zlib";
 import { apiJson, ApiError, sanitizeErrorMessage } from "../http.js";
-import { flagValue } from "../flags.js";
+import { parseArgs } from "../flags.js";
+import { usageLine } from "../help.js";
 import { confirmYesNo, isInteractive } from "../confirm.js";
 import { parseOwnerSkill, SEMVER_RE, validateExternalUrl } from "../spec.js";
 import { UsageError } from "../usage-error.js";
+import { sanitizeForTerminal } from "../terminal-safe.js";
 import { assertKind, CLI_KINDS, isCliKind, KINDS, strictKind, type CliKind, type KindScope } from "../kinds.js";
 import { parsePromptDoc } from "../prompt-doc.js";
 import { stripProvenanceHeader } from "../provenance-header.js";
@@ -59,9 +61,15 @@ async function pollVersionStatus(owner: string, skill: string, version: string):
   );
 }
 
-const USAGE =
-  "Usage: ahood skill publish <owner>/<skill>@<version> [--path <dir>] [--kind skill|agent|mcp|doc|project|loop|prompt] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]\n" +
-  "   or: ahood skill publish <path> --owner <owner> --slug <skill> --version <x.y.z> [--json]";
+// The noun and per-kind placeholder are read from help.ts (ahood-cli#280).
+function publishUsage(scope?: KindScope): string {
+  return usageLine(scope?.noun ?? "skill", "publish");
+}
+
+// ahood#995: the flags of the removed `<path> --owner <owner> --slug <skill>
+// --version <x.y.z>` form (deprecated in ahood#990). Refused by name rather
+// than ignored, so `--owner bob` can never be silently dropped.
+const REMOVED_PUBLISH_FLAGS = ["--owner", "--slug", "--version"];
 
 // Matched by ENTRY NAME at every depth, not by path prefix, so a nested
 // `vendor/thing/.git` is skipped the same as a top-level one. Not a
@@ -274,7 +282,12 @@ async function tarGzDirectory(dir: string, rootDocName?: string): Promise<Buffer
   });
 }
 
-function parsePublishArgs(args: string[]): {
+const PUBLISH_VALUE_FLAGS = [
+  "--path", "--name", "--tagline", "--tags", "--license",
+  "--homepage", "--repository", "--kind", "--changelog", "--visibility",
+];
+
+function parsePublishArgs(args: string[], USAGE: string): {
   owner: string;
   skill: string;
   version: string;
@@ -289,51 +302,45 @@ function parsePublishArgs(args: string[]): {
   changelog?: string;
   visibility?: Visibility;
 } {
-  const pathFlag = flagValue(args, "--path");
-  let owner = flagValue(args, "--owner");
-  let skill = flagValue(args, "--slug");
-  let version = flagValue(args, "--version");
-  const name = flagValue(args, "--name");
-  const tagline = flagValue(args, "--tagline");
-  const tags = flagValue(args, "--tags");
-  const license = flagValue(args, "--license");
-  const homepage = flagValue(args, "--homepage");
-  const repository = flagValue(args, "--repository");
-  const kind = flagValue(args, "--kind");
-  const changelog = flagValue(args, "--changelog");
-  const visibility = flagValue(args, "--visibility");
+  const removed = REMOVED_PUBLISH_FLAGS.filter((f) => args.some((a) => a === f || a.startsWith(`${f}=`)));
+  if (removed.length > 0) {
+    throw new UsageError(
+      `${removed.join(", ")}: the \`<path> --owner <owner> --slug <skill> --version <x.y.z>\` publish form was removed. ` +
+        `Use \`ahood skill publish <owner>/<skill>@<version> [--path <dir>]\` instead.\n${USAGE}`,
+    );
+  }
+  // Every flag publish reads is declared here and nothing else gets through
+  // (ahood-cli#260): `publish a/b@1.0.0 --visiblity public` used to publish
+  // with the visibility flag dropped, i.e. private, at exit 0.
+  const flags = parseArgs(args, {
+    usage: USAGE,
+    booleans: ["--json"],
+    values: PUBLISH_VALUE_FLAGS,
+    max: 1,
+  });
+  const pathFlag = flags.value("--path");
+  const name = flags.value("--name");
+  const tagline = flags.value("--tagline");
+  const tags = flags.value("--tags");
+  const license = flags.value("--license");
+  const homepage = flags.value("--homepage");
+  const repository = flags.value("--repository");
+  const kind = flags.value("--kind");
+  const changelog = flags.value("--changelog");
+  const visibility = flags.value("--visibility");
   if (visibility !== undefined && visibility !== "public" && visibility !== "private") {
     throw new UsageError(`--visibility must be "public" or "private" (got "${visibility}").\n${USAGE}`);
   }
-  let legacyPath: string | undefined;
 
-  // ahood#990: the `<path> --owner <owner> --slug <skill> --version <x.y.z>`
-  // form predates the primary `<owner>/<skill>@<version>` spec form and is
-  // deprecated in favor of it -- still works unchanged, one stderr note.
-  if (owner !== undefined || skill !== undefined) {
-    console.error(
-      "Deprecated: the `<path> --owner <owner> --slug <skill> --version <x.y.z>` publish form is deprecated; " +
-        "use `ahood skill publish <owner>/<skill>@<version> [--path <dir>]` instead. The legacy form still works.",
-    );
-  }
-
-  const first = args[0];
-  if (first && !first.startsWith("--")) {
-    if (first.includes("/") && first.includes("@")) {
-      // Primary form: ahood skill publish <owner>/<skill>@<version>
-      const parsed = parseOwnerSkill(first.slice(0, first.lastIndexOf("@")), USAGE);
-      owner = owner ?? parsed.owner;
-      skill = skill ?? parsed.skill;
-      version = version ?? first.slice(first.lastIndexOf("@") + 1);
-    } else {
-      // Legacy form: ahood skill publish <path> --owner ... --slug ... --version ...
-      legacyPath = first;
-    }
-  }
+  // ahood skill publish <owner>/<skill>@<version>
+  const spec = flags.positionals[0];
+  if (!spec || !spec.includes("/") || !spec.includes("@")) throw new UsageError(USAGE);
+  const { owner, skill } = parseOwnerSkill(spec.slice(0, spec.lastIndexOf("@")), USAGE);
+  const version = spec.slice(spec.lastIndexOf("@") + 1);
 
   if (!owner || !skill || !version) throw new UsageError(USAGE);
   if (!SEMVER_RE.test(version)) {
-    throw new UsageError(`--version must be a semver like 1.2.3 (got "${version}").\n${USAGE}`);
+    throw new UsageError(`The version must be a semver like 1.2.3 (got "${version}").\n${USAGE}`);
   }
   if (kind !== undefined && !isCliKind(kind)) {
     throw new UsageError(`--kind must be ${orList(CLI_KINDS.map((k) => `"${k}"`))} (got "${kind}").\n${USAGE}`);
@@ -347,7 +354,7 @@ function parsePublishArgs(args: string[]): {
     owner,
     skill,
     version,
-    path: pathFlag ?? legacyPath ?? ".",
+    path: pathFlag ?? ".",
     name,
     tagline,
     tags,
@@ -395,7 +402,9 @@ async function createSkillForPublish(
   jsonOutput: boolean,
 ): Promise<CreateResponse> {
   if (!opts.name) {
-    throw new Error(
+    // A missing flag is a usage error (exit 2), not a general one: the fix is
+    // to change the command line (ahood-cli#255).
+    throw new UsageError(
       `${owner}/${skill} doesn't exist yet -- pass --name to create it as part of this publish (e.g. --name "My Skill").`,
     );
   }
@@ -507,8 +516,8 @@ async function updateExistingSkillMetadata(
     `/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}`,
     { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
   );
-  if (!jsonOutput) console.log(`Updated ${owner}/${updated.slug} metadata.`);
-  if (updated.tags_warning) console.warn(`WARNING: ${updated.tags_warning}`);
+  if (!jsonOutput) console.log(`Updated ${owner}/${sanitizeForTerminal(updated.slug)} metadata.`);
+  if (updated.tags_warning) console.warn(`WARNING: ${sanitizeForTerminal(updated.tags_warning)}`);
 }
 
 // Which kind a publish folder is, from the root docs it holds (KINDS[k].
@@ -516,24 +525,26 @@ async function updateExistingSkillMetadata(
 // its root doc. With none, exactly one root doc must be present; SKILL.md
 // alone returns undefined, the pre-kind behaviour (the server defaults to
 // skill). Inference: agent/mcp (ahood-cli#172), doc (#182), project (#185),
-// loop (ahood#858), prompt (#206).
+// loop (ahood#858), prompt (#206). Every refusal here is a UsageError: the
+// path argument (or --kind) points at the wrong thing, caught before any
+// request, which is exit 2 rather than the general 1 (ahood-cli#255).
 function resolvePublishKind(path: string, kind: CliKind | undefined, via: string): CliKind | undefined {
   if (kind !== undefined) {
     const rootDocPath = join(path, KINDS[kind].rootDoc);
     if (!existsSync(rootDocPath)) {
-      throw new Error(`No ${KINDS[kind].rootDoc} found at ${rootDocPath} -- ${via} must point at a folder containing ${KINDS[kind].rootDoc}.`);
+      throw new UsageError(`No ${KINDS[kind].rootDoc} found at ${rootDocPath} -- ${via} must point at a folder containing ${KINDS[kind].rootDoc}.`);
     }
     return kind;
   }
   const present = CLI_KINDS.filter((k) => existsSync(join(path, KINDS[k].rootDoc)));
   const rootDocs = CLI_KINDS.map((k) => KINDS[k].rootDoc);
   if (present.length > 1) {
-    throw new Error(
+    throw new UsageError(
       `Multiple root files found at ${path} (${present.map((k) => KINDS[k].rootDoc).join(", ")}) -- pass ${orList(CLI_KINDS.map((k) => `--kind ${k}`))} to disambiguate.`,
     );
   }
   if (present.length === 0) {
-    throw new Error(`No ${orList(rootDocs)} found at ${path} -- publish must point at a ${orList(CLI_KINDS)} folder's root.`);
+    throw new UsageError(`No ${orList(rootDocs)} found at ${path} -- publish must point at a ${orList(CLI_KINDS)} folder's root.`);
   }
   return present[0] === "skill" ? undefined : present[0];
 }
@@ -551,138 +562,131 @@ function assertValidPromptMd(path: string): void {
 // --json mode (ahood-cli#57): a CI/script caller needs one machine-readable
 // object on stdout, not the human progress lines below scraped with a
 // regex. jsonOutput therefore gates every intermediate console.log in this
-// flow, and the whole body is wrapped in a try/catch so ANY failure --
-// validation, network, or a rejected publish -- still yields exactly one
-// JSON object (`{error}`) rather than a human message, while still
-// rethrowing so index.ts's exit-code mapping (exitCodeFor) is unaffected.
+// flow. A failure -- validation, network, or a rejected publish -- is thrown
+// like any other command's: main()'s catch (index.ts) writes the one
+// {error, exit_code} document every --json command shares. This function used
+// to print its own {error} first, which was one of the two private error
+// shapes ahood-cli#251 folded into that convention.
 export async function publish(args: string[], scope?: KindScope): Promise<void> {
   const jsonOutput = args.includes("--json");
-  try {
-    const parsed = parsePublishArgs(args);
-    const { owner, skill, version, path, name, tagline, tags, license, homepage, repository, changelog, visibility: visibilityFlag } = parsed;
-    // A kind-scoped publish implies its kind. The dispatcher has already
-    // refused a contradictory --kind before this runs, so the flag (when the
-    // legacy `ahood skill publish` passes one through) and the scope can't
-    // disagree here.
-    const scopedKind: CliKind | undefined = strictKind(scope);
-    const kind = scopedKind ?? parsed.kind;
-    const via = scopedKind ? `ahood ${scope!.noun} publish` : `publish --kind ${kind}`;
+  const parsed = parsePublishArgs(args, publishUsage(scope));
+  const { owner, skill, version, path, name, tagline, tags, license, homepage, repository, changelog, visibility: visibilityFlag } = parsed;
+  // A kind-scoped publish implies its kind. The dispatcher has already
+  // refused a contradictory --kind before this runs, so the flag (when the
+  // legacy `ahood skill publish` passes one through) and the scope can't
+  // disagree here.
+  const scopedKind: CliKind | undefined = strictKind(scope);
+  const kind = scopedKind ?? parsed.kind;
+  const via = scopedKind ? `ahood ${scope!.noun} publish` : `publish --kind ${kind}`;
 
-    const skillMdPath = join(path, KINDS.skill.rootDoc);
-    const hasSkillMd = existsSync(skillMdPath);
-    const resolvedKind = resolvePublishKind(path, kind as CliKind | undefined, via);
+  const skillMdPath = join(path, KINDS.skill.rootDoc);
+  const hasSkillMd = existsSync(skillMdPath);
+  const resolvedKind = resolvePublishKind(path, kind as CliKind | undefined, via);
 
-    // ahood-cli#93: fires for an explicit --kind skill, and for the
-    // inferred-skill case above (resolvedKind left undefined because
-    // SKILL.md was the only root file present) -- but not when SKILL.md
-    // merely happens to sit alongside an AGENT.md/server.json being
-    // published as --kind agent/mcp instead.
-    if (resolvedKind === "skill" || (resolvedKind === undefined && hasSkillMd)) {
-      warnAboutSkillDescription(skillMdPath);
-    }
-    if (resolvedKind === "prompt") assertValidPromptMd(path);
+  // ahood-cli#93: fires for an explicit --kind skill, and for the
+  // inferred-skill case above (resolvedKind left undefined because
+  // SKILL.md was the only root file present) -- but not when SKILL.md
+  // merely happens to sit alongside an AGENT.md/server.json being
+  // published as --kind agent/mcp instead.
+  if (resolvedKind === "skill" || (resolvedKind === undefined && hasSkillMd)) {
+    warnAboutSkillDescription(skillMdPath);
+  }
+  if (resolvedKind === "prompt") assertValidPromptMd(path);
 
-    if (scopedKind !== undefined) await assertPublishTargetKind(scope!, owner, skill);
+  if (scopedKind !== undefined) await assertPublishTargetKind(scope!, owner, skill);
 
-    const archive = await tarGzDirectory(path, KINDS[resolvedKind ?? "skill"].rootDoc);
+  const archive = await tarGzDirectory(path, KINDS[resolvedKind ?? "skill"].rootDoc);
 
-    const { init, created, visibility: createdVisibility } = await initVersion(
-      owner,
-      skill,
-      version,
-      archive.length,
-      changelog,
-      { name, tagline, tags, license, homepage, repository, kind: resolvedKind, visibility: visibilityFlag },
-      jsonOutput,
+  const { init, created, visibility: createdVisibility } = await initVersion(
+    owner,
+    skill,
+    version,
+    archive.length,
+    changelog,
+    { name, tagline, tags, license, homepage, repository, kind: resolvedKind, visibility: visibilityFlag },
+    jsonOutput,
+  );
+
+  // `created` is only set when this call just created the artifact, in
+  // which case createSkillForPublish's create-skill body above already
+  // applied these fields. Otherwise this is a re-publish of something that
+  // already existed, and the metadata flags still need to reach the server
+  // -- see updateExistingSkillMetadata's comment.
+  if (!created) {
+    await updateExistingSkillMetadata(owner, skill, { tagline, tags, license, homepage, repository, visibility: visibilityFlag }, jsonOutput);
+  }
+
+  // TS's lib.dom BodyInit (in scope here since tsconfig has no explicit
+  // "lib" override, so DOM is included alongside the Node types) type-checks
+  // Buffer/Uint8Array against `Uint8Array<ArrayBuffer>` specifically as of
+  // TS 5.7+'s ArrayBufferLike generics, which a Node Buffer's
+  // `Uint8Array<ArrayBufferLike>` doesn't structurally satisfy even though
+  // it is a valid BufferSource at runtime (this is exactly what Node's own
+  // fetch/undici accepts) -- see undici-types' BodyInit, which includes
+  // `NodeJS.ArrayBufferView` (i.e. Buffer) directly with no such
+  // restriction. Asserting through BodyInit here, rather than reshaping
+  // tsconfig's "lib" for the whole package, keeps this fix local to the one
+  // call site.
+  const putRes = await fetch(init.upload_url, {
+    method: "PUT",
+    body: archive as unknown as BodyInit,
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!putRes.ok) {
+    // The signed URL points at Supabase Storage directly, a different host
+    // than the API, so this never goes through apiJson -- sanitize by hand
+    // here for the same reason apiJson does (ahood-cli#31/#50): a raw
+    // proxy/WAF error page must not be spliced verbatim into a thrown Error.
+    const rawBody = await putRes.text().catch(() => "");
+    const body = rawBody ? sanitizeErrorMessage(rawBody) : "";
+    throw new Error(
+      `Upload failed with status ${putRes.status}${body ? `: ${body}` : ""} (version_id: ${init.version_id}, retry with the same command once the underlying issue is fixed).`,
     );
+  }
 
-    // `created` is only set when this call just created the artifact, in
-    // which case createSkillForPublish's create-skill body above already
-    // applied these fields. Otherwise this is a re-publish of something that
-    // already existed, and the metadata flags still need to reach the server
-    // -- see updateExistingSkillMetadata's comment.
-    if (!created) {
-      await updateExistingSkillMetadata(owner, skill, { tagline, tags, license, homepage, repository, visibility: visibilityFlag }, jsonOutput);
-    }
+  await apiJson<{ version_id: string; version: string; status: string }>(
+    `/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}/versions/complete`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ version_id: init.version_id }),
+    },
+  );
 
-    // TS's lib.dom BodyInit (in scope here since tsconfig has no explicit
-    // "lib" override, so DOM is included alongside the Node types) type-checks
-    // Buffer/Uint8Array against `Uint8Array<ArrayBuffer>` specifically as of
-    // TS 5.7+'s ArrayBufferLike generics, which a Node Buffer's
-    // `Uint8Array<ArrayBufferLike>` doesn't structurally satisfy even though
-    // it is a valid BufferSource at runtime (this is exactly what Node's own
-    // fetch/undici accepts) -- see undici-types' BodyInit, which includes
-    // `NodeJS.ArrayBufferView` (i.e. Buffer) directly with no such
-    // restriction. Asserting through BodyInit here, rather than reshaping
-    // tsconfig's "lib" for the whole package, keeps this fix local to the one
-    // call site.
-    const putRes = await fetch(init.upload_url, {
-      method: "PUT",
-      body: archive as unknown as BodyInit,
-      signal: AbortSignal.timeout(120_000),
-    });
-    if (!putRes.ok) {
-      // The signed URL points at Supabase Storage directly, a different host
-      // than the API, so this never goes through apiJson -- sanitize by hand
-      // here for the same reason apiJson does (ahood-cli#31/#50): a raw
-      // proxy/WAF error page must not be spliced verbatim into a thrown Error.
-      const rawBody = await putRes.text().catch(() => "");
-      const body = rawBody ? sanitizeErrorMessage(rawBody) : "";
-      throw new Error(
-        `Upload failed with status ${putRes.status}${body ? `: ${body}` : ""} (version_id: ${init.version_id}, retry with the same command once the underlying issue is fixed).`,
-      );
-    }
+  if (!jsonOutput) console.log(`Uploaded ${owner}/${skill}@${version} -- processing...`);
+  const result = await pollVersionStatus(owner, skill, version);
+  if (result.status === "failed") {
+    throw new Error(`Publish failed: ${sanitizeForTerminal(result.failure_reason ?? "unknown reason")}`);
+  }
 
-    await apiJson<{ version_id: string; version: string; status: string }>(
-      `/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}/versions/complete`,
-      {
-        method: "POST",
+  // ahood#1612: apply the create-time choice now that the first version is
+  // in. A private result in a non-interactive run prints the exact command
+  // that makes it public; the hint is human-only (--json stays one object).
+  let visibilityNote: string | undefined;
+  if (created) {
+    const ref = `${created.owner}/${created.slug}`;
+    if (createdVisibility === "public") {
+      await apiJson(`/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}`, {
+        method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ version_id: init.version_id }),
-      },
-    );
+        body: JSON.stringify({ visibility: "public" }),
+      });
+      visibilityNote = `${ref} is public.`;
+    } else if (visibilityFlag === undefined) {
+      visibilityNote = `${ref} is private. To let others find and install it: ahood skill edit ${ref} --visibility public`;
+    }
+  }
 
-    if (!jsonOutput) console.log(`Uploaded ${owner}/${skill}@${version} -- processing...`);
-    const result = await pollVersionStatus(owner, skill, version);
-    if (result.status === "failed") {
-      throw new Error(`Publish failed: ${result.failure_reason ?? "unknown reason"}`);
-    }
-
-    // ahood#1612: apply the create-time choice now that the first version is
-    // in. A private result in a non-interactive run prints the exact command
-    // that makes it public; the hint is human-only (--json stays one object).
-    let visibilityNote: string | undefined;
-    if (created) {
-      const ref = `${created.owner}/${created.slug}`;
-      if (createdVisibility === "public") {
-        await apiJson(`/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ visibility: "public" }),
-        });
-        visibilityNote = `${ref} is public.`;
-      } else if (visibilityFlag === undefined) {
-        visibilityNote = `${ref} is private. To let others find and install it: ahood skill edit ${ref} --visibility public`;
-      }
-    }
-
-    if (jsonOutput) {
-      const output: { version: string; status: string; failure_reason?: string; created?: CreateResponse } = {
-        version: result.version,
-        status: result.status,
-      };
-      if (result.failure_reason) output.failure_reason = result.failure_reason;
-      if (created) output.created = created;
-      console.log(JSON.stringify(output));
-    } else {
-      console.log(`Published ${owner}/${skill}@${result.version} (${result.status})`);
-      if (visibilityNote) console.log(visibilityNote);
-    }
-  } catch (error) {
-    if (jsonOutput) {
-      const message = error instanceof Error ? error.message : String(error);
-      console.log(JSON.stringify({ error: message }));
-    }
-    throw error;
+  if (jsonOutput) {
+    const output: { version: string; status: string; failure_reason?: string; created?: CreateResponse } = {
+      version: result.version,
+      status: result.status,
+    };
+    if (result.failure_reason) output.failure_reason = result.failure_reason;
+    if (created) output.created = created;
+    console.log(JSON.stringify(output));
+  } else {
+    console.log(`Published ${owner}/${skill}@${sanitizeForTerminal(result.version)} (${sanitizeForTerminal(result.status)})`);
+    if (visibilityNote) console.log(visibilityNote);
   }
 }

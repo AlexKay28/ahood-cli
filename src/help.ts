@@ -25,28 +25,60 @@ import { CLI_VERSION } from "./version.js";
 
 export type CommandHelp = { usage: string; summary: string; desc: string; flags?: string[]; examples?: string[] };
 
+// `ahood evolution`'s verb forms: the one help entry's usage is composed from
+// them, and evolution.ts reads each verb's usage line here (evolutionUsage),
+// so the two cannot drift (ahood-cli#250/#280).
+const EVOLUTION_FORMS = {
+  enable: "enable <owner/slug> [--give-consent]",
+  disable: "disable <owner/slug>",
+  mode: "mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes|-y]",
+  "auto-enroll": "auto-enroll on|off [--give-consent]",
+} as const;
+
+export function evolutionUsage(verb?: keyof typeof EVOLUTION_FORMS): string {
+  return verb === undefined ? "Usage: ahood evolution [--json]" : `Usage: ahood evolution ${EVOLUTION_FORMS[verb]} [--json]`;
+}
+
 export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
   {
     usage: "ahood login",
     summary: "Device-code browser login, stores a token locally.",
     desc: "Device-code browser login, stores a token locally.",
   },
-  { usage: "ahood logout", summary: "Removes the stored token.", desc: "Removes the stored token." },
+  {
+    usage: "ahood logout [--json]",
+    summary: "Removes the stored token.",
+    desc: "Removes the stored token.",
+    flags: ["--json    Emit {logged_out} instead of prose."],
+  },
   {
     usage: "ahood whoami [--json]",
     summary: "Reports whether your stored token still authenticates.",
     desc: "Reports whether your stored token still authenticates.",
-    flags: ["--json    Emit a machine-readable result instead of prose."],
+    flags: [
+      "--json    Emit {authenticated, mode, ...profile} instead of prose; a failed check adds {error, exit_code}. " +
+        "While the profile is missing it carries profile_status (provisioning|not_found); profileStatus is a deprecated alias.",
+    ],
   },
   {
-    usage: "ahood token create <name>|list [--json]|revoke <id> [--yes]",
+    usage: "ahood token create <name> [--json]|list [--json]|revoke <id> [--yes] [--json]",
     summary: "Manage personal API tokens.",
     desc:
       "Manage personal API tokens. All three subcommands require an existing browser-backed session -- a CLI " +
       "session authenticated with a bearer token can't manage tokens end-to-end; use /workspace/settings/tokens in the " +
       "browser instead.",
-    flags: ["--yes    (revoke only) Skip the confirmation prompt and revoke immediately."],
-    examples: ["ahood token create ci-runner", "ahood token list --json", "ahood token revoke <id>", "ahood token revoke <id> --yes"],
+    flags: [
+      "--yes, -y    (revoke only) Skip the confirmation prompt and revoke immediately.",
+      "--json       create: emit the new token's object, raw `token` included (shown only this once). list: emit the raw " +
+        "token objects. revoke: emit {id, revoked}; needs --yes, since JSON mode never prompts.",
+    ],
+    examples: [
+      "ahood token create ci-runner",
+      "ahood token create ci-runner --json",
+      "ahood token list --json",
+      "ahood token revoke <id>",
+      "ahood token revoke <id> --yes",
+    ],
   },
   {
     usage: "ahood status [--json] [--no-evolution]",
@@ -121,7 +153,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
   },
   {
     usage:
-      "ahood evolution [enable <owner/slug> [--give-consent] | disable <owner/slug> | mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes] | auto-enroll on|off [--give-consent]] [--json]",
+      `ahood evolution [${Object.values(EVOLUTION_FORMS).join(" | ")}] [--json]`,
     summary: "Enrol your artifacts in self-evolution, set their modes, and see where each one stands.",
     desc:
       "Bare `ahood evolution` lists your enrolled artifacts from the registry (not from this machine's installs): " +
@@ -137,7 +169,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
     flags: [
       "--promotion <review|automatic>  (mode) Who approves new versions.",
       "--probes <off|shadow|gate>       (mode) How much evidence a proposal needs.",
-      "--yes                            (mode) Confirm --promotion automatic without a prompt.",
+      "--yes, -y                        (mode) Confirm --promotion automatic without a prompt; required with --json.",
       "--give-consent                   (enable, auto-enroll) Grant the one-time owner consent first.",
       "--json                           Emit the result (or {plan, auto_enroll, artifacts, not_enrolled, trend_available}) as JSON.",
     ],
@@ -172,7 +204,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "An alias of `ahood skill read`, under the name the /ahood plugin commands use: prints the latest version's " +
       "root document to stdout so an agent can use it once in this session, with nothing installed or written. " +
       "Works for every kind. Plain mode prints the raw content (control sequences stripped in a terminal).",
-    flags: ["--json    Emit {version, content} as a single line instead of the raw content."],
+    flags: ["--json    Emit {version, content, provenance} as a single line instead of the raw content."],
     examples: ["ahood try alice/pdf-tools", "ahood try alice/release-loop --json"],
   },
   {
@@ -188,7 +220,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
     examples: ["ahood stats", "ahood stats --json"],
   },
   {
-    usage: 'ahood feedback "<message>" [--kind bug|idea|search_miss|confusing|praise] [--query <q>] [--artifact <owner/slug>]',
+    usage: 'ahood feedback "<message>" [--kind bug|idea|search_miss|confusing|praise] [--query <q>] [--artifact <owner/slug>] [--json]',
     summary: "Send feedback (a bug, an idea, a search that found nothing, something confusing, praise) to the ahood team.",
     desc:
       "Sends one message to the ahood team (POST /api/v1/feedback); the CLI version is attached automatically. Works " +
@@ -200,6 +232,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "--kind <kind>        bug, idea (default), search_miss, confusing or praise.",
       "--query <q>          For search_miss: the query that found nothing useful.",
       "--artifact <ref>     The artifact the feedback is about, as owner/slug.",
+      "--json               Emit {id, kind, sent} instead of prose.",
     ],
     examples: ['ahood feedback "install failed on Windows" --kind bug', 'ahood feedback "no results" --kind search_miss --query "pdf tools"'],
   },
@@ -212,8 +245,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "add AlexKay28/ahood-cli#release` then `claude plugin install ahood@ahood` -- or, when the claude CLI has no `plugin` " +
       "subcommands, prints the /plugin commands to type in a session. Codex: installs the ahood Codex plugin -- " +
       "[marketplaces.ahood] (ref = \"release\") and [plugins.\"ahood@ahood\"] as a marked block in $CODEX_HOME/config.toml (default " +
-      "~/.codex), then `codex plugin marketplace upgrade ahood` and `codex plugin add ahood@ahood` -- and takes out " +
-      "the MCP block, skill and AGENTS.md snippet earlier versions wrote. Both hosts read the plugin from the " +
+      "~/.codex), then `codex plugin marketplace upgrade ahood` and `codex plugin add ahood@ahood`. Both hosts read the plugin from the " +
       "`release` branch, which moves only when a version is released; an install from main or a tag is moved over. " +
       "Claude Code updates a third-party plugin in the background only when told to, so setup asks once \"Keep ahood " +
       "up to date automatically?\" (default yes; --yes means yes) and sets autoUpdate on the ahood marketplace in " +
@@ -221,7 +253,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "opencode: adds " +
       "mcp.servers.ahood to the global opencode.json(c) and lists the @ahood/opencode-plugin package, which brings the " +
       "/ahood commands. Not logged in? It offers `ahood login` first. Every MCP entry reads its token from $AHOOD_TOKEN " +
-      "($AHOOD_API_TOKEN is the deprecated old name) unless you let setup store the token in that harness's own " +
+      "unless you let setup store the token in that harness's own " +
       "config -- an [mcp_servers.ahood] in the Codex block that replaces the plugin's, the opencode MCP entry, or env.AHOOD_TOKEN in ~/.claude/settings.json -- which " +
       "it asks about per harness (--store-token says yes up front; --yes alone does not store it). A file setup " +
       "creates for the token is 0600; an existing one other users can read is tightened only on a separate yes. " +
@@ -279,7 +311,7 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
     desc: "Show a single skill's details (tags, license, homepage, repository, dates, etc.) without installing it. Alias: ahood skill show.",
     flags: [
       "--json   Emit the raw skill object instead of formatted lines.",
-      "--web    Open the skill's page in your browser instead of printing.",
+      "--web    Open the skill's page in your browser instead of printing; the URL is always printed too (with --json, emits {\"url\"} and opens nothing).",
     ],
   },
   {
@@ -289,7 +321,10 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
       "Print a skill's full SKILL.md content (the prompt itself) without installing it via `ahood skill add`. " +
       "Plain mode prints the raw content verbatim to stdout -- no formatting, no labels -- so it's safe to pipe " +
       "into a file or another tool.",
-    flags: ["--json    Emit {version, content} as a single line instead of the raw content."],
+    flags: [
+      "--json    Emit {version, content, provenance} as a single line instead of the raw content; `content` is exactly " +
+        "what the registry stores, and `provenance` ({title, owner, slug, version, url}) says where it came from.",
+    ],
     examples: ["ahood skill read alice/pdf-tools", "ahood skill read alice/pdf-tools --json"],
   },
   {
@@ -317,56 +352,38 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
     flags: ["--json    Emit the raw skill objects instead of formatted lines."],
   },
   {
-    usage: "ahood skill add <owner>/<skill>[@version]",
+    usage: "ahood skill add <owner>/<skill>[@version] [--json]",
     summary: "Install a skill into .claude/skills/, pinned in the lockfile.",
     desc:
       "Install a skill into .claude/skills/, pinned in the lockfile. An artifact published with --kind agent " +
       "installs instead as a single file at .claude/agents/<owner>@<skill>.md (Claude Code's own subagent " +
       "loader scans .claude/agents/*.md as flat files), not a .claude/skills/ directory. An artifact published " +
       "with --kind mcp installs by merging an entry into .mcp.json instead, prompting for any secret " +
-      "environment variables its server.json declares that aren't already set in your shell. A doc or project " +
+      "environment variables its server.json declares that aren't already set in your shell. Every variable " +
+      "taken from your shell is named on stderr (never its value); a name that looks like a credential is " +
+      "handled as a secret whatever the manifest declares, and AHOOD_TOKEN is never copied from your shell. " +
+      "A doc or project " +
       "guide is refused here; install it with `ahood doc add` or `ahood project add`.",
-    examples: ["ahood skill add alice/pdf-tools", "ahood skill add alice/pdf-tools@1.2.0"],
-  },
-  {
-    usage: "ahood skill update [<owner>/<skill> ...] [--dry-run] [--json]",
-    summary: "Deprecated; prefer `ahood sync`, which moves the same lockfile pin(s) forward across every project on this machine.",
-    desc:
-      "Deprecated (ahood#990): prefer `ahood sync`, which does the same thing across every project on this " +
-      "machine, with a diff and your consent. This still works, with no behavior change -- a one-line deprecation " +
-      "note goes to stderr, nothing else changes. Move the lockfile pin(s) forward to the latest version. With no " +
-      "argument, updates every installed skill; one failure doesn't stop the rest. An mcp-kind entry is updated " +
-      "in place (re-resolving any secret environment variables) as long as its .mcp.json entry still matches what " +
-      "ahood last installed there -- a hand-edited or unverifiable entry is refused rather than silently overwritten.",
     flags: [
-      "--dry-run   Preview current vs. latest version (and the changelog for anything behind) without installing anything.",
-      "--json      With --dry-run, emit structured preview objects instead of a formatted table.",
+      "--json    Emit {owner, skill, version, kind, installed_path}; progress lines go to stderr. Never prompts: an " +
+        "mcp server's required secret must already be exported.",
     ],
-    examples: ["ahood skill update --dry-run", "ahood skill update alice/pdf-tools --dry-run --json"],
+    examples: ["ahood skill add alice/pdf-tools", "ahood skill add alice/pdf-tools@1.2.0", "ahood skill add alice/pdf-tools --json"],
   },
   {
-    usage: "ahood skill outdated [<owner>/<skill> ...] [--json]",
-    summary: "Deprecated; prefer `ahood status`, which does the same read-only staleness check across every project on this machine.",
-    desc:
-      "Deprecated (ahood#990): prefer `ahood status`, which does the same read-only staleness check across every " +
-      "project on this machine (plus pins and evolution state on artifacts you own). This still works, with no " +
-      "behavior change -- a one-line deprecation note goes to stderr, nothing else changes. Read-only staleness " +
-      "check across installed skills -- current vs. latest version, plus the changelog for anything behind. With " +
-      "no argument, checks every installed skill; with one or more given, checks just those. Never moves a " +
-      "lockfile pin or installs anything; equivalent to `ahood skill update --dry-run`.",
-    flags: ["--json    Emit structured preview objects instead of a formatted table."],
-    examples: ["ahood skill outdated", "ahood skill outdated alice/pdf-tools --json"],
-  },
-  {
-    usage: "ahood skill remove <owner>/<skill> [--yes]",
+    usage: "ahood skill remove <owner>/<skill> [--yes] [--json]",
     summary: "Uninstall and unpin a skill (local only, prompts for confirmation unless --yes is passed).",
     desc:
       "Uninstall and unpin (local only). Prompts for confirmation unless --yes is passed. For an mcp-kind install, " +
       "also deletes its .mcp.json entry as long as it still matches what ahood last installed there -- a hand-edited " +
       "or unverifiable entry is left in place and warned about instead of being silently touched.",
+    flags: [
+      "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+      "--json       Emit {owner, skill, removed, mcp_entry} (mcp_entry: none|removed|left|unchecked). Needs --yes: JSON mode never prompts.",
+    ],
   },
   {
-    usage: "ahood skill edit <owner>/<skill> [--tagline] [--tags] [--license] [--visibility] [--homepage] [--repository]",
+    usage: "ahood skill edit <owner>/<skill> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
     summary: "Update a skill you own, changing only the flags you pass.",
     desc:
       "Update a skill you own. Only the flags you pass are changed. Every flag also accepts " +
@@ -378,11 +395,12 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
       "--visibility public|private   Who can see and install the skill.",
       "--homepage <url>              The skill's homepage URL.",
       "--repository <url>            The skill's source repository URL.",
+      "--json                        Emit the updated skill: {owner, skill, slug, tagline, license, visibility, tags, ...}.",
     ],
     examples: ['ahood skill edit alice/pdf-tools --tagline "Merge and split PDFs"'],
   },
   {
-    usage: "ahood skill unpublish <owner>/<skill>[@version] [--yes]",
+    usage: "ahood skill unpublish <owner>/<skill>[@version] [--yes] [--json]",
     summary:
       "Delete a skill from the registry for every consumer, or yank a single version, not just your local install (prompts for confirmation unless --yes is passed).",
     desc:
@@ -390,16 +408,25 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
       "With @version (e.g. alice/foo@1.2.3): yank that single version instead of deleting the whole skill -- " +
       "it is marked yanked, not removed. Existing lockfile pins still resolve and verify against it, but new " +
       "installs are warned off it. Prompts for a typed \"yes\" unless --yes is passed.",
-    flags: ["--yes    Skip the interactive confirmation, for scripts/CI."],
+    flags: [
+      "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+      "--json       Emit {owner, skill, unpublished}, or {owner, skill, version, yanked} for a single version. Needs --yes: JSON mode never prompts.",
+    ],
   },
-  { usage: "ahood skill star <owner>/<skill>", summary: "Star a skill.", desc: "Star a skill." },
   {
-    usage: "ahood skill unstar <owner>/<skill>",
+    usage: "ahood skill star <owner>/<skill> [--json]",
+    summary: "Star a skill.",
+    desc: "Star a skill.",
+    flags: ["--json    Emit {owner, skill, starred} instead of prose."],
+  },
+  {
+    usage: "ahood skill unstar <owner>/<skill> [--json]",
     summary: "Remove your star from a skill.",
     desc: "Remove your star from a skill.",
+    flags: ["--json    Emit {owner, skill, starred} instead of prose."],
   },
   {
-    usage: "ahood skill vote <owner>/<skill> up|down [--note <text>] [--version <x.y.z>] [--json]",
+    usage: "ahood skill vote <owner>/<skill> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
     summary: "Vote a skill up or down after using it, or clear your vote with --clear.",
     desc:
       "Rate a skill you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. " +
@@ -415,28 +442,29 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
     examples: ['ahood skill vote alice/pdf-tools up --note "merged 40 PDFs without errors"', "ahood skill vote alice/pdf-tools --clear"],
   },
   {
-    usage: "ahood skill share <owner>/<skill> --group <group>",
+    usage: "ahood skill share <owner>/<skill> --group <group> [--json]",
     summary: "Share a skill you own with a group, without changing its public/private visibility.",
     desc:
       "Share a skill you own with a group. Sharing is additive -- it doesn't change the skill's own " +
       "public/private visibility, it just makes it visible to everyone in the group too. You must own the " +
       "skill and already be a member of the target group.",
-    flags: ["--group <group>   The group's slug (from `ahood group list`)."],
+    flags: ["--group <group>   The group's slug (from `ahood group list`).", "--json            Emit {owner, skill, group, shared} instead of prose."],
     examples: ["ahood skill share alice/pdf-tools --group design-team"],
   },
   {
-    usage: "ahood skill unshare <owner>/<skill> --group <group>",
+    usage: "ahood skill unshare <owner>/<skill> --group <group> [--json]",
     summary: "Stop sharing a skill you own with a group.",
     desc: "Stop sharing a skill you own with a group. Does not affect the skill's own visibility.",
-    flags: ["--group <group>   The group's slug."],
+    flags: ["--group <group>   The group's slug.", "--json            Emit {owner, skill, group, shared} instead of prose."],
     examples: ["ahood skill unshare alice/pdf-tools --group design-team"],
   },
   {
-    usage: "ahood skill init [name]",
+    usage: "ahood skill init [name] [--json]",
     summary: "Scaffold a new skill folder with a minimal, valid SKILL.md.",
     desc:
       "Scaffold a new skill folder with a minimal, valid SKILL.md. Creates ./<name>/SKILL.md if a name is given, " +
       "or ./SKILL.md in the current directory otherwise. Refuses to overwrite an existing SKILL.md at the target path.",
+    flags: ["--json    Emit {kind, name, path} instead of prose; the next-step hints go to stderr."],
     examples: ["ahood skill init pdf-tools", "ahood skill init"],
   },
   {
@@ -453,7 +481,6 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
       "rename isn't supported); --tagline/--tags/--license/--homepage/--repository apply whether this creates the " +
       "artifact or publishes a new version of one that already exists. " +
       "Processing happens server-side after upload; this command polls and reports the final published/failed status. " +
-      "The legacy form `ahood skill publish <path> --owner <owner> --slug <skill> --version <x.y.z>` is still accepted. " +
       "A new artifact is private until made public: in a terminal publish asks, otherwise it stays private and prints the `ahood skill edit <owner>/<skill> --visibility public` command. " +
       "Every flag also accepts the --flag=value form, needed when a value itself starts with --.",
     flags: [
@@ -466,7 +493,7 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
       "--repository <url>            The artifact's source repository URL. Updated even on a re-publish of an existing artifact.",
       "--changelog <text>            What changed in this version, shown by `ahood skill versions`.",
       "--visibility public|private   Who can find it. New artifacts are created private; on a terminal, publish asks whether to make a new one public (default no). Pass this to skip the question (scripts, CI). On a re-publish it changes visibility only when given.",
-      "--json                        Suppress human progress lines; print one {version,status,...} JSON object on completion (or {error} on failure).",
+      "--json                        Suppress human progress lines; print one {version,status,...} JSON object on completion (or {error, exit_code} on failure).",
     ],
     examples: [
       "ahood skill publish alice/pdf-tools@1.1.0",
@@ -506,13 +533,13 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
       usage: `${p} view <owner>/${n} [--json] [--web]`,
       summary: `Show a single ${label}'s details without installing it (alias: ${p} show).`,
       desc: `Show a single ${label}'s details without installing it. Alias: ${p} show. ${kindRefusal}`,
-      flags: ["--json   Emit the raw object instead of formatted lines.", "--web    Open its page in your browser instead of printing."],
+      flags: ["--json   Emit the raw object instead of formatted lines.", "--web    Open its page in your browser instead of printing; the URL is always printed too (with --json, emits {\"url\"} and opens nothing)."],
     },
     {
       usage: `${p} read <owner>/${n} [--json]`,
       summary: `Print a published ${label}'s ${doc}, without installing it.`,
       desc: `Print the ${doc} of a published ${label} verbatim, without installing it -- read it before you add it. ${kindRefusal}`,
-      flags: ["--json    Emit {version, content} as a single line instead of the raw content."],
+      flags: ["--json    Emit {version, content, provenance} as a single line instead of the raw content."],
       examples: [`${p} read ${ex}`],
     },
     {
@@ -536,12 +563,21 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
       flags: ["--json    Emit the raw objects instead of formatted lines."],
     },
     {
-      usage: `${p} add <owner>/${n}[@version]`,
+      usage: `${p} add <owner>/${n}[@version] [--json]`,
       summary: `Install ${a} ${label} into ${info.installsTo}, pinned in the lockfile.`,
       desc:
         `Install ${a} ${label} into ${info.installsTo}, pinned in .claude/skills.lock.json. ` +
-        (kind === "mcp" ? "Prompts for any secret environment variables its server.json declares that aren't already set. " : "") +
+        (kind === "mcp"
+          ? "Prompts for any secret environment variables its server.json declares that aren't already set. Every " +
+            "variable taken from your shell is named on stderr (never its value); a name that looks like a credential " +
+            "(*_TOKEN, *SECRET*, *_KEY, *PASSWORD*) is handled as a secret whatever the manifest declares, and " +
+            "AHOOD_TOKEN is never copied from your shell -- with no terminal to type a value on, that install is refused. "
+          : "") +
         `Refused before anything is downloaded or written when the target is not ${a} ${label}.`,
+      flags: [
+        "--json    Emit {owner, skill, version, kind, installed_path}; progress lines go to stderr." +
+          (kind === "mcp" ? " Never prompts: a required secret must already be exported." : ""),
+      ],
       examples: [`${p} add ${ex}`, `${p} add ${ex}@1.2.0`],
     },
     {
@@ -562,15 +598,18 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
       flags: ["--json    Emit structured preview objects instead of a formatted table."],
     },
     {
-      usage: `${p} remove <owner>/${n} [--yes]`,
+      usage: `${p} remove <owner>/${n} [--yes] [--json]`,
       summary: `Uninstall and unpin ${a} ${label} (local only, prompts unless --yes is passed).`,
       desc:
         `Uninstall and unpin ${a} ${label} from this project (local only). Refused, before the prompt and before anything is deleted, ` +
         `when the install is another kind; the kind is read from the project's own files, and from the registry only when they can't tell.`,
-      flags: ["--yes    Skip the interactive confirmation, for scripts/CI."],
+      flags: [
+        "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+        "--json       Emit {owner, skill, removed, mcp_entry}. Needs --yes: JSON mode never prompts.",
+      ],
     },
     {
-      usage: `${p} edit <owner>/${n} [--tagline] [--tags] [--license] [--visibility] [--homepage] [--repository]`,
+      usage: `${p} edit <owner>/${n} [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]`,
       summary: `Update ${a} ${label} you own, changing only the flags you pass.`,
       desc: `Update ${a} ${label} you own; same flags as \`ahood skill edit\`. ${kindRefusal}`,
       flags: [
@@ -580,20 +619,34 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
         "--visibility public|private   Who can see and install it.",
         "--homepage <url>              Homepage URL.",
         "--repository <url>            Source repository URL.",
+        "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, visibility, tags, ...}.",
       ],
     },
     {
-      usage: `${p} unpublish <owner>/${n}[@version] [--yes]`,
+      usage: `${p} unpublish <owner>/${n}[@version] [--yes] [--json]`,
       summary: `Delete ${a} ${label} from the registry for every consumer, or yank one version (prompts unless --yes is passed).`,
       desc:
         `Without @version: delete ${a} ${label} from the registry for every consumer. With @version: yank that version. ` +
         `Refused before the prompt when the target is not ${a} ${label}.`,
-      flags: ["--yes    Skip the interactive confirmation, for scripts/CI."],
+      flags: [
+        "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+        "--json       Emit {owner, skill, unpublished}, or {owner, skill, version, yanked} for one version. Needs --yes: JSON mode never prompts.",
+      ],
     },
-    { usage: `${p} star <owner>/${n}`, summary: `Star ${a} ${label}.`, desc: `Star ${a} ${label}. ${kindRefusal}` },
-    { usage: `${p} unstar <owner>/${n}`, summary: `Remove your star from ${a} ${label}.`, desc: `Remove your star from ${a} ${label}. ${kindRefusal}` },
     {
-      usage: `${p} vote <owner>/${n} up|down [--note <text>] [--version <x.y.z>] [--json]`,
+      usage: `${p} star <owner>/${n} [--json]`,
+      summary: `Star ${a} ${label}.`,
+      desc: `Star ${a} ${label}. ${kindRefusal}`,
+      flags: ["--json    Emit {owner, skill, starred} instead of prose."],
+    },
+    {
+      usage: `${p} unstar <owner>/${n} [--json]`,
+      summary: `Remove your star from ${a} ${label}.`,
+      desc: `Remove your star from ${a} ${label}. ${kindRefusal}`,
+      flags: ["--json    Emit {owner, skill, starred} instead of prose."],
+    },
+    {
+      usage: `${p} vote <owner>/${n} up|down|--clear [--note <text>] [--version <x.y.z>] [--json]`,
       summary: `Vote ${a} ${label} up or down after using it, or clear your vote with --clear.`,
       desc:
         `Rate ${a} ${label} you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. ` +
@@ -606,19 +659,19 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
       ],
     },
     {
-      usage: `${p} share <owner>/${n} --group <group>`,
+      usage: `${p} share <owner>/${n} --group <group> [--json]`,
       summary: `Share ${a} ${label} you own with a group, without changing its visibility.`,
       desc: `Share ${a} ${label} you own with a group you belong to. ${kindRefusal}`,
-      flags: ["--group <group>   The group's slug (from `ahood group list`)."],
+      flags: ["--group <group>   The group's slug (from `ahood group list`).", "--json            Emit {owner, skill, group, shared} instead of prose."],
     },
     {
-      usage: `${p} unshare <owner>/${n} --group <group>`,
+      usage: `${p} unshare <owner>/${n} --group <group> [--json]`,
       summary: `Stop sharing ${a} ${label} you own with a group.`,
       desc: `Stop sharing ${a} ${label} you own with a group. ${kindRefusal}`,
-      flags: ["--group <group>   The group's slug."],
+      flags: ["--group <group>   The group's slug.", "--json            Emit {owner, skill, group, shared} instead of prose."],
     },
     {
-      usage: `${p} init [name]`,
+      usage: `${p} init [name] [--json]`,
       summary: `Scaffold a new ${label} folder with a minimal, valid ${doc}.`,
       desc:
         `Scaffold a minimal ${doc} that passes the registry's publish validation: ./<name>/${doc} with a name, or ./${doc} without. ` +
@@ -627,6 +680,7 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
           : "") +
         `Refuses to overwrite an existing ${doc}, or to add one to a folder that already holds another kind's root document. ` +
         "Names are slug-normalized and must stay inside the current directory.",
+      flags: ["--json    Emit {kind, name, path} instead of prose; the next-step hints go to stderr."],
       examples: [`${p} init ${ex.split("/")[1]}`, `${p} init`],
     },
     {
@@ -641,7 +695,7 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
         "--name <text>                 Required only when creating the entry on this publish.",
         "--changelog <text>            What changed in this version.",
         "--visibility public|private   New entries are private; on a terminal publish asks whether to make a new one public. Pass this to skip the question.",
-        "--json                        Print one {version,status,...} JSON object on completion (or {error} on failure).",
+        "--json                        Print one {version,status,...} JSON object on completion (or {error, exit_code} on failure).",
       ],
       examples: [`${p} publish ${ex}@1.0.0 --name "${info.example.name}"`],
     },
@@ -737,7 +791,7 @@ export const PROJECT_COMMANDS_HELP: CommandHelp[] = [
     entry.usage.startsWith("ahood project init")
       ? {
           ...entry,
-          usage: "ahood project init [name] [--project <git-remote> | --no-project]",
+          usage: "ahood project init [name] [--project <git-remote> | --no-project] [--json]",
           desc:
             entry.desc +
             " The optional `project` field (the repository's git remote, which is how get_project_guide finds the guide) " +
@@ -759,10 +813,13 @@ export const MCP_COMMANDS_HELP: CommandHelp[] = registryCommandsHelp("mcp");
 // changing their public/private visibility.
 export const GROUP_COMMANDS_HELP: CommandHelp[] = [
   {
-    usage: "ahood group create <name> [--description <text>]",
+    usage: "ahood group create <name> [--description <text>] [--json]",
     summary: "Create a private group, becoming its owner.",
     desc: "Create a private group. You become its owner.",
-    flags: ["--description <text>   Optional short description."],
+    flags: [
+      "--description <text>   Optional short description.",
+      "--json                 Emit the new group's object ({id, slug, name, ...}) -- `slug` is what every other group command takes.",
+    ],
     examples: ['ahood group create "Design Team" --description "Shared skills for the design team"'],
   },
   {
@@ -777,7 +834,10 @@ export const GROUP_COMMANDS_HELP: CommandHelp[] = [
     desc:
       "List a group's details and members. Member-only -- you must belong to the group. Returns not found " +
       "(rather than a permission error) if you don't, so a group's existence isn't leaked to non-members.",
-    flags: ["--json    Emit the raw group/members objects instead of formatted lines."],
+    flags: [
+      "--json    Emit {group, members} instead of formatted lines. Each member carries user_id, avatar_url and joined_at; " +
+        "the camelCase userId, avatarUrl and joinedAt are deprecated aliases.",
+    ],
   },
   {
     usage: "ahood group invite-link <group> [--json]",
@@ -786,43 +846,53 @@ export const GROUP_COMMANDS_HELP: CommandHelp[] = [
       "Create or regenerate a shareable invite link for a group you own. Regenerating invalidates any " +
       "previously issued link. The raw token is shown only this once -- only its hash is stored server-side, " +
       "so it cannot be retrieved again later; save it (or the link) somewhere safe.",
-    flags: ["--json    Emit {token, expiresAt, url} instead of formatted lines."],
+    flags: ["--json    Emit {token, expires_at, url} instead of formatted lines (expiresAt is a deprecated alias of expires_at)."],
   },
   {
-    usage: "ahood group join <invite-url-or-token>",
+    usage: "ahood group join <invite-url-or-token> [--json]",
     summary: "Join a group using an invite link or its raw token.",
     desc:
       "Join a group using an invite link (e.g. https://www.ahood.dev/workspace/groups/join?token=...) or its bare " +
       "raw token -- either form works.",
+    flags: ["--json    Emit {joined, slug, name} instead of prose."],
     examples: [
       "ahood group join https://www.ahood.dev/workspace/groups/join?token=abc123",
       "ahood group join abc123",
     ],
   },
   {
-    usage: "ahood group remove-member <group> <username> [--yes]",
+    usage: "ahood group remove-member <group> <username> [--yes] [--json]",
     summary: "Remove a member from a group you own (prompts for confirmation unless --yes is passed).",
     desc:
       "Remove a member from a group you own. The group's owner cannot be removed this way -- delete the " +
       "group instead. Only the group's owner can remove someone other than themselves. Prompts for a typed " +
       "\"yes\" unless --yes is passed.",
-    flags: ["--yes    Skip the interactive confirmation, for scripts/CI."],
+    flags: [
+      "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+      "--json       Emit {removed, slug, username}. Needs --yes: JSON mode never prompts.",
+    ],
   },
   {
-    usage: "ahood group leave <group> [--yes]",
+    usage: "ahood group leave <group> [--yes] [--json]",
     summary: "Leave a group you belong to (prompts for confirmation unless --yes is passed).",
     desc:
       "Leave a group you belong to. The group's owner cannot leave -- delete the group instead. Prompts for " +
       "a typed \"yes\" unless --yes is passed.",
-    flags: ["--yes    Skip the interactive confirmation, for scripts/CI."],
+    flags: [
+      "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+      "--json       Emit {left, slug, username}. Needs --yes: JSON mode never prompts.",
+    ],
   },
   {
-    usage: "ahood group delete <group> [--yes]",
+    usage: "ahood group delete <group> [--yes] [--json]",
     summary: "Permanently delete a group you own (prompts for confirmation unless --yes is passed).",
     desc:
       "Permanently delete a group you own, removing it for every member. Prompts for a typed \"yes\" unless " +
       "--yes is passed.",
-    flags: ["--yes    Skip the interactive confirmation, for scripts/CI."],
+    flags: [
+      "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+      "--json       Emit {deleted, slug}. Needs --yes: JSON mode never prompts.",
+    ],
   },
 ];
 
@@ -907,10 +977,13 @@ export const SNAP_COMMANDS_HELP: CommandHelp[] = [
     flags: ["--json    Emit the full snap object instead of the raw content."],
   },
   {
-    usage: "ahood snap remove <id> [--yes]",
+    usage: "ahood snap remove <id> [--yes] [--json]",
     summary: "Permanently delete a snap (prompts for confirmation unless --yes is passed).",
     desc: "Permanently delete a snap. Irreversible. Prompts for a typed \"yes\" unless --yes is passed.",
-    flags: ["--yes    Skip the interactive confirmation, for scripts/CI."],
+    flags: [
+      "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+      "--json       Emit {id, deleted}. Needs --yes: JSON mode never prompts.",
+    ],
   },
   {
     usage: "ahood snap share <id> [--json]",
@@ -919,13 +992,16 @@ export const SNAP_COMMANDS_HELP: CommandHelp[] = [
     flags: ["--json    Emit {share_url} instead of just the bare URL."],
   },
   {
-    usage: "ahood snap unshare <id> [--yes]",
+    usage: "ahood snap unshare <id> [--yes] [--json]",
     summary: "Revoke a snap's share link (the snap itself is untouched; prompts for confirmation unless --yes is passed).",
     desc:
       "Revoke a snap's share link -- the snap itself is untouched, and re-running `ahood snap share` mints a new " +
       "link. Prompts for a typed \"yes\" unless --yes is passed, since anyone using the old link loses access " +
       "immediately.",
-    flags: ["--yes    Skip the interactive confirmation, for scripts/CI."],
+    flags: [
+      "--yes, -y    Skip the interactive confirmation, for scripts/CI.",
+      "--json       Emit {id, shared}. Needs --yes: JSON mode never prompts.",
+    ],
   },
   {
     usage: "ahood snap tags <id> [tag ...] [--clear] [--json]",
@@ -969,7 +1045,7 @@ export const TASK_COMMANDS_HELP: CommandHelp[] = [
     examples: ['ahood task new "Fix flaky CI" --tags ci --check "reproduce" --check "patch"'],
   },
   {
-    usage: "ahood task ls [--status s] [--tags a,b] [--q <text>] [--limit <n>] [--json]",
+    usage: "ahood task ls [--status open|in_progress|done|dropped] [--tags a,b] [--q <text>] [--limit <n>] [--json]",
     summary: "List your tasks, most recently active first.",
     desc: "List your own tasks: id, status, title, checklist progress and tags. Use it to resume an open task.",
     flags: [
@@ -1117,6 +1193,19 @@ export function findCommandHelp(command: string, subcommand?: string): CommandHe
   return TOP_LEVEL_COMMANDS_HELP.find((c) => c.usage.startsWith(`ahood ${resolved} `) || c.usage === `ahood ${resolved}`);
 }
 
+// The "Usage: ..." line a handler throws, read from the same entry --help
+// renders, so the noun, the per-kind placeholder (<owner>/<agent>) and the
+// flags can never drift from the help text (ahood-cli#250: handlers used to
+// hard-code `ahood skill <verb> <owner>/<skill>` and rely on a noun rewrite
+// that fixed the noun but not the placeholder, or named the wrong command
+// entirely for `try`). Throws on a missing entry so a typo'd verb fails in
+// tests, not as an empty usage line in front of a user.
+export function usageLine(command: string, verb?: string): string {
+  const entry = findCommandHelp(command, verb);
+  if (!entry) throw new Error(`No help entry for ${[command, verb].filter(Boolean).join(" ")}`);
+  return `Usage: ${entry.usage}`;
+}
+
 // Renders a CommandHelp entry's usage line with any known aliases folded in
 // after the primary command name, e.g. "ahood skill view <owner>/<skill> ..."
 // -> "ahood skill view|show <owner>/<skill> ...". Used by the --help listings
@@ -1216,8 +1305,9 @@ export function formatSkillHelp(): string {
     "",
     "Legacy, cross-kind: in this release `ahood skill <verb>` still acts on any registry kind",
     "(skills, agents, MCP server manifests) -- `skill list`/`skill search` include every kind, and",
-    "`skill add`/`skill update` install whatever kind they resolve. Scripts relying on that keep",
-    "working. For one kind only, use `ahood agent|mcp|doc|project|loop|prompt <verb>`, or add",
+    "`skill add` installs whatever kind it resolves. Scripts relying on that keep working. To move",
+    "installed pins forward use `ahood sync` (and `ahood status` to check), which cover every project.",
+    "For one kind only, use `ahood agent|mcp|doc|project|loop|prompt <verb>`, or add",
     "`--kind skill|agent|mcp|doc|project|loop|prompt` to any verb below (`--kind all` spells out the legacy behavior).",
     "A future major version will make `ahood skill` skills-only.",
     "",
@@ -1470,7 +1560,7 @@ export function formatHelp(): string {
     "",
     "Exit codes: 0 success, 1 general error, 2 usage/validation error,",
     "            4 authentication required or rejected, 5 not found,",
-    "            6 network/transport error or upstream server (5xx) error.",
+    "            6 network/transport error, upstream server (5xx) error, or rate limit/timeout (429, 408).",
     "",
     ...formatLinks(),
   ].join("\n");

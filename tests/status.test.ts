@@ -253,7 +253,40 @@ describe("skillId reconciliation (ahood-cli#1320 contract §5)", () => {
     const lockfile = readLockfile(".claude/skills.lock.json");
     expect(lockfile["alice/pdf-tools"]).toBeUndefined();
     expect(lockfile["alice2/pdf-tools"]).toEqual({ version: "1.0.0", checksum_sha256: "c", skillId: "skill-1" });
-    expect(io.stdout()).toContain("alice/pdf-tools is now alice2/pdf-tools");
+    // A notice, so stderr: stdout is the --json document's alone.
+    expect(io.stderr()).toContain("alice/pdf-tools is now alice2/pdf-tools");
+    expect(io.stdout()).not.toContain("is now");
+  });
+
+  // status --json and sync --json both run loadStatusRows(); the plugin's
+  // SessionStart hook JSON.parses status's stdout, so the rename notice
+  // must never land there.
+  it.each([
+    ["status --json", async () => (await import("../src/commands/status.js")).status(["--json"])],
+    ["sync --dry-run --json", async () => (await import("../src/commands/sync.js")).sync(["--dry-run", "--json"])],
+  ])("%s stdout stays one parseable document when an account was renamed", async (_name, run) => {
+    const { writeLockfileEntry } = await import("../src/lockfile.js");
+    seed("alice", "pdf-tools", "1.0.0");
+    writeLockfileEntry(".claude/skills.lock.json", "alice/pdf-tools", {
+      version: "1.0.0", checksum_sha256: "c", skillId: "skill-1",
+    });
+    stubMeApi(() =>
+      json({
+        items: [
+          {
+            owner: "alice", slug: "pdf-tools", installed_version: "1.0.0", status: "ok", kind: "skill",
+            latest_version: "1.0.0", update_available: false, is_owner: false, skill_id: "skill-1",
+            canonical_owner: "alice2",
+          },
+        ],
+        plan: { evolution_available: true, consented: true },
+      }),
+    );
+
+    await run();
+
+    expect(() => JSON.parse(io.stdout())).not.toThrow();
+    expect(io.stderr()).toContain("alice/pdf-tools is now alice2/pdf-tools");
   });
 });
 

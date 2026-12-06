@@ -14,16 +14,15 @@ import {
   constants as fsConstants,
   copyFileSync,
   existsSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmdirSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname } from "node:path";
+import { writeFileAtomic } from "../lockfile.js";
 import { SetupRefusedError } from "./errors.js";
 import { displayPath } from "./paths.js";
 
@@ -106,15 +105,15 @@ export function fileMode(path: string): number | null {
   }
 }
 
-// The rename swaps in a new inode, so without the chmod an edited file would
-// silently take the umask default (e.g. a user's 0600 config.toml -> 0644).
+// Delegates to the shared atomic writer so a symlinked harness config (stow,
+// chezmoi dotfiles) is written THROUGH instead of being replaced by a regular
+// file, and the temp file is unpredictable, sits next to the resolved target
+// and is removed on failure (ahood-cli#254, same fix as #144 for .mcp.json).
+// An explicit `mode` is enforced even on an existing file (a token file must
+// end up 0600); without one the file keeps its current bits, since the rename
+// swaps in a new inode that would otherwise take the umask default.
 function writeAtomic(path: string, content: string, mode: number | undefined): void {
-  mkdirSync(dirname(path), { recursive: true });
-  const keep = mode ?? fileMode(path) ?? undefined;
-  const tmp = `${path}.ahood-tmp-${process.pid}`;
-  writeFileSync(tmp, content, keep === undefined ? undefined : { mode: keep });
-  if (keep !== undefined) chmodSync(tmp, keep);
-  renameSync(tmp, path);
+  writeFileAtomic(path, content, mode, { enforceMode: true });
 }
 
 export function applyChanges(changes: FileChange[], opts: { dryRun: boolean; stamp: string }): AppliedChange[] {
@@ -155,35 +154,4 @@ export function formatChanges(results: AppliedChange[], dryRun: boolean): string
     const backup = r.backup ? ` (backup: ${displayPath(r.backup)})` : "";
     return `  ${verb[r.action].padEnd(12)} ${displayPath(r.path)} -- ${r.what}${backup}`;
   });
-}
-
-// ---- files that are wholly ours (a command file, a skill, a snippet) -------
-
-/** A line carried by every file setup owns outright; its presence is how we know the file is ours. */
-export const OWNED_MARKER = "managed by `ahood setup`";
-
-function isOwned(content: string): boolean {
-  return content.includes(OWNED_MARKER);
-}
-
-export function planOwnedFile(path: string, desired: string, what: string): FileChange {
-  const before = readIfExists(path);
-  if (before !== null && !isOwned(before)) {
-    throw new SetupRefusedError(
-      `${displayPath(path)} already exists and was not written by \`ahood setup\` -- leaving it alone. ` +
-        "Move it aside and re-run if you want ahood's version; nothing was changed.",
-    );
-  }
-  return { path, before, after: desired, what, regenerable: desired };
-}
-
-/** Deletes a file only if it is ours; a same-named file of the user's is left (and reported). */
-export function planOwnedFileRemoval(path: string, current: string, what: string, notes: string[]): FileChange | null {
-  const before = readIfExists(path);
-  if (before === null) return null;
-  if (!isOwned(before)) {
-    notes.push(`left ${displayPath(path)}: it was not written by \`ahood setup\`.`);
-    return null;
-  }
-  return { path, before, after: null, what, regenerable: current };
 }

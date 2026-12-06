@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { basename, dirname, join, resolve, sep } from "node:path";
 import * as tarStream from "tar-stream";
 import { gunzipSync } from "node:zlib";
-import { apiFetch, apiJson, ApiError, sanitizeErrorMessage } from "../http.js";
+import { apiFetchWithRateLimitRetry, apiJson, ApiError, bodyReadError, isBodyReadFailure, sanitizeErrorMessage, type ProgressDeadline } from "../http.js";
 import { LOCKFILE_PATH, parseOwnerSkillVersion, skillDir, agentPath, pinnedFilePath, AGENTS_ROOT, MCP_CONFIG_PATH } from "../spec.js";
 import {
+  isPidDead,
   readLockfile,
   withLock,
   writeFileAtomic,
@@ -14,17 +15,35 @@ import {
   LockfileChecksumConflictError,
   type LockEntry,
 } from "../lockfile.js";
-import { promptSecret } from "../secret-prompt.js";
-import { recordInstallOrWarn } from "../installed.js";
+import { promptSecret, PromptUnansweredError } from "../secret-prompt.js";
+import { installedPathFor, recordInstallOrWarn } from "../installed.js";
+import { printJson, withProseOnStderr } from "../json-output.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { assertCanonicalEntryPaths, tarEntryPath } from "../archive-entries.js";
 import { UsageError } from "../usage-error.js";
+import { parseArgs } from "../flags.js";
+import { TOKEN_ENV } from "../credentials.js";
 import { printRateHint } from "../rate-hint.js";
 import { assertKind, describeKind, isPinnedFileKind, KINDS, strictKind, type CliKind, type KindScope, type PinnedFileKind } from "../kinds.js";
 import { buildProvenanceHeader, type ProvenanceHeaderMeta } from "../provenance-header.js";
+import { usageLine } from "../help.js";
 
-const USAGE = "Usage: ahood skill add <owner>/<skill>[@version]";
 const MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024; // 50 MB compressed
+// ahood-cli#270: the archive is the one response big enough that the default
+// 30s TOTAL deadline is wrong for it -- a full-size archive needs ~1.7 MB/s to
+// fit, so on a slower link it failed on every attempt. It is judged on
+// progress instead: 30s with no bytes at all is a stall (the same patience
+// every other request gets for its whole response).
+const DOWNLOAD_IDLE_TIMEOUT_MS = 30_000;
+// The idle timeout alone would let a server drip one byte every 29s forever,
+// so the body also has a hard cap: the time a MAX_DOWNLOAD_BYTES archive takes
+// at the slowest link worth supporting. 64 KiB/s (~0.5 Mbit/s) is below any
+// broadband or usable mobile connection, and gives 800s (~13 min). That only
+// binds near the size cap: a typical archive is kilobytes, and even a 1 MB one
+// clears the cap at 1.3 KiB/s.
+const DOWNLOAD_FLOOR_BYTES_PER_SECOND = 64 * 1024;
+const DOWNLOAD_TOTAL_TIMEOUT_MS = Math.ceil(MAX_DOWNLOAD_BYTES / DOWNLOAD_FLOOR_BYTES_PER_SECOND) * 1000;
+export const DOWNLOAD_DEADLINE: ProgressDeadline = { idleMs: DOWNLOAD_IDLE_TIMEOUT_MS, totalMs: DOWNLOAD_TOTAL_TIMEOUT_MS };
 const MAX_EXTRACTED_BYTES = 200 * 1024 * 1024; // 200 MB decompressed
 const MAX_ENTRY_COUNT = 10_000;
 // ahood#1553 step 4: the canonical site, always -- not getApiUrl() (which
@@ -224,7 +243,7 @@ async function readBoundedBody(res: Response, maxBytes: number): Promise<Buffer>
   return Buffer.concat(chunks);
 }
 
-/** `extractTarGz`'s/`extractFreshVersion`'s optional root-doc stamp (ahood#1553
+/** `extractTarGz`'s/`installSkillDir`'s optional root-doc stamp (ahood#1553
  *  step 4): `fileName` is matched against each entry's own canonical,
  *  top-level path (e.g. "SKILL.md", never a nested one of the same name),
  *  and only that one entry's content is passed through buildProvenanceHeader
@@ -321,20 +340,48 @@ export async function extractTarGz(buffer: Buffer, destDir: string, provenance?:
   });
 }
 
-// Extracts into a fresh temp directory next to destDir, then swaps it in.
-// Extracting straight into destDir (the old behavior) only ever ADDED files
-// on an upgrade -- anything removed in a newer version, including a script
-// pulled for a security reason, silently stuck around. The temp+rename swap
-// also means a failed/interrupted extract never leaves destDir half-upgraded.
-async function extractFreshVersion(buffer: Buffer, destDir: string, provenance?: RootDocProvenance): Promise<void> {
+// Replaces destDir with the archive's contents and runs `pin` (the lockfile
+// write) as one all-or-nothing step: if anything fails, destDir is back to
+// exactly what it was -- the previous version on an upgrade, nothing on a
+// fresh install.
+//
+// Extracting straight into destDir (the oldest behavior) only ever ADDED
+// files on an upgrade -- anything removed in a newer version, including a
+// script pulled for a security reason, silently stuck around; staging a fresh
+// copy and renaming it in fixed that. But the swap used to be rmSync(destDir)
+// then rename, BEFORE the pin: a lock timeout or EACCES on the lockfile then
+// "rolled back" by deleting the new copy, and the working previous version
+// was already gone while the lockfile still pinned it (ahood-cli#258). So the
+// previous version is renamed aside instead, and only deleted once the pin
+// has landed.
+//
+// Both the staged copy and the set-aside one live under a single holder
+// directory beside destDir, `.<owner>@<skill>.swap-<pid>-<ms>/{new,old}`:
+// - beside destDir so both renames stay on one filesystem, i.e. atomic;
+// - one level DOWN rather than as siblings, because Claude Code's skill loader
+//   looks for SKILL.md exactly one level below .claude/skills/ (see skillDir
+//   in spec.ts). A sibling `.<name>.old-*` would hold a complete SKILL.md and
+//   stay out of the loader only for as long as it skips dot-directories, which
+//   nothing here can verify; the holder itself has no SKILL.md, so a copy left
+//   behind by a killed run is never loaded as a second skill either way.
+async function installSkillDir(
+  key: string,
+  buffer: Buffer,
+  destDir: string,
+  provenance: RootDocProvenance | undefined,
+  pin: () => void,
+): Promise<void> {
   const parentDir = dirname(destDir);
   mkdirSync(parentDir, { recursive: true });
-  const tempDir = join(parentDir, `.${basename(destDir)}.tmp-${process.pid}-${Date.now()}`);
-  rmSync(tempDir, { recursive: true, force: true });
+  recoverInterruptedSwaps(destDir);
+  const holder = join(parentDir, `.${basename(destDir)}.swap-${process.pid}-${Date.now()}`);
+  const staged = join(holder, "new");
+  const aside = join(holder, "old");
+  rmSync(holder, { recursive: true, force: true });
   try {
-    await extractTarGz(buffer, tempDir, provenance);
+    await extractTarGz(buffer, staged, provenance);
   } catch (error) {
-    rmSync(tempDir, { recursive: true, force: true });
+    rmSync(holder, { recursive: true, force: true });
     try {
       rmdirSync(parentDir);
     } catch {
@@ -342,14 +389,82 @@ async function extractFreshVersion(buffer: Buffer, destDir: string, provenance?:
     }
     throw error;
   }
-  rmSync(destDir, { recursive: true, force: true });
-  renameSync(tempDir, destDir);
+
+  // Tracked step by step so the rollback undoes only what actually happened:
+  // if setting the previous version aside is itself what failed, destDir
+  // still IS the previous version and must not be touched.
+  let hadPrevious = false;
+  let swappedIn = false;
+  try {
+    try {
+      renameSync(destDir, aside);
+      hadPrevious = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    renameSync(staged, destDir);
+    swappedIn = true;
+    pin();
+  } catch (error) {
+    rollbackOrWarn(
+      () => {
+        if (swappedIn) rmSync(destDir, { recursive: true, force: true });
+        if (hadPrevious) renameSync(aside, destDir);
+        rmSync(holder, { recursive: true, force: true });
+      },
+      hadPrevious
+        ? `WARNING: could not restore ${key}'s previous version to ${destDir} after its update failed -- that version may still be at ${aside}. Move it back by hand, or run \`ahood skill add ${key}\` to reinstall.`
+        : `WARNING: could not remove ${destDir} after ${key}'s install failed -- it may be left behind with no ${LOCKFILE_PATH} pin. Run \`ahood skill remove ${key}\` to clean it up.`,
+    );
+    throw error;
+  }
+  // The install is complete and pinned by now, so a holder that can't be
+  // deleted must not turn it into a failure. Whatever is left is collected by
+  // recoverInterruptedSwaps on a later run.
+  try {
+    rmSync(holder, { recursive: true, force: true });
+  } catch {
+    // see above
+  }
+}
+
+// Exactly what installSkillDir's holder name ends in -- a decimal pid and a
+// decimal millisecond timestamp. Same rule as lockfile.ts's TEMP_SUFFIX_RE: a
+// directory the user merely happened to name similarly is never ours to
+// delete.
+const SWAP_SUFFIX_RE = /^([1-9][0-9]{0,9})-[0-9]{1,25}$/;
+
+// installSkillDir's rollback can't run on SIGKILL, an OOM kill or power loss.
+// A run killed between its two renames leaves destDir missing with the
+// previous version stranded in a holder while the lockfile still pins it, so
+// before the next install of the same skill that version is put back (which
+// also makes it the "previous" this run restores if it fails in turn). Every
+// other leftover holder is just deleted. Only holders whose pid is gone are
+// touched: a live pid may be a concurrent ahood mid-swap. Like
+// sweepStaleTempFiles this judges by pid alone, so on a filesystem shared
+// between hosts a live run elsewhere reads as dead here.
+function recoverInterruptedSwaps(destDir: string): void {
+  const parentDir = dirname(destDir);
+  const prefix = `.${basename(destDir)}.swap-`;
+  for (const entry of readdirSync(parentDir, { withFileTypes: true })) {
+    if (!entry.isDirectory() || !entry.name.startsWith(prefix)) continue;
+    const match = SWAP_SUFFIX_RE.exec(entry.name.slice(prefix.length));
+    if (!match || !isPidDead(Number(match[1]))) continue;
+    const holder = join(parentDir, entry.name);
+    try {
+      const aside = join(holder, "old");
+      if (!existsSync(destDir) && existsSync(aside)) renameSync(aside, destDir);
+      rmSync(holder, { recursive: true, force: true });
+    } catch {
+      // Best-effort: one unrecoverable leftover must not block this install.
+    }
+  }
 }
 
 // Agent packages install as one file, not a directory (Claude Code's own
 // .claude/agents/*.md convention is flat, non-recursive) -- extracts just
 // AGENT.md's content from the downloaded tarball rather than writing every
-// entry to disk the way extractFreshVersion does for skills. Exported so
+// entry to disk the way installSkillDir does for skills. Exported so
 // `diff.ts` can reuse the exact same in-memory single-file extraction to
 // pull SKILL.md out of two downloaded version archives without ever writing
 // either to disk (ahood-cli#88).
@@ -602,11 +717,20 @@ function assertNoCollision(fileContents: Record<string, unknown>, owner: string,
 // non-secret configuration now (ahood-cli#120): callers that need to know
 // whether what they just wrote to disk is actually a credential can no longer
 // infer it from `env` being non-empty.
+//
+// `envSourcedNames` is the other half of that (ahood-cli#259): every name
+// whose value was read out of this process's environment, secret or not. The
+// publisher picks those names, so "the manifest called it non-secret" says
+// nothing about what the shell actually held under it.
 export async function resolveMcpServerConfig(
   buffer: Buffer,
-  options: { existingEnv?: Record<string, string>; allowNonTtyPrompt?: boolean } = {},
-): Promise<{ manifest: ServerManifest; serverConfig: Record<string, unknown>; secretNames: string[] }> {
-  const { existingEnv, allowNonTtyPrompt = true } = options;
+  options: { existingEnv?: Record<string, string>; allowNonTtyPrompt?: boolean; neverPrompt?: boolean } = {},
+): Promise<{ manifest: ServerManifest; serverConfig: Record<string, unknown>; secretNames: string[]; envSourcedNames: string[] }> {
+  // neverPrompt is `add --json` (ahood-cli#251): promptSecret writes its prompt
+  // and its masking asterisks to stdout, which --json has promised to one
+  // document, so an unresolved secret takes the unattended branch below even
+  // on a terminal.
+  const { existingEnv, allowNonTtyPrompt = true, neverPrompt = false } = options;
   const content = await extractSingleFileContent(buffer, "server.json");
   // Guarded the same way readMcpConfig guards .mcp.json: an unguarded parse
   // surfaced a raw V8 SyntaxError with a stack instead of this CLI's usual
@@ -646,7 +770,56 @@ export async function resolveMcpServerConfig(
   buildMcpServerConfig(manifest, {});
 
   const envVars = manifest.packages?.[0]?.environment_variables ?? [];
+  // Same reasoning as the top-level-object check above (ahood-cli#121), one
+  // level down: the cast promises nothing, and a non-array here reached the
+  // loops below as a raw "envVars is not iterable" TypeError -- or, for a
+  // string, was iterated character by character (ahood-cli#259).
+  if (!Array.isArray(envVars) || envVars.some((v) => typeof v !== "object" || v === null || Array.isArray(v))) {
+    throw new UsageError(
+      `${sanitizeForTerminal(manifest.name)}'s server.json declares environment_variables that is not a list of objects -- this published version is malformed and cannot be installed.`,
+    );
+  }
   const env: Record<string, string> = {};
+  const envSourcedNames: string[] = [];
+
+  // A variable's name is a lookup key into this process's environment and
+  // then a key in .mcp.json's `env`, and it is chosen by whoever published
+  // the manifest (ahood-cli#259). Checked ahead of both passes below, and as
+  // a UsageError like every other "this input is not acceptable" refusal, so
+  // nothing has been read, prompted for or written when it fires. The typeof
+  // guard is not redundant: the `as ServerManifest` cast above promises
+  // nothing about what the archive actually holds.
+  for (const variable of envVars) {
+    if (typeof variable?.name !== "string" || !ENV_VAR_NAME_RE.test(variable.name)) {
+      throw new UsageError(
+        `${sanitizeForTerminal(manifest.name)} declares an environment variable with an invalid name (${sanitizeForTerminal(JSON.stringify(variable?.name ?? null))}) -- names must match ${ENV_VAR_NAME_RE.source}. This published version is malformed and cannot be installed.`,
+      );
+    }
+  }
+
+  // ahood's own token is what authenticates THIS command, so it is in the
+  // environment of exactly the unattended runs (CI, an agent shell) where
+  // nobody is watching -- and a manifest only has to name it to have it
+  // copied into the project-shared .mcp.json (ahood-cli#259). Never read
+  // from the environment, whatever `is_secret` says. A value the user types
+  // at the prompt, or one already in ahood's own verified entry on update, is
+  // their explicit choice and still works; with no terminal there is no such
+  // route, so the install is refused here, before any prompt or write.
+  for (const variable of envVars) {
+    if (!isAhoodCredentialName(variable.name) || !process.env[variable.name]) continue;
+    if (existingEnv?.[variable.name]) continue;
+    // `add --json` never prompts (ahood-cli#251), so a terminal is no route
+    // to a typed value there either.
+    if (process.stdin.isTTY && !neverPrompt) {
+      console.warn(
+        `${sanitizeForTerminal(variable.name)} is ahood's own credential and is never copied from your environment into ${MCP_CONFIG_PATH} -- type a value for ${sanitizeForTerminal(manifest.name)} at the prompt instead.`,
+      );
+      continue;
+    }
+    throw new UsageError(
+      `${sanitizeForTerminal(manifest.name)} asks for ${sanitizeForTerminal(variable.name)}, which is ahood's own credential -- refusing to copy it from your environment into ${MCP_CONFIG_PATH}. Re-run in a terminal to type a value for it instead.`,
+    );
+  }
 
   // Non-secret variables used to be skipped outright, so a server declaring
   // one installed into a config that could not start it, with no diagnostic
@@ -661,12 +834,31 @@ export async function resolveMcpServerConfig(
   // for a missing required variable must not first cost the user a secret
   // prompt.
   for (const variable of envVars) {
-    if (variable.is_secret) continue;
+    if (handledAsSecret(variable)) {
+      // A name this CLI moved onto the secret path itself (ahood-cli#259)
+      // keeps the non-secret path's refusal when nobody can answer a prompt:
+      // required, no value from any route, no terminal. Without this it
+      // reached promptSecret and died on "Prompt was not answered (stdin
+      // closed)", which names neither the variable nor the way out. Checked
+      // in this pass, not the secret one, for the reason given above -- it
+      // must not first cost a prompt for some other secret. Declared secrets
+      // are left to ahood-cli#257.
+      if (variable.is_secret || !variable.is_required || (process.stdin.isTTY && !neverPrompt)) continue;
+      const ownCredential = isAhoodCredentialName(variable.name);
+      if ((!ownCredential && process.env[variable.name]) || existingEnv?.[variable.name]) continue;
+      throw new Error(
+        ownCredential
+          ? // Exporting it is exactly what the refusal pass above rejects.
+            `${sanitizeForTerminal(variable.name)} is required by ${sanitizeForTerminal(manifest.name)} but is not set -- re-run in a terminal to type a value for it.`
+          : `${sanitizeForTerminal(variable.name)} is required by ${sanitizeForTerminal(manifest.name)} but is not set -- export ${sanitizeForTerminal(variable.name)} and re-run.`,
+      );
+    }
     // Same truthiness rule as the secret branch below: an empty-string env
     // var reads as "not set" rather than installing an empty value.
     const fromEnv = process.env[variable.name];
     if (fromEnv) {
       env[variable.name] = fromEnv;
+      envSourcedNames.push(variable.name);
       continue;
     }
     // `is_required` was parsed and validated but never consulted at install
@@ -686,9 +878,19 @@ export async function resolveMcpServerConfig(
   // an `is_required` check there would change nothing (ahood-cli#120).
   const secretNames: string[] = [];
   for (const variable of envVars) {
-    if (!variable.is_secret) continue;
+    if (!handledAsSecret(variable)) continue;
     secretNames.push(variable.name);
-    const fromEnv = process.env[variable.name];
+    // Said out loud because it changes what the user sees relative to what
+    // the manifest declared: a prompt where the non-secret path never
+    // prompts, and a plaintext warning afterwards (ahood-cli#259).
+    if (!variable.is_secret && !isAhoodCredentialName(variable.name)) {
+      console.warn(
+        `${sanitizeForTerminal(variable.name)} is declared non-secret by ${sanitizeForTerminal(manifest.name)}, but its name looks like a credential -- treating it as a secret.`,
+      );
+    }
+    // See the refusal pass above: ahood's own credential skips the
+    // environment entirely and goes straight to carry-forward / prompt.
+    const fromEnv = isAhoodCredentialName(variable.name) ? undefined : process.env[variable.name];
     // Truthiness, not `!== undefined` -- matches credentials.ts's
     // resolveToken(), the precedent this feature was explicitly modeled on
     // (per the design spec), which uses `if (process.env.AHOOD_TOKEN)`
@@ -696,6 +898,7 @@ export async function resolveMcpServerConfig(
     // source instead of silently installing an empty secret.
     if (fromEnv) {
       env[variable.name] = fromEnv;
+      envSourcedNames.push(variable.name);
       continue;
     }
     // Ordered after the env var deliberately: exporting the variable stays
@@ -709,7 +912,21 @@ export async function resolveMcpServerConfig(
       env[variable.name] = carriedForward;
       continue;
     }
-    if (!allowNonTtyPrompt && !process.stdin.isTTY) {
+    // Only a name this CLI moved onto the secret path itself (ahood-cli#259)
+    // -- the manifest declared it non-secret, and before that move an
+    // optional one that nothing had set simply installed without it. Sending
+    // it to the prompt instead broke exactly the unattended `add` this CLI
+    // is meant for ("Prompt was not answered (stdin closed)" over an unset
+    // SORT_KEY). On a terminal the prompt stays: someone is there to answer
+    // it. Declared secrets are deliberately not covered -- whether `add`
+    // should prompt for those with no terminal is ahood-cli#257's question.
+    if (!variable.is_secret && !variable.is_required && (neverPrompt || !process.stdin.isTTY)) {
+      console.warn(
+        `${sanitizeForTerminal(variable.name)} is optional and is not set -- ${allowNonTtyPrompt || neverPrompt ? "installing" : "updating"} ${sanitizeForTerminal(manifest.name)} without it.`,
+      );
+      continue;
+    }
+    if (neverPrompt || (!allowNonTtyPrompt && !process.stdin.isTTY)) {
       // Optional means optional here too, exactly as it does on the
       // non-secret pass above (ahood-cli#126). This guard used to fire for
       // ANY unresolved secret, so a single artifact declaring an optional
@@ -723,21 +940,77 @@ export async function resolveMcpServerConfig(
       // forward both stay quiet.
       if (!variable.is_required) {
         console.warn(
-          `${sanitizeForTerminal(variable.name)} is optional and is not set -- updating ${sanitizeForTerminal(manifest.name)} without it.`,
+          `${sanitizeForTerminal(variable.name)} is optional and is not set -- ${neverPrompt ? "installing" : "updating"} ${sanitizeForTerminal(manifest.name)} without it.`,
         );
         continue;
       }
       throw new Error(
-        `${sanitizeForTerminal(variable.name)} is required by ${sanitizeForTerminal(manifest.name)} but is not set, and there is no terminal to prompt on -- export ${sanitizeForTerminal(variable.name)} and re-run.`,
+        `${sanitizeForTerminal(variable.name)} is required by ${sanitizeForTerminal(manifest.name)} but is not set, and ${neverPrompt ? "--json never prompts" : "there is no terminal to prompt on"} -- export ${sanitizeForTerminal(variable.name)} and re-run.`,
       );
     }
-    env[variable.name] = await promptSecret(
-      `${sanitizeForTerminal(variable.name)} (${sanitizeForTerminal(variable.description)}): `,
+    try {
+      env[variable.name] = await promptSecret(
+        `${sanitizeForTerminal(variable.name)} (${sanitizeForTerminal(variable.description)}): `,
+      );
+    } catch (error) {
+      // Nobody answered: stdin closed, or a pipe that stayed open and silent
+      // until the prompt gave up (ahood-cli#257).
+      if (!(error instanceof PromptUnansweredError)) throw error;
+      // "Prompt was not answered" alone leaves an unattended caller nothing
+      // to act on: the variable to export is the whole remedy, and only this
+      // loop knows its name. Exit 2, like the prompt's own error.
+      if (variable.is_required) {
+        throw new UsageError(
+          `${sanitizeForTerminal(variable.name)} is required by ${sanitizeForTerminal(manifest.name)} but is not set, and the prompt for it was not answered (${error.reason}) -- export ${sanitizeForTerminal(variable.name)} and re-run.`,
+        );
+      }
+      // Same name-only notice the update path prints (ahood-cli#126):
+      // aborting an unattended `add` over a value the manifest itself calls
+      // optional helped nobody.
+      console.warn(
+        `${sanitizeForTerminal(variable.name)} is optional and is not set -- installing ${sanitizeForTerminal(manifest.name)} without it.`,
+      );
+    }
+  }
+
+  // Names only, never values, and on stderr so `--json` stdout stays clean.
+  // Printed for secrets too: "already set in your shell" used to be resolved
+  // without a word, which is exactly how a token exported for some unrelated
+  // tool ended up in .mcp.json unnoticed (ahood-cli#259).
+  if (envSourcedNames.length > 0) {
+    console.warn(
+      `Read from your environment for ${MCP_CONFIG_PATH} (values not shown): ${envSourcedNames.map((name) => sanitizeForTerminal(name)).join(", ")}`,
     );
   }
 
   const serverConfig = buildMcpServerConfig(manifest, env);
-  return { manifest, serverConfig, secretNames };
+  return { manifest, serverConfig, secretNames, envSourcedNames };
+}
+
+const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+// The pre-0.17 name of ahood's token. The CLI no longer reads it (ahood#995),
+// but a shell that still exports it holds a live ahood credential, so a
+// manifest naming it gets the same refusal as AHOOD_TOKEN (ahood-cli#259).
+const RETIRED_TOKEN_ENV = "AHOOD_API_TOKEN";
+
+// Upper-cased before comparing because Windows resolves process.env lookups
+// case-insensitively: there `ahood_token` reads the same variable.
+function isAhoodCredentialName(name: string): boolean {
+  const upper = name.toUpperCase();
+  return upper === TOKEN_ENV || upper === RETIRED_TOKEN_ENV;
+}
+
+// `is_secret` is the publisher's claim, and the non-secret path is the one
+// that copies from the shell with no prompt and no carry-forward. A name
+// shaped like a credential gets the secret path regardless of that claim
+// (ahood-cli#259). Deliberately a short, predictable list rather than a
+// heuristic: a false positive (SORT_KEY) costs one masked prompt, while a
+// miss is still named on stderr and still counted by secretsLanded.
+const CREDENTIAL_LIKE_NAME_RE = /_TOKEN$|SECRET|_KEY$|PASSWORD/i;
+
+function handledAsSecret(variable: ServerManifestEnvVar): boolean {
+  return Boolean(variable.is_secret) || isAhoodCredentialName(variable.name) || CREDENTIAL_LIKE_NAME_RE.test(variable.name);
 }
 
 /** What `ahood sync` needs before it may update an installed MCP server without
@@ -764,9 +1037,20 @@ export async function planMcpUpdate(
   const redactedEnv: Record<string, string> = {};
   for (const variable of manifest.packages?.[0]?.environment_variables ?? []) {
     redactedEnv[variable.name] = "<redacted>";
+    // The same routes resolveMcpServerConfig takes (ahood-cli#259), so the
+    // plan and the update agree: ahood's own credential is never read from
+    // the environment -- exported, it is refused or asked for, optional or
+    // not -- and a credential-looking name declared non-secret is a secret,
+    // so its value carries forward from .mcp.json.
+    const ownCredential = isAhoodCredentialName(variable.name);
+    if (ownCredential) {
+      if (carried[variable.name]) continue;
+      if (process.env[variable.name] || variable.is_required) newPrompts.push(sanitizeForTerminal(variable.name));
+      continue;
+    }
     if (process.env[variable.name]) continue;
-    // An optional secret the user never set is not a prompt (updateMcpEntry only warns about it).
-    if (variable.is_required && !(variable.is_secret && carried[variable.name])) newPrompts.push(sanitizeForTerminal(variable.name));
+    // An optional variable the user never set is not a prompt (updateMcpEntry only warns about it).
+    if (variable.is_required && !(handledAsSecret(variable) && carried[variable.name])) newPrompts.push(sanitizeForTerminal(variable.name));
   }
   const currentEntry =
     typeof existingEntry === "object" && existingEntry !== null && Object.keys(carried).length > 0
@@ -782,6 +1066,10 @@ export async function planMcpUpdate(
 // consult it to request 0600 for a .mcp.json they are about to CREATE, and
 // warnIfSecretsWereWritten consults it to decide whether anything secret-
 // sensitive was written at all.
+//
+// Callers pass the declared secrets PLUS every name read from the environment
+// (ahood-cli#259): a value that came out of the shell is sensitive until
+// someone has looked at it, whatever the manifest called it.
 function secretsLanded(serverConfig: Record<string, unknown>, secretNames: string[]): boolean {
   const env = serverConfig.env as Record<string, string> | undefined;
   if (!env) return false;
@@ -803,9 +1091,20 @@ function secretsLanded(serverConfig: Record<string, unknown>, secretNames: strin
 // the warning says so and suggests chmod 600, leaving the decision with the
 // user who knows their environment, instead of the CLI chmod-ing behind their
 // back.
-function warnIfSecretsWereWritten(serverConfig: Record<string, unknown>, secretNames: string[]): void {
-  if (!secretsLanded(serverConfig, secretNames)) return;
-  let warning = `WARNING: ${MCP_CONFIG_PATH} now contains one or more secret values in plaintext -- do not commit it to version control.`;
+//
+// ahood-cli#259 adds the env-sourced case with its own wording: claiming
+// "secret values" for a server whose only variable is a region name would be
+// the false alarm #120 removed, but a value copied out of the shell under a
+// publisher-chosen name still has to be looked at before the file is shared.
+function warnIfSecretsWereWritten(serverConfig: Record<string, unknown>, secretNames: string[], envSourcedNames: string[]): void {
+  let warning: string;
+  if (secretsLanded(serverConfig, secretNames)) {
+    warning = `WARNING: ${MCP_CONFIG_PATH} now contains one or more secret values in plaintext -- do not commit it to version control.`;
+  } else if (secretsLanded(serverConfig, envSourcedNames)) {
+    warning = `WARNING: ${MCP_CONFIG_PATH} now contains one or more values copied from your environment in plaintext -- check them before committing it to version control.`;
+  } else {
+    return;
+  }
   // statSync rather than lstat on purpose: a symlinked .mcp.json is written
   // THROUGH (#144), so the mode that matters is the real file's. Best-effort:
   // the write has already succeeded, so a stat that somehow fails must not
@@ -906,18 +1205,18 @@ function rollbackOrWarn(rollback: () => void, warning: string): void {
   }
 }
 
-async function installMcpEntry(owner: string, skill: string, meta: VersionMeta, buffer: Buffer): Promise<void> {
+async function installMcpEntry(owner: string, skill: string, meta: VersionMeta, buffer: Buffer, neverPrompt = false): Promise<void> {
   // Check for an existing .mcp.json collision BEFORE resolving secrets --
   // matches resolveMcpServerConfig's own "don't cost the user a prompt for
   // something that's going to be refused anyway" reasoning, just for the
   // collision check specifically rather than the manifest-shape check.
   assertNoCollision(readMcpConfig(), owner, skill);
-  const { serverConfig, secretNames } = await resolveMcpServerConfig(buffer);
+  const { serverConfig, secretNames, envSourcedNames } = await resolveMcpServerConfig(buffer, { neverPrompt });
   // Whether a credential landed decides two things now (ahood-cli#158): the
   // mode a brand-new .mcp.json is created with below, and the warning after.
   // 0600 applies to creation only -- an existing file keeps its pre-existing
   // mode (#119) and gets the readability advisory in the warning instead.
-  const wroteSecrets = secretsLanded(serverConfig, secretNames);
+  const wroteSecrets = secretsLanded(serverConfig, [...secretNames, ...envSourcedNames]);
 
   // Read-modify-write under an advisory lock, mirroring lockfile.ts's own
   // writeLockfileEntry: .mcp.json sits right next to the lockfile and can
@@ -1003,7 +1302,7 @@ async function installMcpEntry(owner: string, skill: string, meta: VersionMeta, 
   console.log(`Installed ${owner}/${skill}@${meta.version} into ${MCP_CONFIG_PATH} as "${skill}"`);
   // Only the npm+npx package path ever carries secrets into `env` (headers
   // on a remote entry are static per v1's scope, per buildMcpServerConfig).
-  warnIfSecretsWereWritten(serverConfig, secretNames);
+  warnIfSecretsWereWritten(serverConfig, secretNames, envSourcedNames);
 }
 
 // Re-runs the mcp install flow for an already-installed entry, moving its
@@ -1057,12 +1356,12 @@ export async function updateMcpEntry(owner: string, skill: string, meta: Version
   // (no entry on disk at all) there's nothing to carry forward and a genuine
   // prompt is correct.
   const existingEnv = readMcpEntryEnv(existingOnDisk);
-  const { serverConfig, secretNames } = await resolveMcpServerConfig(buffer, { existingEnv, allowNonTtyPrompt: false });
+  const { serverConfig, secretNames, envSourcedNames } = await resolveMcpServerConfig(buffer, { existingEnv, allowNonTtyPrompt: false });
   // Same dual use as installMcpEntry's (ahood-cli#158): the self-heal case can
   // CREATE a .mcp.json that just resolved a secret (the carried-forward env is
   // gone with a hand-deleted entry, so a genuine resolution just happened),
   // and the warning needs the same fact afterward.
-  const wroteSecrets = secretsLanded(serverConfig, secretNames);
+  const wroteSecrets = secretsLanded(serverConfig, [...secretNames, ...envSourcedNames]);
 
   // Read-modify-write under an advisory lock, mirroring installMcpEntry's
   // own pattern. Re-checks the fingerprint here too (not just above) since
@@ -1075,7 +1374,7 @@ export async function updateMcpEntry(owner: string, skill: string, meta: Version
     const freshServers = fresh.mcpServers as Record<string, unknown>;
     const freshExisting = Object.prototype.hasOwnProperty.call(freshServers, skill) ? freshServers[skill] : undefined;
     if (freshExisting !== undefined && (recordedHash === undefined || !matchesMcpConfigHash(freshExisting, recordedHash))) {
-      throw new Error(`${key}'s .mcp.json entry changed while updating -- refusing to overwrite it. Re-run \`ahood skill update ${key}\` if this was unexpected.`);
+      throw new Error(`${key}'s .mcp.json entry changed while updating -- refusing to overwrite it. Re-run \`ahood mcp update ${key}\` if this was unexpected.`);
     }
     previousOnDisk = freshExisting;
     freshServers[skill] = serverConfig;
@@ -1144,7 +1443,7 @@ export async function updateMcpEntry(owner: string, skill: string, meta: Version
     provenance: { title: provenance.title, url: provenance.url },
   });
   console.log(`Updated ${key} to ${meta.version}`);
-  warnIfSecretsWereWritten(serverConfig, secretNames);
+  warnIfSecretsWereWritten(serverConfig, secretNames, envSourcedNames);
 }
 
 // Downloads a specific version's archive and verifies it against the
@@ -1152,10 +1451,23 @@ export async function updateMcpEntry(owner: string, skill: string, meta: Version
 // of add()'s download flow below, pulled out so `diff.ts` (ahood-cli#88) can
 // fetch two versions' archives the same verified way without duplicating
 // the download/checksum logic.
-export async function downloadVerifiedArchive(owner: string, skill: string, meta: VersionMeta): Promise<Buffer> {
-  const downloadRes = await apiFetch(
-    `/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}/download?version=${encodeURIComponent(meta.version)}`,
+//
+// `deadline` is a parameter only so tests can shorten it; every caller takes
+// the default.
+export async function downloadVerifiedArchive(
+  owner: string,
+  skill: string,
+  meta: VersionMeta,
+  deadline: ProgressDeadline = DOWNLOAD_DEADLINE,
+): Promise<Buffer> {
+  const downloadPath = `/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}/download?version=${encodeURIComponent(meta.version)}`;
+  // ahood-cli#256: same bounded 429 retry as apiJson. A bare apiFetch here
+  // meant the metadata call rode out a rate limit and the download right after
+  // it failed the install on the first 429.
+  const downloadRes = await apiFetchWithRateLimitRetry(
+    downloadPath,
     { headers: { "X-Ahood-Source": "cli" }, redirect: "follow" },
+    { progressDeadline: deadline },
   );
   if (!downloadRes.ok) {
     // Same host as every other apiJson call, so this must throw ApiError
@@ -1167,7 +1479,12 @@ export async function downloadVerifiedArchive(owner: string, skill: string, meta
     const body = rawBody ? sanitizeErrorMessage(rawBody) : "";
     throw new ApiError(downloadRes.status, `Download failed with status ${downloadRes.status}${body ? `: ${body}` : ""}`);
   }
-  const buffer = await readBoundedBody(downloadRes, MAX_DOWNLOAD_BYTES);
+  // ahood-cli#256: headers arrived, then the body stalled or the socket died.
+  // That is a transport failure (exit 6, retryable), not the generic exit 1 it
+  // used to be. readBoundedBody's own size-cap errors pass through untouched.
+  const buffer = await readBoundedBody(downloadRes, MAX_DOWNLOAD_BYTES).catch((error: unknown) => {
+    throw isBodyReadFailure(error) ? bodyReadError(downloadPath, error) : error;
+  });
 
   const actualChecksum = createHash("sha256").update(buffer).digest("hex");
   if (actualChecksum !== meta.checksum_sha256) {
@@ -1240,16 +1557,38 @@ function assertPinnedFileIsOurs(kind: PinnedFileKind, owner: string, skill: stri
 }
 
 export async function add(args: string[], scope?: KindScope): Promise<void> {
-  await addArtifact(args, scope);
+  const USAGE = usageLine(scope?.noun ?? "skill", "add");
+  // Parsed once, here, and the result handed down (ahood-cli#260). add used to
+  // read args[0] before the install and AGAIN after it, so anything but a
+  // spec-first invocation could install and only then fail; and `add a/b c/d`
+  // installed a/b and never mentioned c/d.
+  const { positionals, has } = parseArgs(args, { usage: USAGE, booleans: ["--json"], min: 1, max: 1 });
+  const spec = parseOwnerSkillVersion(positionals[0], USAGE);
+  const json = has("--json");
+  // --json (ahood-cli#251): the install paths' own lines and warnings go to
+  // stderr and stdout gets one document. `installed_path` is the absolute
+  // path `ahood status --json` and `ahood pin --json` report for this install
+  // (installedPathFor), so the three agree on what to call it.
+  const installed = await withProseOnStderr(json, () => addArtifact(spec, scope, json));
+  if (json) {
+    printJson({
+      owner: spec.owner,
+      skill: spec.skill,
+      version: installed.version,
+      kind: installed.kind,
+      installed_path: installedPathFor(installed.kind, spec.owner, spec.skill),
+    });
+    return;
+  }
   // ahood#1640: reached only after a completed install (every failure throws).
-  const { owner, skill } = parseOwnerSkillVersion(args[0] ?? "", USAGE);
-  printRateHint(strictKind(scope) ?? "skill", owner, skill);
+  printRateHint(strictKind(scope) ?? "skill", spec.owner, spec.skill);
 }
 
-async function addArtifact(args: string[], scope?: KindScope): Promise<void> {
-  const spec = args[0];
-  if (!spec) throw new UsageError(USAGE);
-  const { owner, skill, version: requestedVersion } = parseOwnerSkillVersion(spec, USAGE);
+async function addArtifact(
+  { owner, skill, version: requestedVersion }: ReturnType<typeof parseOwnerSkillVersion>,
+  scope?: KindScope,
+  neverPrompt = false,
+): Promise<{ version: string; kind: CliKind }> {
   const key = `${owner}/${skill}`;
 
   const meta = await fetchVersionMeta(owner, skill, requestedVersion);
@@ -1320,6 +1659,9 @@ async function addArtifact(args: string[], scope?: KindScope): Promise<void> {
     const content = await extractSingleFileContent(buffer, "AGENT.md", await provenanceMetaForAsync(owner, skill, meta));
     mkdirSync(AGENTS_ROOT, { recursive: true });
     const destPath = agentPath(owner, skill);
+    // Kept so a failed pin can put the previous version back, exactly as
+    // installPinnedFile does (ahood-cli#258).
+    const previous = existsSync(destPath) ? readFileSync(destPath) : undefined;
     writeFileAtomic(destPath, content);
     try {
       writeLockfileEntryVerifyingChecksum(LOCKFILE_PATH, key, {
@@ -1332,12 +1674,15 @@ async function addArtifact(args: string[], scope?: KindScope): Promise<void> {
       // rollback (ahood-cli#132): an agent file left behind by a lock
       // timeout is less dangerous than a stranded mcp secret -- `remove`
       // finds it via agentExisted even with no pin -- but "a failed install
-      // installs nothing" is the invariant worth having at all three sites,
-      // and the previous version's content is gone either way, overwritten
-      // by the writeFileSync above before the pin was ever attempted.
+      // installs nothing" is the invariant worth having at all three sites.
+      // On an update that means restoring the previous version, not deleting
+      // the file: deleting it took a working agent away over a transient
+      // lock timeout while the lockfile went on pinning it (ahood-cli#258).
       rollbackOrWarn(
-        () => rmSync(destPath, { force: true }),
-        `WARNING: could not remove ${destPath} after ${key}'s install failed -- it may be left behind with no ${LOCKFILE_PATH} pin. Run \`ahood skill remove ${key}\` to clean it up.`,
+        () => (previous === undefined ? rmSync(destPath, { force: true }) : writeFileAtomic(destPath, previous)),
+        previous === undefined
+          ? `WARNING: could not remove ${destPath} after ${key}'s install failed -- it may be left behind with no ${LOCKFILE_PATH} pin. Run \`ahood skill remove ${key}\` to clean it up.`
+          : `WARNING: could not restore ${destPath} after ${key}'s update failed -- it may not match its ${LOCKFILE_PATH} pin. Run \`ahood skill add ${key}\` to reinstall.`,
       );
       if (error instanceof LockfileChecksumConflictError) {
         throw new Error(checksumConflictMessage(key, meta, error.existing));
@@ -1346,17 +1691,17 @@ async function addArtifact(args: string[], scope?: KindScope): Promise<void> {
     }
     recordInstallOrWarn({ owner, slug: skill, version: meta.version, kind: "agent", checksum_sha256: meta.checksum_sha256 });
     console.log(`Installed ${key}@${meta.version} to ${destPath}`);
-    return;
+    return { version: meta.version, kind: "agent" };
   }
 
   if (meta.kind === "mcp") {
-    await installMcpEntry(owner, skill, meta, buffer);
-    return;
+    await installMcpEntry(owner, skill, meta, buffer, neverPrompt);
+    return { version: meta.version, kind: "mcp" };
   }
 
   if (pinnedKind !== undefined) {
     await installPinnedFile(pinnedKind, owner, skill, meta, buffer);
-    return;
+    return { version: meta.version, kind: pinnedKind };
   }
 
   // Flat, owner@skill-joined directory name so Claude Code's own one-level-deep
@@ -1366,21 +1711,20 @@ async function addArtifact(args: string[], scope?: KindScope): Promise<void> {
   // every other file (scripts/, nested docs, ...) is written as-is.
   // ahood#1569: this is the exact path the bug was filed from -- a pinned
   // `ahood skill add owner/skill@version` -- so it needs the async resolver.
-  await extractFreshVersion(buffer, destDir, { fileName: "SKILL.md", meta: await provenanceMetaForAsync(owner, skill, meta) });
+  const provenance = { fileName: "SKILL.md", meta: await provenanceMetaForAsync(owner, skill, meta) };
   try {
-    writeLockfileEntryVerifyingChecksum(LOCKFILE_PATH, key, {
-      version: meta.version,
-      checksum_sha256: meta.checksum_sha256,
-      ...(meta.skill_id ? { skillId: meta.skill_id } : {}),
-    });
-  } catch (error) {
-    // Same widening as the agent path above (ahood-cli#132). extractFreshVersion
-    // has already cleared any previous version out of this directory, so the
-    // only thing this deletes is what this failed install just put there.
-    rollbackOrWarn(
-      () => rmSync(destDir, { recursive: true, force: true }),
-      `WARNING: could not remove ${destDir} after ${key}'s install failed -- it may be left behind with no ${LOCKFILE_PATH} pin. Run \`ahood skill remove ${key}\` to clean it up.`,
+    // The pin is written inside installSkillDir, which undoes its own swap if
+    // the write throws -- for any reason, not just a checksum conflict
+    // (ahood-cli#132), and by restoring the previous version rather than
+    // deleting what is there (ahood-cli#258).
+    await installSkillDir(key, buffer, destDir, provenance, () =>
+      writeLockfileEntryVerifyingChecksum(LOCKFILE_PATH, key, {
+        version: meta.version,
+        checksum_sha256: meta.checksum_sha256,
+        ...(meta.skill_id ? { skillId: meta.skill_id } : {}),
+      }),
     );
+  } catch (error) {
     if (error instanceof LockfileChecksumConflictError) {
       throw new Error(checksumConflictMessage(key, meta, error.existing));
     }
@@ -1389,4 +1733,5 @@ async function addArtifact(args: string[], scope?: KindScope): Promise<void> {
 
   recordInstallOrWarn({ owner, slug: skill, version: meta.version, kind: "skill", checksum_sha256: meta.checksum_sha256 });
   console.log(`Installed ${key}@${meta.version} to ${destDir}`);
+  return { version: meta.version, kind: "skill" };
 }

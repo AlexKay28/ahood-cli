@@ -2,17 +2,18 @@ import { createPatch } from "diff";
 import { fetchVersionMeta, downloadVerifiedArchive, extractSingleFileContent, type VersionMeta } from "./add.js";
 import { parseOwnerSkill, SEMVER_RE } from "../spec.js";
 import { UsageError } from "../usage-error.js";
+import { sanitizeDocumentForTerminal, sanitizeForTerminal } from "../terminal-safe.js";
 import { unrecognizedArgs } from "../flags.js";
 import { assertKind, isCliKind, KINDS, type KindScope } from "../kinds.js";
+import { usageLine } from "../help.js";
 
-const USAGE = "Usage: ahood skill diff <owner>/<skill> <versionA> <versionB> [--json]";
 
 // Both versions must be explicit semver here, unlike `add`'s
 // parseOwnerSkillVersion which lets "latest" default the version -- a diff
 // is meaningless without two concrete, unambiguous versions to compare, and
 // "latest" would silently mean two different things if the registry gained
 // a new version between resolving vA and vB.
-function validateVersion(version: string, spec: string): void {
+function validateVersion(version: string, spec: string, USAGE: string): void {
   if (!SEMVER_RE.test(version)) {
     throw new UsageError(`Invalid version "${version}" in "${spec}" -- expected a semver like 1.2.3.\n${USAGE}`);
   }
@@ -64,6 +65,7 @@ function diffManifests(
 }
 
 export async function diff(args: string[], scope?: KindScope): Promise<void> {
+  const USAGE = usageLine(scope?.noun ?? "skill", "diff");
   // Delegated to flags.ts's shared stripping helper rather than the naive
   // `args.filter((a) => !a.startsWith("--"))` this used to do, which silently
   // dropped any unrecognized "--" flag (a typo'd --jsonn proceeded as if never
@@ -71,7 +73,7 @@ export async function diff(args: string[], scope?: KindScope): Promise<void> {
   // expected -- the exact bug class #134/#135/#136 fixed for every sibling
   // command that already calls unrecognizedArgs.
   const positionals = unrecognizedArgs(args, ["--json"], []);
-  const unknownFlag = positionals.find((a) => a.startsWith("--"));
+  const unknownFlag = positionals.find((a) => a.startsWith("-"));
   if (unknownFlag) throw new UsageError(`Unknown flag: ${unknownFlag}\n${USAGE}`);
   if (positionals.length > 3) throw new UsageError(`Unexpected argument "${positionals[3]}".\n${USAGE}`);
   const jsonOutput = args.includes("--json");
@@ -79,8 +81,8 @@ export async function diff(args: string[], scope?: KindScope): Promise<void> {
   if (!spec || !versionA || !versionB) throw new UsageError(USAGE);
 
   const { owner, skill } = parseOwnerSkill(spec, USAGE);
-  validateVersion(versionA, `${spec} ${versionA}`);
-  validateVersion(versionB, `${spec} ${versionB}`);
+  validateVersion(versionA, `${spec} ${versionA}`, USAGE);
+  validateVersion(versionB, `${spec} ${versionB}`, USAGE);
 
   const [metaA, metaB] = await Promise.all([
     fetchVersionMeta(owner, skill, versionA),
@@ -110,15 +112,15 @@ export async function diff(args: string[], scope?: KindScope): Promise<void> {
   console.log(`${owner}/${skill}: ${versionA} -> ${versionB}`);
   console.log("");
   if (skillMdChanged) {
-    console.log(skillmdDiff);
+    console.log(sanitizeDocumentForTerminal(skillmdDiff));
   } else {
     console.log(`${rootDoc} is unchanged between these versions.`);
   }
 
   const summaryParts: string[] = [];
-  if (manifest.added.length > 0) summaryParts.push(`Files added: ${manifest.added.join(", ")}`);
-  if (manifest.removed.length > 0) summaryParts.push(`Files removed: ${manifest.removed.join(", ")}`);
-  if (manifest.changed.length > 0) summaryParts.push(`Files changed: ${manifest.changed.join(", ")}`);
+  if (manifest.added.length > 0) summaryParts.push(`Files added: ${manifest.added.map((p) => sanitizeForTerminal(p)).join(", ")}`);
+  if (manifest.removed.length > 0) summaryParts.push(`Files removed: ${manifest.removed.map((p) => sanitizeForTerminal(p)).join(", ")}`);
+  if (manifest.changed.length > 0) summaryParts.push(`Files changed: ${manifest.changed.map((p) => sanitizeForTerminal(p)).join(", ")}`);
   if (summaryParts.length > 0) {
     console.log("");
     for (const line of summaryParts) console.log(line);

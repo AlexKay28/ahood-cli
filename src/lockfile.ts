@@ -77,8 +77,9 @@ export function readLockfile(path: string): Lockfile {
 // can't be disproven. Shared by the stale-lock reclaim (ahood-cli#100) and the
 // stale-temp sweep (ahood-cli#125) so both answer "is the process that left
 // this behind still around?" the same way, rather than growing two divergent
-// staleness rules.
-function isPidDead(pid: number): boolean {
+// staleness rules. Exported for add.ts's interrupted-swap recovery
+// (ahood-cli#258), the third thing asking that same question.
+export function isPidDead(pid: number): boolean {
   try {
     process.kill(pid, 0);
     return false;
@@ -205,7 +206,16 @@ export function writeJsonFileAtomic(path: string, data: unknown, mode?: number):
 // The same write-then-rename for raw content. A doc install (ahood-cli#182)
 // writes its DOC.md through this, so an interrupted install never leaves a
 // truncated doc behind.
-export function writeFileAtomic(path: string, content: string | Buffer, mode?: number): void {
+//
+// `opts.enforceMode` (ahood-cli#254) flips `mode` from "creation only" to "always":
+// `ahood setup` tightens a token-bearing config to 0600 even when the user's
+// file already exists looser, which is the opposite of .mcp.json's rule above.
+export function writeFileAtomic(
+  path: string,
+  content: string | Buffer,
+  mode?: number,
+  opts: { enforceMode?: boolean } = {},
+): void {
   // Resolved before the mkdir so the directory that actually gets created is
   // the resolved target's, not the link's -- a link set up ahead of the first
   // install can point somewhere that doesn't exist yet -- and so that every
@@ -240,7 +250,7 @@ export function writeFileAtomic(path: string, content: string | Buffer, mode?: n
   // one refactor away from reintroducing #144.
   let finalMode: number;
   try {
-    finalMode = lstatSync(dest).mode & 0o777;
+    finalMode = opts.enforceMode && mode !== undefined ? mode & 0o777 : lstatSync(dest).mode & 0o777;
   } catch {
     finalMode = mode !== undefined ? mode & 0o777 : 0o666 & ~process.umask();
   }

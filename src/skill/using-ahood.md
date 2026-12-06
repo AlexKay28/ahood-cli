@@ -8,7 +8,7 @@ Codex, opencode), and -- with your consent -- wires up the plugin or MCP server,
 and the token -- after that, the user just types `/ahood`. Everything below is also reachable
 directly: the **ahood MCP tools** (the hosted registry endpoint, needs `AHOOD_TOKEN` in the
 environment) and the **`ahood` CLI** (`npx -y @ahood/cli`; it uses `ahood login` or
-`AHOOD_TOKEN`, and only the CLI still reads `AHOOD_API_TOKEN`, as a deprecated fallback). The
+`AHOOD_TOKEN`). The
 `/ahood` commands run the CLI themselves as `npx -y @ahood/cli@<version>`, pinned to the
 plugin's release, so no global install is needed.
 

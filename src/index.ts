@@ -62,6 +62,7 @@ import { importTasks } from "./commands/task-import.js";
 import { formatHelp, formatKindHelp, formatGroupHelp, formatSnapHelp, formatTaskHelp, formatCommandHelp, findCommandHelp } from "./help.js";
 import { ApiError } from "./http.js";
 import { exitCodeFor } from "./exit-code.js";
+import { jsonError, jsonRequested, printJson } from "./json-output.js";
 import { CLI_NAME, CLI_VERSION } from "./version.js";
 import { maybeNotifyUpdate, performRefresh, REFRESH_COMMAND } from "./update-notifier.js";
 
@@ -101,6 +102,22 @@ const SKILL_COMMANDS: Record<string, RegistryHandler> = {
   init,
   publish,
 };
+
+// ahood#995: the legacy, cross-kind `ahood skill update` and `ahood skill
+// outdated` (deprecated in ahood#990) are gone -- the top-level commands that
+// replaced them cover every project on this machine. The handlers stay in
+// SKILL_COMMANDS for the kind-scoped verbs (`ahood agent update`, `ahood mcp
+// outdated`, ...), which are not deprecated; only the `skill` noun refuses
+// them, naming the replacement.
+const REMOVED_SKILL_VERBS = new Map<string, string>([
+  ["update", "ahood sync"],
+  ["outdated", "ahood status"],
+]);
+
+function removedSkillVerbHint(verb: string): string | undefined {
+  const replacement = REMOVED_SKILL_VERBS.get(verb);
+  return replacement && `\`ahood skill ${verb}\` was removed -- use \`${replacement}\`, which covers every project on this machine.`;
+}
 
 // Verbs only one kind has, on top of SKILL_COMMANDS: `ahood prompt get`
 // (ahood-cli#206), which fills a prompt and prints it -- the verb that
@@ -160,8 +177,8 @@ const TASK_VERBS: Record<string, (args: string[]) => Promise<void>> = {
 // `group`, and `snap` entity groups. Future entities get their own entry
 // here alongside these.
 const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
-  login: () => login(),
-  logout: () => logout(),
+  login,
+  logout,
   whoami,
   token,
   completion,
@@ -179,7 +196,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   // search.ts); `try` IS `ahood skill read` (the legacy, any-kind handler,
   // unchanged) under the name the plugin uses; `stats` is the owner's numbers.
   find,
-  try: (args) => read(args),
+  try: (args) => read(args, undefined, "try"),
   stats,
   // ahood#1673: product feedback to the ahood team (works logged out).
   feedback,
@@ -235,6 +252,15 @@ function closestOf(input: string, candidates: string[]): string | undefined {
   return bestDistance <= 2 ? best : undefined;
 }
 
+// An unknown command or verb exits before any handler runs, so main()'s catch
+// never sees it -- but under --json it owes stdout the same failure document
+// as every other error (ahood-cli#251).
+function exitUnknown(lines: string[], args: string[]): never {
+  for (const line of lines) console.error(line);
+  if (jsonRequested(args)) printJson(jsonError(lines.join("\n"), 2));
+  process.exit(2);
+}
+
 function closestCommand(input: string): string | undefined {
   return closestOf(input, Object.keys(COMMANDS));
 }
@@ -254,7 +280,10 @@ function pluralKindAlias(word: string): CliKind | undefined {
 }
 
 function closestSkillCommand(input: string): string | undefined {
-  return closestOf(input, Object.keys(SKILL_COMMANDS));
+  return closestOf(
+    input,
+    Object.keys(SKILL_COMMANDS).filter((verb) => !REMOVED_SKILL_VERBS.has(verb)),
+  );
 }
 
 function closestGroupVerb(input: string): string | undefined {
@@ -290,33 +319,27 @@ async function dispatchRegistry(noun: CliKind, args: string[]): Promise<void> {
   }
 
   const kindVerbs = KIND_VERBS[noun] ?? {};
-  const handler = kindVerbs[sub] ?? SKILL_COMMANDS[sub];
+  const removedHint = noun === "skill" ? removedSkillVerbHint(sub) : undefined;
+  const handler = removedHint ? undefined : (kindVerbs[sub] ?? SKILL_COMMANDS[sub]);
   if (!handler) {
-    console.error(`Unknown ${noun} command: ${sub}`);
-    const known = [...Object.keys(kindVerbs), ...Object.keys(SKILL_COMMANDS)];
-    const suggestion = closestOf(sub, known);
-    if (suggestion) console.error(`Did you mean '${suggestion}'?`);
-    console.error(`Run \`ahood ${noun} --help\` for a list of commands.`);
-    process.exit(2);
+    const known = [...Object.keys(kindVerbs), ...Object.keys(SKILL_COMMANDS)].filter(
+      (verb) => noun !== "skill" || !REMOVED_SKILL_VERBS.has(verb),
+    );
+    const suggestion = removedHint ? undefined : closestOf(sub, known);
+    exitUnknown(
+      [
+        `Unknown ${noun} command: ${sub}`,
+        ...(removedHint ? [removedHint] : suggestion ? [`Did you mean '${suggestion}'?`] : []),
+        `Run \`ahood ${noun} --help\` for a list of commands.`,
+      ],
+      rest,
+    );
   }
 
   if (rest.includes("--help") || rest.includes("-h")) {
     const entry = findCommandHelp(noun, sub);
     console.log(entry ? formatCommandHelp(entry) : formatKindHelp(noun));
     return;
-  }
-
-  // ahood#990: nudge the legacy, cross-kind `ahood skill update`/`ahood skill
-  // outdated` toward the top-level `ahood sync`/`ahood status`, which cover
-  // every project on the machine instead of just this one's lockfile. Both
-  // commands still work unchanged -- stderr only, so --json/table stdout is
-  // untouched (kind-scoped `ahood agent update`/`ahood mcp outdated` etc.
-  // are not legacy and print nothing here).
-  if (noun === "skill" && (sub === "update" || sub === "outdated")) {
-    const replacement = sub === "update" ? "ahood sync" : "ahood status";
-    console.error(
-      `Deprecated: \`ahood skill ${sub}\` is being phased out in favor of \`${replacement}\` (ahood#990), which covers every project on this machine. \`ahood skill ${sub}\` still works for now.`,
-    );
   }
 
   if (noun === "skill" && sub === "publish") {
@@ -348,16 +371,7 @@ async function dispatchRegistry(noun: CliKind, args: string[]): Promise<void> {
     await handler(kind === undefined ? rest : handlerArgs);
     return;
   }
-  try {
-    await handler(handlerArgs, scope);
-  } catch (error) {
-    // Handlers phrase their usage lines as `ahood skill <verb>`; under another
-    // noun, say the command the user actually typed.
-    if (error instanceof UsageError && noun !== "skill") {
-      error.message = error.message.replace(/(Usage: |or: )ahood skill /g, `$1ahood ${noun} `);
-    }
-    throw error;
-  }
+  await handler(handlerArgs, scope);
 }
 
 async function dispatchSkill(args: string[]): Promise<void> {
@@ -400,23 +414,11 @@ async function dispatchProject(args: string[]): Promise<void> {
   await dispatchRegistry("project", args);
 }
 
-// ahood#1018 step 2: the one line every removed legacy form prints (on
-// stderr, exit 2) for one release -- `ahood mcp`, `ahood mcp serve`,
-// `ahood help useme`. Drop it, and the callers below, in 0.18.0.
-export const REMOVED_NOTICE = "removed in 0.17.0 -- ahood is a plugin now: npx @ahood/cli setup";
-
-function removedForm(): never {
-  console.error(REMOVED_NOTICE);
-  process.exit(2);
-}
-
-// ahood#1018 step 2: the local stdio MCP server (`ahood mcp` with no
-// arguments, `ahood mcp serve`) was removed in 0.17.0 -- the plugin brings the
-// hosted MCP server now. For one release those spellings print REMOVED_NOTICE
-// and exit 2 instead of "Unknown mcp command"; every other first word is still
-// a registry verb for mcp-kind entries (server.json manifests).
+// `ahood mcp` (ahood#1018): the shared registry dispatch for mcp-kind entries
+// (server.json manifests), help included. The local stdio MCP server that
+// bare `ahood mcp` / `ahood mcp serve` used to start was removed in 0.17.0
+// (the plugin brings the hosted one), and its one-release notice in 0.18.0.
 async function dispatchMcp(args: string[]): Promise<void> {
-  if (args.length === 0 || args[0] === "serve") removedForm();
   await dispatchRegistry("mcp", args);
 }
 
@@ -433,11 +435,15 @@ async function dispatchGroup(args: string[]): Promise<void> {
 
   const handler = GROUP_VERBS[sub];
   if (!handler) {
-    console.error(`Unknown group command: ${sub}`);
     const suggestion = closestGroupVerb(sub);
-    if (suggestion) console.error(`Did you mean '${suggestion}'?`);
-    console.error("Run `ahood group --help` for a list of commands.");
-    process.exit(2);
+    exitUnknown(
+      [
+        `Unknown group command: ${sub}`,
+        ...(suggestion ? [`Did you mean '${suggestion}'?`] : []),
+        "Run `ahood group --help` for a list of commands.",
+      ],
+      rest,
+    );
   }
 
   if (rest.includes("--help") || rest.includes("-h")) {
@@ -476,11 +482,15 @@ async function dispatchSnap(args: string[]): Promise<void> {
 
   const handler = SNAP_VERBS[sub];
   if (!handler) {
-    console.error(`Unknown snap command: ${sub}`);
     const suggestion = closestSnapVerb(sub);
-    if (suggestion) console.error(`Did you mean '${suggestion}'?`);
-    console.error("Run `ahood snap --help` for a list of commands.");
-    process.exit(2);
+    exitUnknown(
+      [
+        `Unknown snap command: ${sub}`,
+        ...(suggestion ? [`Did you mean '${suggestion}'?`] : []),
+        "Run `ahood snap --help` for a list of commands.",
+      ],
+      rest,
+    );
   }
 
   if (rest.includes("--help") || rest.includes("-h")) {
@@ -503,11 +513,15 @@ async function dispatchTask(args: string[]): Promise<void> {
 
   const handler = TASK_VERBS[sub];
   if (!handler) {
-    console.error(`Unknown task command: ${sub}`);
     const suggestion = closestTaskVerb(sub);
-    if (suggestion) console.error(`Did you mean '${suggestion}'?`);
-    console.error("Run `ahood task --help` for a list of commands.");
-    process.exit(2);
+    exitUnknown(
+      [
+        `Unknown task command: ${sub}`,
+        ...(suggestion ? [`Did you mean '${suggestion}'?`] : []),
+        "Run `ahood task --help` for a list of commands.",
+      ],
+      rest,
+    );
   }
 
   if (rest.includes("--help") || rest.includes("-h")) {
@@ -552,8 +566,6 @@ async function main() {
 
   if (command === "help") {
     const sub = args[0];
-    // ahood#1018 step 2: the bundled raw skill was removed in 0.17.0.
-    if (sub === "useme") removedForm();
     if (isCliKind(sub)) {
       const verb = args[1];
       const entry = verb ? findCommandHelp(sub, verb) : undefined;
@@ -599,19 +611,30 @@ async function main() {
 
   const handler = COMMANDS[resolvedCommand];
   if (!handler) {
-    console.error(`Unknown command: ${command}`);
     // Every previously-flat skill command moved under `ahood skill <verb>`
     // in this release -- if the typo looks like one of those, point at the
     // new form specifically rather than just the generic top-level list.
-    const skillSuggestion = closestSkillCommand(command);
-    if (skillSuggestion) {
-      console.error(`Did you mean 'ahood skill ${skillSuggestion}'?`);
-    } else {
-      const suggestion = closestCommand(command);
-      if (suggestion) console.error(`Did you mean '${suggestion}'?`);
-    }
-    console.error("Run `ahood help` for a list of commands.");
-    process.exit(2);
+    // `version` is one edit from the skill verb `versions`, but what someone
+    // typing it wants is the CLI's own version (ahood-cli#250). A removed
+    // skill verb typed at the top level names its replacement (ahood#995).
+    const skillSuggestion = command === "version" ? undefined : closestSkillCommand(command);
+    const replacement = REMOVED_SKILL_VERBS.get(command);
+    const suggestion =
+      command === "version"
+        ? "ahood --version"
+        : replacement
+          ? replacement
+          : skillSuggestion
+            ? `ahood skill ${skillSuggestion}`
+            : closestCommand(command);
+    exitUnknown(
+      [
+        `Unknown command: ${command}`,
+        ...(suggestion ? [`Did you mean '${suggestion}'?`] : []),
+        "Run `ahood help` for a list of commands.",
+      ],
+      args,
+    );
   }
 
   // Entities with their own sub-dispatch ("skill", "group", "snap" --
@@ -639,7 +662,17 @@ async function main() {
     console.error(message);
     const hint = authHint(resolvedCommand, error);
     if (hint) console.error(hint);
-    process.exit(exitCodeFor(error));
+    const exitCode = exitCodeFor(error);
+    // The one error convention under --json (ahood-cli#251), here rather than
+    // in each handler because that is how it drifted: `publish` printed
+    // {error}, `whoami` {authenticated: null, error}, and every other command
+    // left stdout empty, so a caller parsing stdout got nothing to parse on
+    // exactly the runs it most needed to. stderr and the exit code are
+    // unchanged; stdout gains {error, exit_code}. The message is the one
+    // http.ts already ran through sanitizeErrorMessage, and JSON.stringify
+    // escapes whatever control characters are left.
+    if (jsonRequested(args)) printJson(jsonError(message, exitCode));
+    process.exit(exitCode);
   }
 }
 

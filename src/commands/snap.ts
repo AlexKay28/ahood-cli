@@ -1,7 +1,8 @@
 import { apiJson } from "../http.js";
-import { flagValue, flagValues, parseSearchQuery, unrecognizedArgs, unrecognizedIndices } from "../flags.js";
+import { flagValue, flagValues, parseArgs, parseSearchQuery, unrecognizedArgs, unrecognizedIndices, YES_FLAGS } from "../flags.js";
 import { buildSessionContext, type SessionContext } from "../session-context.js";
 import { confirm } from "../confirm.js";
+import { assertJsonHasConsent, printJson } from "../json-output.js";
 import { UsageError } from "../usage-error.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 
@@ -68,9 +69,9 @@ export const SNAP_CREATE_FLAGS = ["--json", "--no-context", "--tags", "--used", 
 const LIST_USAGE = "Usage: ahood snap list [--json] [--limit <n>] [--tags tag1,tag2]";
 const SEARCH_USAGE = "Usage: ahood snap search <query> [--json] [--limit <n>] [--tags tag1,tag2]";
 const SHOW_USAGE = "Usage: ahood snap show <id> [--json]";
-const REMOVE_USAGE = "Usage: ahood snap remove <id> [--yes]";
+const REMOVE_USAGE = "Usage: ahood snap remove <id> [--yes] [--json]";
 const SHARE_USAGE = "Usage: ahood snap share <id> [--json]";
-const UNSHARE_USAGE = "Usage: ahood snap unshare <id> [--yes]";
+const UNSHARE_USAGE = "Usage: ahood snap unshare <id> [--yes] [--json]";
 const TAGS_USAGE =
   'Usage: ahood snap tags <id> [tag ...] [--clear] [--json] (with no tag list, prints the snap\'s current tags; pass --clear or "" to remove them all)';
 
@@ -115,14 +116,14 @@ function printSnaps(jsonOutput: boolean, snaps: SnapSummary[], emptyMessage: str
     // newlines (it's freeform text) -- collapsed to spaces and re-truncated
     // here so one snap never spills across multiple terminal lines and
     // breaks the "one line per snap" contract.
-    const flat = snap.content_preview.replace(/\s+/g, " ").trim();
+    const flat = sanitizeForTerminal(snap.content_preview.replace(/\s+/g, " ").trim(), 10_000);
     const preview = flat.length > 60 ? `${flat.slice(0, 60)}...` : flat;
     // ?? [] -- see listSnaps/searchSnaps' identical degrade-on-null guard
     // below; a snap predating the tags column, or a degraded response,
     // should just show no tags rather than crashing on undefined.length.
     const tags = snap.tags ?? [];
-    const tagsSuffix = tags.length > 0 ? ` [${tags.join(", ")}]` : "";
-    console.log(`${snap.id} - ${preview} (${snap.created_at})${snap.shared ? " (shared)" : ""}${tagsSuffix}`);
+    const tagsSuffix = tags.length > 0 ? ` [${tags.map((t) => sanitizeForTerminal(t)).join(", ")}]` : "";
+    console.log(`${sanitizeForTerminal(snap.id)} - ${preview} (${sanitizeForTerminal(snap.created_at)})${snap.shared ? " (shared)" : ""}${tagsSuffix}`);
   }
 }
 
@@ -347,9 +348,9 @@ export async function searchSnaps(args: string[]): Promise<void> {
 }
 
 export async function showSnap(args: string[]): Promise<void> {
-  const jsonOutput = args.includes("--json");
-  const id = args.find((a) => !a.startsWith("--"));
-  if (!id) throw new UsageError(SHOW_USAGE);
+  const parsed = parseArgs(args, { usage: SHOW_USAGE, booleans: ["--json"], min: 1, max: 1 });
+  const jsonOutput = parsed.has("--json");
+  const id = parsed.positionals[0];
 
   const snap = await apiJson<SnapDetail>(`/api/v1/snaps/${encodeURIComponent(id)}`);
 
@@ -367,9 +368,12 @@ export async function showSnap(args: string[]): Promise<void> {
 }
 
 export async function removeSnap(args: string[]): Promise<void> {
-  const id = args.find((a) => !a.startsWith("--"));
-  if (!id) throw new UsageError(REMOVE_USAGE);
-  const yes = args.includes("--yes");
+  // `snap remove <id> --dry-run --yes` used to delete it (ahood-cli#260).
+  const parsed = parseArgs(args, { usage: REMOVE_USAGE, booleans: [...YES_FLAGS, "--json"], min: 1, max: 1 });
+  const id = parsed.positionals[0];
+  const yes = parsed.has(...YES_FLAGS);
+  const jsonOutput = parsed.has("--json");
+  assertJsonHasConsent(jsonOutput, yes, REMOVE_USAGE);
 
   // Matches remove.ts/group.ts's confirm-before-destroy pattern (CLAUDE.md:
   // "Destructive commands ... prompt for confirmation unless --yes is
@@ -382,13 +386,17 @@ export async function removeSnap(args: string[]): Promise<void> {
   }
 
   await apiJson<{ deleted: boolean }>(`/api/v1/snaps/${encodeURIComponent(id)}`, { method: "DELETE" });
+  if (jsonOutput) {
+    printJson({ id, deleted: true });
+    return;
+  }
   console.log(`Deleted snap ${id}.`);
 }
 
 export async function shareSnap(args: string[]): Promise<void> {
-  const jsonOutput = args.includes("--json");
-  const id = args.find((a) => !a.startsWith("--"));
-  if (!id) throw new UsageError(SHARE_USAGE);
+  const parsed = parseArgs(args, { usage: SHARE_USAGE, booleans: ["--json"], min: 1, max: 1 });
+  const jsonOutput = parsed.has("--json");
+  const id = parsed.positionals[0];
 
   // POST .../share is documented idempotent -- mints a link on first call,
   // returns the same existing one on any later call -- so this never needs
@@ -405,9 +413,11 @@ export async function shareSnap(args: string[]): Promise<void> {
 }
 
 export async function unshareSnap(args: string[]): Promise<void> {
-  const id = args.find((a) => !a.startsWith("--"));
-  if (!id) throw new UsageError(UNSHARE_USAGE);
-  const yes = args.includes("--yes");
+  const parsed = parseArgs(args, { usage: UNSHARE_USAGE, booleans: [...YES_FLAGS, "--json"], min: 1, max: 1 });
+  const id = parsed.positionals[0];
+  const yes = parsed.has(...YES_FLAGS);
+  const jsonOutput = parsed.has("--json");
+  assertJsonHasConsent(jsonOutput, yes, UNSHARE_USAGE);
 
   // Not destructive in the data-loss sense -- the snap itself is untouched,
   // and re-sharing mints/returns a link exactly as before (share is
@@ -425,6 +435,10 @@ export async function unshareSnap(args: string[]): Promise<void> {
   }
 
   await apiJson<{ shared: boolean }>(`/api/v1/snaps/${encodeURIComponent(id)}/share`, { method: "DELETE" });
+  if (jsonOutput) {
+    printJson({ id, shared: false });
+    return;
+  }
   console.log(`Unshared snap ${id}.`);
 }
 

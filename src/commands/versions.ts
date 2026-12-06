@@ -1,9 +1,10 @@
 import { apiJson } from "../http.js";
 import { parseOwnerSkill } from "../spec.js";
-import { UsageError } from "../usage-error.js";
+import { parseArgs } from "../flags.js";
+import { usageLine } from "../help.js";
 import { ensureRemoteKind, type KindScope } from "../kinds.js";
+import { sanitizeDocumentForTerminal, sanitizeForTerminal } from "../terminal-safe.js";
 
-const USAGE = "Usage: ahood skill versions <owner>/<skill> [--json]";
 
 // Matches GET /api/v1/skills/{owner}/{skill}/versions's response shape
 // (app/api/v1/skills/[owner]/[skill]/versions/route.ts) -- the same
@@ -47,10 +48,12 @@ export async function listSkillVersions(owner: string, skill: string): Promise<S
 }
 
 export async function versions(args: string[], scope?: KindScope): Promise<void> {
-  const jsonOutput = args.includes("--json");
-  const spec = args.find((a) => !a.startsWith("--"));
-  if (!spec) throw new UsageError(USAGE);
-  const { owner, skill } = parseOwnerSkill(spec, USAGE);
+  const USAGE = usageLine(scope?.noun ?? "skill", "versions");
+  // max: 1 -- `versions a/b c/d` used to list a/b and say nothing about c/d
+  // (ahood-cli#260).
+  const parsed = parseArgs(args, { usage: USAGE, booleans: ["--json"], min: 1, max: 1 });
+  const jsonOutput = parsed.has("--json");
+  const { owner, skill } = parseOwnerSkill(parsed.positionals[0], USAGE);
 
   await ensureRemoteKind(scope, owner, skill, "versions", "list the versions of");
   const list = await listSkillVersions(owner, skill);
@@ -69,15 +72,15 @@ export async function versions(args: string[], scope?: KindScope): Promise<void>
   const field = (label: string, value: string) => console.log(`  ${label.padEnd(13)}${value}`);
   for (const v of list) {
     console.log("");
-    console.log(v.version);
-    field("published:", v.created_at);
+    console.log(sanitizeForTerminal(v.version));
+    field("published:", sanitizeForTerminal(v.created_at));
     field("size:", formatSize(v.package_size_bytes));
-    field("changelog:", v.changelog_md ? v.changelog_md : "-");
+    field("changelog:", v.changelog_md ? sanitizeDocumentForTerminal(v.changelog_md) : "-");
     // Marked right after the version's other details, only when the API
     // actually flags it (issue #58) -- non-yanked versions print exactly as
     // before, no "status:" line at all.
     if (v.yanked_at) {
-      field("status:", v.yanked_reason ? `YANKED -- ${v.yanked_reason}` : "YANKED");
+      field("status:", v.yanked_reason ? `YANKED -- ${sanitizeForTerminal(v.yanked_reason)}` : "YANKED");
     }
   }
 }

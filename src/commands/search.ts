@@ -4,6 +4,8 @@ import { apiJson, ApiError, NO_ACCOUNT_MESSAGE } from "../http.js";
 import { flagValue, parseSearchQuery } from "../flags.js";
 import { UsageError } from "../usage-error.js";
 import { KINDS, strictKind, type CliKind, type KindScope } from "../kinds.js";
+import { usageLine } from "../help.js";
+import { sanitizeForTerminal } from "../terminal-safe.js";
 
 // GET /api/v1/skills's browse row (ahood app/api/v1/skills/route.ts select:
 // id, slug, name, tagline, tags, kind, downloads_count, stars_count, user_id,
@@ -30,7 +32,6 @@ export type SearchOutcome = { skills: SearchRow[]; closest: SearchRow[] };
 export const SEARCH_SORTS = ["rank", "downloads", "stars", "recent", "updated"] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 
-const USAGE = "Usage: ahood skill search <query> [--json] [--limit <n>]";
 
 // `kind` narrows the search server-side (GET /api/v1/skills?kind=, which the
 // backend validates against its ALLOWED_KINDS). Omitted -- the legacy
@@ -59,8 +60,10 @@ export function noStrongMatchHeader(query: string): string {
 
 // ahood#1612: a search that failed only because the caller has no account
 // still leaves the user wanting results -- point at the same search on the
-// web. Human output only: --json callers get the unchanged {error} shape and
-// exit code 4 (the ApiError status is kept).
+// web. Human output only: under --json the message stays the server's own, and
+// main()'s catch reports it as {error, exit_code: 4} like any other failure
+// (ahood-cli#251 -- this used to claim an "{error} shape" that only `publish`
+// ever printed; search left stdout empty). The ApiError status is kept.
 export async function searchSkillsWithWebFallback(
   query: string,
   json: boolean,
@@ -84,10 +87,11 @@ function formatRow(skill: SearchRow): string {
   // an individual row (orphaned skill, deleted owner account) -- degrade
   // that one row instead of crashing the whole command (ahood-cli#106).
   const username = skill.profiles?.username ?? "(unknown)";
-  return `${username}/${skill.slug} - ${skill.name}${skill.tagline ? `: ${skill.tagline}` : ""} (${skill.downloads_count} downloads)`;
+  return `${sanitizeForTerminal(username)}/${sanitizeForTerminal(skill.slug)} - ${sanitizeForTerminal(skill.name)}${skill.tagline ? `: ${sanitizeForTerminal(skill.tagline)}` : ""} (${skill.downloads_count} downloads)`;
 }
 
 export async function search(args: string[], scope?: KindScope): Promise<void> {
+  const USAGE = usageLine(scope?.noun ?? "skill", "search");
   const kind = strictKind(scope);
   const jsonOutput = args.includes("--json");
   const limitStr = flagValue(args, "--limit");

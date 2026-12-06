@@ -120,17 +120,13 @@ describe("ahood project (ahood-cli#185)", () => {
       expect(Object.keys(readLockfile(LOCKFILE_PATH))).toEqual(["alice/acme"]);
     });
 
-    it("project update moves the guide forward; legacy skill update does too, through the project path", async () => {
+    it("project update moves the guide forward", async () => {
       quiet();
       fakeRegistry({ "alice/acme": await entry("project"), "alice/rev": await entry("agent") });
       await dispatchProject(["add", "alice/acme"]);
       fakeRegistry({ "alice/acme": await entry("project", "2.0.0"), "alice/rev": await entry("agent", "2.0.0") });
       await dispatchProject(["update"]);
       expect(readLockfile(LOCKFILE_PATH)["alice/acme"]).toMatchObject({ version: "2.0.0", kind: "project" });
-
-      fakeRegistry({ "alice/acme": await entry("project", "3.0.0") });
-      await dispatchSkill(["update"]);
-      expect(readLockfile(LOCKFILE_PATH)["alice/acme"]).toMatchObject({ version: "3.0.0", kind: "project" });
       expect(existsSync(join(".claude", "skills"))).toBe(false);
     });
 
@@ -157,7 +153,8 @@ describe("ahood project (ahood-cli#185)", () => {
       mkdirSync(".claude");
       writeFileSync(PROJECT_GUIDE_PATH, "mine");
       fakeRegistry({});
-      await dispatchSkill(["remove", "alice/acme", "--yes"]);
+      // Not installed is a thrown, exit-5 refusal since ahood-cli#255.
+      await expect(dispatchSkill(["remove", "alice/acme", "--yes"])).rejects.toThrow(/was not installed/);
       expect(readFileSync(PROJECT_GUIDE_PATH, "utf8")).toBe("mine");
     });
 

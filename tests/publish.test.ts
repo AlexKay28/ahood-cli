@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
 import { extract as tarExtract } from "tar-stream";
 import { publish } from "../src/commands/publish.js";
+import { exitCodeFor } from "../src/exit-code.js";
 import { buildProvenanceHeader } from "../src/provenance-header.js";
 
 const API_URL = "http://ahood.test";
@@ -149,11 +150,9 @@ describe("publish", () => {
     await expect(publish([`alice/demo@1.0.0`, "--path", dir])).rejects.toThrow(/No SKILL\.md, AGENT\.md, server\.json, DOC\.md, PROJECT\.md, LOOP\.md, or PROMPT\.md found/);
   });
 
-  it("rejects an invalid --version", async () => {
+  it("rejects an invalid version", async () => {
     writeFileSync(join(dir, "SKILL.md"), "# demo");
-    await expect(publish([dir, "--owner", "alice", "--slug", "demo", "--version", "not-semver"])).rejects.toThrow(
-      /must be a semver/,
-    );
+    await expect(publish(["alice/demo@not-semver", "--path", dir])).rejects.toThrow(/must be a semver/);
   });
 
   it("publishes via the primary <owner>/<skill>@<version> form", async () => {
@@ -201,28 +200,27 @@ describe("publish", () => {
     expect(packed).toBe("# demo\n\nUnrelated content.\n");
   });
 
-  it("still supports the legacy <path> --owner --slug --version form", async () => {
+  // ahood#995: the `<path> --owner --slug --version` form (deprecated in
+  // ahood#990) is removed. Its flags are refused by name, before any request,
+  // with the replacement in the message -- never silently ignored.
+  for (const args of [
+    (d: string) => [d, "--owner", "alice", "--slug", "demo", "--version", "1.0.0"],
+    (d: string) => ["alice/demo@1.0.0", "--path", d, "--owner", "bob"],
+    (d: string) => ["alice/demo@1.0.0", "--path", d, "--version=2.0.0"],
+    () => ["--owner", "alice", "--slug", "demo", "--version", "1.0.0"],
+  ]) {
+    it(`refuses the removed legacy publish form: ${args("<dir>").join(" ")}`, async () => {
+      writeFileSync(join(dir, "SKILL.md"), "# demo");
+      const fetchMock = vi.fn();
+      vi.stubGlobal("fetch", fetchMock);
+      await expect(publish(args(dir))).rejects.toThrow(/publish form was removed\. Use `ahood skill publish <owner>\/<skill>@<version>/);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
+
+  it("a bare path with no <owner>/<skill>@<version> spec is a usage error", async () => {
     writeFileSync(join(dir, "SKILL.md"), "# demo");
-    const capture: { body?: Uint8Array } = {};
-    stubApi(capture);
-    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
-
-    await publish([dir, "--owner", "alice", "--slug", "demo", "--version", "1.0.0"]);
-
-    expect(logSpy).toHaveBeenCalledWith("Published alice/demo@1.0.0 (published)");
-  });
-
-  it("errors instead of treating a flag as the legacy path when the path is omitted", async () => {
-    await expect(
-      publish(["--owner", "alice", "--slug", "demo", "--version", "1.0.0"]),
-    ).rejects.toThrow(/No SKILL\.md, AGENT\.md, server\.json, DOC\.md, PROJECT\.md, LOOP\.md, or PROMPT\.md found/);
-  });
-
-  it("errors instead of swallowing the next flag as this one's value", async () => {
-    writeFileSync(join(dir, "SKILL.md"), "# demo");
-    await expect(
-      publish([dir, "--owner", "--slug", "demo", "--version", "1.0.0"]),
-    ).rejects.toThrow(/--owner requires a value/);
+    await expect(publish([dir])).rejects.toThrow(/^Usage: ahood skill publish <owner>\/<skill>@<version>/);
   });
 
   it("excludes .git, node_modules, .env, .envrc, and credential files by name", async () => {
@@ -455,10 +453,29 @@ describe("publish", () => {
       }),
     );
 
-    await expect(publish(["alice/demo@1.0.0", "--path", dir])).rejects.toThrow(
-      /doesn't exist yet -- pass --name/,
-    );
+    const error = await publish(["alice/demo@1.0.0", "--path", dir]).catch((e: unknown) => e);
+    expect((error as Error).message).toMatch(/doesn't exist yet -- pass --name/);
+    // A missing flag is exit 2, not the general 1 it used to be (ahood-cli#255).
+    expect(exitCodeFor(error)).toBe(2);
     expect(uploadCalled).not.toHaveBeenCalled();
+  });
+
+  it("exits 2 when the folder has no root doc, with or without --kind, before any request (ahood-cli#255)", async () => {
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      throw new Error(`unexpected fetch: ${String(input)}`);
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    writeFileSync(join(dir, "notes.txt"), "not a root doc");
+
+    const inferred = await publish(["alice/demo@1.0.0", "--path", dir]).catch((e: unknown) => e);
+    expect((inferred as Error).message).toMatch(/^No SKILL\.md.* found at /);
+    expect(exitCodeFor(inferred)).toBe(2);
+
+    const explicit = await publish(["alice/demo@1.0.0", "--path", dir, "--kind", "agent"]).catch((e: unknown) => e);
+    expect((explicit as Error).message).toMatch(/^No AGENT\.md found at /);
+    expect(exitCodeFor(explicit)).toBe(2);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("publishes an agent when the folder contains only AGENT.md, inferring --kind automatically", async () => {
@@ -610,7 +627,9 @@ describe("publish", () => {
     writeFileSync(join(dir, "SKILL.md"), "# demo");
     writeFileSync(join(dir, "AGENT.md"), "# demo agent");
     writeFileSync(join(dir, "server.json"), JSON.stringify({ name: "n", description: "d", remotes: [{ url: "https://x.test" }] }));
-    await expect(publish([`alice/demo@1.0.0`, "--path", dir])).rejects.toThrow(/Multiple root files found/);
+    const error = await publish([`alice/demo@1.0.0`, "--path", dir]).catch((e: unknown) => e);
+    expect((error as Error).message).toMatch(/Multiple root files found/);
+    expect(exitCodeFor(error)).toBe(2);
   });
 
   it("publishes successfully when --kind mcp is passed explicitly and server.json is present, even alongside SKILL.md", async () => {
@@ -1014,7 +1033,7 @@ describe("publish", () => {
       });
     });
 
-    it("emits a single {error} JSON object on stdout and preserves the exit-relevant error on a rejected publish", async () => {
+    it("prints nothing itself on a rejected publish, leaving the error document to main()", async () => {
       writeFileSync(join(dir, "SKILL.md"), "# demo");
       vi.stubGlobal(
         "fetch",
@@ -1045,27 +1064,25 @@ describe("publish", () => {
         /Publish failed: Archive could not be extracted/,
       );
 
-      expect(logSpy).toHaveBeenCalledTimes(1);
-      const [line] = logSpy.mock.calls[0] as [string];
-      const parsed = JSON.parse(line);
-      expect(parsed.error).toMatch(/Publish failed: Archive could not be extracted/);
+      // ahood-cli#251: publish throws like every other command and main()'s
+      // catch writes the one {error, exit_code} document (asserted end to end
+      // in json-contract.test.ts). Printing its own here as well would put
+      // two documents on stdout.
+      expect(logSpy).not.toHaveBeenCalled();
     });
 
-    it("emits a single {error} JSON object for a client-side validation failure (bad --version), before any network call", async () => {
+    it("prints nothing itself for a client-side validation failure (bad version), before any network call", async () => {
       writeFileSync(join(dir, "SKILL.md"), "# demo");
       const fetchMock = vi.fn();
       vi.stubGlobal("fetch", fetchMock);
       const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
 
       await expect(
-        publish([dir, "--owner", "alice", "--slug", "demo", "--version", "not-semver", "--json"]),
+        publish(["alice/demo@not-semver", "--path", dir, "--json"]),
       ).rejects.toThrow(/must be a semver/);
 
       expect(fetchMock).not.toHaveBeenCalled();
-      expect(logSpy).toHaveBeenCalledTimes(1);
-      const [line] = logSpy.mock.calls[0] as [string];
-      const parsed = JSON.parse(line);
-      expect(parsed.error).toMatch(/must be a semver/);
+      expect(logSpy).not.toHaveBeenCalled();
     });
   });
 });

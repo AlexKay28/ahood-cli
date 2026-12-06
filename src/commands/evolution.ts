@@ -3,7 +3,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ApiError, apiJson } from "../http.js";
 import { confirmYesNo, isInteractive } from "../confirm.js";
-import { flagValue, unrecognizedArgs } from "../flags.js";
+import { flagValue, unrecognizedArgs, YES_FLAGS } from "../flags.js";
+import { evolutionUsage, usageLine } from "../help.js";
+import { assertJsonHasConsent } from "../json-output.js";
 import { parseOwnerSkill } from "../spec.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
@@ -18,13 +20,13 @@ import { listOwnSkills } from "./list.js";
 //   POST      /api/v1/me/status                            per-artifact evolution state
 //   GET       /api/v1/enhancements/artifacts/{id}/trend    13-week trend (session-only today)
 
-const USAGE =
-  "Usage: ahood evolution [enable <owner/slug> [--give-consent] | disable <owner/slug> | mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes] | auto-enroll on|off [--give-consent]] [--json]";
-const ENABLE_USAGE = "Usage: ahood evolution enable <owner/slug> [--give-consent] [--json]";
-const DISABLE_USAGE = "Usage: ahood evolution disable <owner/slug> [--json]";
-const MODE_USAGE = "Usage: ahood evolution mode <owner/slug> [--promotion review|automatic] [--probes off|shadow|gate] [--yes] [--json]";
-const AUTO_ENROLL_USAGE = "Usage: ahood evolution auto-enroll on|off [--give-consent] [--json]";
-const LIST_USAGE = "Usage: ahood evolution [--json]";
+// Read from help.ts, like every registry verb's usage (ahood-cli#250/#280).
+const USAGE = usageLine("evolution");
+const ENABLE_USAGE = evolutionUsage("enable");
+const DISABLE_USAGE = evolutionUsage("disable");
+const MODE_USAGE = evolutionUsage("mode");
+const AUTO_ENROLL_USAGE = evolutionUsage("auto-enroll");
+const LIST_USAGE = evolutionUsage();
 
 const PROMOTIONS = ["review", "automatic"] as const;
 const PROBES = ["off", "shadow", "gate"] as const;
@@ -111,7 +113,9 @@ async function readPolicy(owner: string, skill: string): Promise<PolicyBody> {
 
 function oneRef(args: string[], usage: string, bools: string[], values: string[]): string {
   const rest = unrecognizedArgs(args, bools, values);
-  const unknown = rest.find((a) => a.startsWith("--"));
+  // A single-dash token is a flag too (ahood-cli#260): `<owner/slug>` never
+  // starts with "-", so `-x` is refused rather than read as the ref.
+  const unknown = rest.find((a) => a.startsWith("-"));
   if (unknown) throw new UsageError(`Unknown flag: ${unknown}\n${usage}`);
   if (rest.length !== 1) throw new UsageError(usage);
   return rest[0];
@@ -159,7 +163,8 @@ function enumFlag<T extends string>(args: string[], flag: string, allowed: reado
 
 async function mode(args: string[]): Promise<void> {
   const json = args.includes("--json");
-  const ref = oneRef(args, MODE_USAGE, ["--json", "--yes"], ["--promotion", "--probes"]);
+  const ref = oneRef(args, MODE_USAGE, ["--json", ...YES_FLAGS], ["--promotion", "--probes"]);
+  const yes = YES_FLAGS.some((f) => args.includes(f));
   const { owner, skill } = parseOwnerSkill(ref, MODE_USAGE);
   const promotion = enumFlag(args, "--promotion", PROMOTIONS);
   const probes = enumFlag(args, "--probes", PROBES);
@@ -169,7 +174,10 @@ async function mode(args: string[]): Promise<void> {
     emit(json, { artifact: ref, ...policy }, describePolicy(ref, policy));
     return;
   }
-  if (promotion === "automatic" && !args.includes("--yes")) {
+  if (promotion === "automatic" && !yes) {
+    // --json never prompts (ahood-cli#251): its consent is --yes or nothing,
+    // refused here before any request.
+    assertJsonHasConsent(json, yes, MODE_USAGE);
     // Automatic publishes new versions with nobody reviewing them: say so and ask.
     if (!isInteractive()) {
       throw new UsageError(`--promotion automatic publishes new versions without your review; pass --yes to confirm.\n${MODE_USAGE}`);
@@ -199,7 +207,7 @@ async function mode(args: string[]): Promise<void> {
 async function autoEnroll(args: string[]): Promise<void> {
   const json = args.includes("--json");
   const rest = unrecognizedArgs(args, ["--json", "--give-consent"], []);
-  const unknown = rest.find((a) => a.startsWith("--"));
+  const unknown = rest.find((a) => a.startsWith("-"));
   if (unknown) throw new UsageError(`Unknown flag: ${unknown}\n${AUTO_ENROLL_USAGE}`);
   if (rest.length !== 1 || (rest[0] !== "on" && rest[0] !== "off")) throw new UsageError(AUTO_ENROLL_USAGE);
   const wanted = rest[0] === "on";

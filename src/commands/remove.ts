@@ -1,14 +1,16 @@
 import { existsSync, rmdirSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { confirm } from "../confirm.js";
+import { assertJsonHasConsent, printJson } from "../json-output.js";
 import { readLockfile, removeLockfileEntry, withLock, writeJsonFileAtomic, type LockEntry } from "../lockfile.js";
 import {
   LOCKFILE_PATH, parseOwnerSkill, skillDir, agentPath, docPath, pinnedFilePath, MCP_CONFIG_PATH,
   SKILLS_ROOT, AGENTS_ROOT, DOCS_ROOT, LOOPS_ROOT,
 } from "../spec.js";
 import { readMcpConfig, matchesMcpConfigHash } from "./add.js";
-import { UsageError } from "../usage-error.js";
+import { parseArgs, YES_FLAGS } from "../flags.js";
 import { forgetInstallOrWarn } from "../installed.js";
+import { NotInstalledError } from "../not-installed-error.js";
 import {
   assertKind,
   ensureRemoteKind,
@@ -19,6 +21,7 @@ import {
   strictKind,
   type KindScope,
 } from "../kinds.js";
+import { usageLine } from "../help.js";
 
 // `ahood agent remove` / `ahood mcp remove` (ahood-cli#172): decide whether
 // this install really is the scope's kind BEFORE the prompt and every delete
@@ -46,7 +49,6 @@ async function assertInstalledKind(scope: KindScope, owner: string, skill: strin
   }
 }
 
-const USAGE = "Usage: ahood skill remove <owner>/<skill> [--yes]";
 
 // Only a kind's own root (.claude/skills, agents, docs, loops) -- never
 // .claude itself -- and rmdirSync refuses a non-empty directory anyway.
@@ -61,10 +63,14 @@ function removeIfEmptyKindRoot(path: string): void {
 }
 
 export async function remove(args: string[], scope?: KindScope): Promise<void> {
-  const spec = args[0];
-  if (!spec) throw new UsageError(USAGE);
-  const yes = args.includes("--yes");
-  const { owner, skill } = parseOwnerSkill(spec, USAGE);
+  const USAGE = usageLine(scope?.noun ?? "skill", "remove");
+  // Any order (ahood-cli#260): `remove --yes a/b` used to exit 2 -- it read
+  // args[0] as the spec -- while `unpublish --yes a/b` went through.
+  const parsed = parseArgs(args, { usage: USAGE, booleans: [...YES_FLAGS, "--json"], min: 1, max: 1 });
+  const yes = parsed.has(...YES_FLAGS);
+  const jsonOutput = parsed.has("--json");
+  assertJsonHasConsent(jsonOutput, yes, USAGE);
+  const { owner, skill } = parseOwnerSkill(parsed.positionals[0], USAGE);
   const key = `${owner}/${skill}`;
 
   // Flat owner@skill directory (see skillDir's comment in spec.ts) -- no
@@ -93,9 +99,9 @@ export async function remove(args: string[], scope?: KindScope): Promise<void> {
     !dirExisted && !agentExisted && !pinnedFileExisted && !isPinnedFileKind(lockEntry?.kind) && hadLockfileEntry;
 
   if (!dirExisted && !agentExisted && !pinnedFileExisted && !hadLockfileEntry) {
-    console.error(`${key} was not installed -- nothing to remove.`);
-    process.exitCode = 1;
-    return;
+    // Thrown rather than printed with exitCode = 1, so it shares one exit
+    // code with pin and update's "not installed" (ahood-cli#255).
+    throw new NotInstalledError(`${key} was not installed -- nothing to remove.`);
   }
 
   if (scope && strictKind(scope) !== undefined) await assertInstalledKind(scope, owner, skill, lockEntry);
@@ -215,7 +221,12 @@ export async function remove(args: string[], scope?: KindScope): Promise<void> {
   removeLockfileEntry(LOCKFILE_PATH, key);
   forgetInstallOrWarn(owner, skill);
 
+  // What became of the .mcp.json entry, for --json (ahood-cli#251): the two
+  // warnings below are the only notice that an entry -- and the secret in it
+  // -- outlived a "removed", and a caller reading stdout must not miss it.
+  let mcpEntry: "none" | "removed" | "left" | "unchecked" = removedMcpEntry ? "removed" : "none";
   if (mcpConfigUnreadable !== undefined && (lockEntry?.mcp_config_hash !== undefined || hadNoOnDiskFootprint)) {
+    mcpEntry = "unchecked";
     // Two independent pieces of evidence, because mcp_config_hash alone is
     // not sufficient: it is absent for any mcp entry installed before that
     // field existed, and for such a legacy pin the unreadable read also
@@ -249,6 +260,7 @@ export async function remove(args: string[], scope?: KindScope): Promise<void> {
         ` Fix the file, then delete the "${skill}" entry from mcpServers by hand.`,
     );
   } else if (mcpEntryPresent && !removedMcpEntry) {
+    mcpEntry = "left";
     console.warn(
       `WARNING: ${key} still has an entry in ${MCP_CONFIG_PATH} (which may contain secrets you entered)` +
         (mcpEntryModified ? " -- it appears to have been modified since install" : "") +
@@ -256,5 +268,9 @@ export async function remove(args: string[], scope?: KindScope): Promise<void> {
     );
   }
 
+  if (jsonOutput) {
+    printJson({ owner, skill, removed: true, mcp_entry: mcpEntry });
+    return;
+  }
   console.log(removedMcpEntry ? `Removed ${key} (including its ${MCP_CONFIG_PATH} entry)` : `Removed ${key}`);
 }
