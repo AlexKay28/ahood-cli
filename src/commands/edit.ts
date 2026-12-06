@@ -4,6 +4,7 @@ import { parseOwnerSkill, validateExternalUrl } from "../spec.js";
 import { UsageError } from "../usage-error.js";
 import { ensureRemoteKind, type KindScope } from "../kinds.js";
 import { usageLine } from "../help.js";
+import { printJson } from "../json-output.js";
 
 type UpdateResponse = {
   slug: string;
@@ -31,8 +32,7 @@ export async function edit(args: string[], scope?: KindScope): Promise<void> {
   const USAGE = usageLine(scope?.noun ?? "skill", "edit");
   // An undeclared flag is refused rather than dropped: `--visiblity public`
   // next to a valid --tagline used to PATCH the tagline alone and exit 0, so
-  // the skill stayed private with nothing to say so (ahood-cli#260). --json is
-  // tolerated, not implemented (ahood-cli#251).
+  // the skill stayed private with nothing to say so (ahood-cli#260).
   const parsed = parseArgs(args, {
     usage: USAGE,
     booleans: ["--json"],
@@ -83,8 +83,16 @@ export async function edit(args: string[], scope?: KindScope): Promise<void> {
     },
   );
 
-  console.log(`Updated ${owner}/${updated.slug}: tagline=${JSON.stringify(updated.tagline)}, license=${JSON.stringify(updated.license)}, visibility=${updated.visibility}, tags=[${updated.tags.join(", ")}]`);
+  // tags_warning is warned about in both modes: stderr is the human channel
+  // under --json too, and the field itself is in the document.
   if (updated.tags_warning) {
     console.warn(`WARNING: ${updated.tags_warning}`);
   }
+  if (parsed.has("--json")) {
+    // The PATCH response as the registry returned it (ahood-cli#251), plus the
+    // owner/skill the caller addressed -- the response carries only the slug.
+    printJson({ owner, skill, ...updated });
+    return;
+  }
+  console.log(`Updated ${owner}/${updated.slug}: tagline=${JSON.stringify(updated.tagline)}, license=${JSON.stringify(updated.license)}, visibility=${updated.visibility}, tags=[${updated.tags.join(", ")}]`);
 }

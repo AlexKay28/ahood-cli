@@ -4,6 +4,7 @@ import { parseOwnerSkill } from "../spec.js";
 import { UsageError } from "../usage-error.js";
 import { ensureRemoteKind, type KindScope } from "../kinds.js";
 import { usageLine } from "../help.js";
+import { printJson } from "../json-output.js";
 
 // These are skill-entity verbs (reached as `ahood skill share`/`ahood skill
 // unshare`, registered in SKILL_COMMANDS in index.ts), not group verbs --
@@ -29,6 +30,10 @@ export async function share(args: string[], scope?: KindScope): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ group_slug: groupSlug }),
   });
+  if (parsed.has("--json")) {
+    printJson({ owner, skill, group: groupSlug, shared: true });
+    return;
+  }
   console.log(`Shared ${owner}/${skill} with ${groupSlug}.`);
 }
 
@@ -44,5 +49,9 @@ export async function unshare(args: string[], scope?: KindScope): Promise<void> 
     `/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}/share/${encodeURIComponent(groupSlug)}`,
     { method: "DELETE" },
   );
+  if (parsed.has("--json")) {
+    printJson({ owner, skill, group: groupSlug, shared: false });
+    return;
+  }
   console.log(`Unshared ${owner}/${skill} from ${groupSlug}.`);
 }
