@@ -1,5 +1,5 @@
 import { getApiUrl } from "./config.js";
-import { LEGACY_TOKEN_ENV, resolveToken, resolveTokenWithSource, TOKEN_ENV } from "./credentials.js";
+import { resolveToken, resolveTokenWithSource, TOKEN_ENV } from "./credentials.js";
 import { sanitizeForTerminal } from "./terminal-safe.js";
 import { CLI_NAME, CLI_VERSION } from "./version.js";
 
@@ -358,7 +358,7 @@ export async function apiJson<T>(path: string, init: RequestInit = {}): Promise<
     const message =
       source === undefined
         ? NO_ACCOUNT_MESSAGE
-        : source === TOKEN_ENV || source === LEGACY_TOKEN_ENV
+        : source === TOKEN_ENV
           ? "AHOOD_TOKEN was rejected (expired or revoked)."
           : "Your ahood login has expired or was revoked. Run `ahood login` again.";
     throw new ApiError(401, message);

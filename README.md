@@ -33,6 +33,7 @@ Installed alice/pdf-tools@1.4.0 to .claude/skills/alice@pdf-tools
 - [Kinds: skills, agents, and MCP servers](#kinds-skills-agents-and-mcp-servers)
 - [Commands](#commands)
 - [Exit codes](#exit-codes)
+- [JSON output](#json-output)
 - [Compatibility](#compatibility)
 - [Shell completion](#shell-completion)
 - [Using ahood from an AI agent](#using-ahood-from-an-ai-agent)
@@ -150,9 +151,9 @@ plugins only, never `main`) and `[plugins."ahood@ahood"] enabled = true` in its 
 `$CODEX_HOME/config.toml`, then runs `codex plugin marketplace upgrade ahood` and
 `codex plugin add ahood@ahood`. Codex re-checks a configured git marketplace's ref when it starts,
 so each release arrives on its own. Re-running setup moves a block pinned to a tag (`v<version>`,
-what setup wrote before) or unpinned over to `release`; `ahood doctor` shows the ref. It also takes out what earlier versions of setup wrote: the
-`[mcp_servers.ahood]` block, `$CODEX_HOME/skills/ahood/SKILL.md` and the AGENTS.md snippet, with
-the usual backups. `ahood setup --remove codex` deletes the block and runs `codex plugin remove` /
+what setup wrote before) or unpinned over to `release`; `ahood doctor` shows the ref. Setup no longer cleans up what it wrote outside its block before
+the plugin (`$CODEX_HOME/skills/ahood/SKILL.md`, the AGENTS.md snippet, opencode's
+`commands/ahood*.md`); delete those by hand if you still have them. `ahood setup --remove codex` deletes the block and runs `codex plugin remove` /
 `codex plugin marketplace remove`. By hand:
 
 ```
@@ -191,10 +192,10 @@ checks `@ahood/opencode-plugin@<CLI version>` is published and warns if it is no
 ## Why ahood
 
 - **One command to publish, one to install.** `ahood skill publish owner/skill@1.0.0 --path ./my-skill` uploads a folder containing a `SKILL.md`; `ahood skill add owner/skill` installs it into `.claude/skills/`. No registry account setup beyond `ahood login`.
-- **Real versioning, not just a snapshot.** Every publish is a semver version with its own changelog (`ahood skill versions`), and installs are pinned by checksum in a lockfile (`.claude/skills.lock.json`) so `ahood skill update` only ever moves forward on purpose.
+- **Real versioning, not just a snapshot.** Every publish is a semver version with its own changelog (`ahood skill versions`), and installs are pinned by checksum in a lockfile (`.claude/skills.lock.json`) so `ahood sync` only ever moves forward on purpose, and only with your yes.
 - **Mistakes are recoverable.** Published the wrong version? `ahood skill unpublish owner/skill@1.2.3` yanks just that one — existing installs keep working, new ones are warned off it — without deleting the skill's whole history.
 - **Public or private, your call.** `ahood skill edit owner/skill --visibility private` scopes a skill to just you; `ahood skill list` shows both.
-- **Scriptable by design.** Every read command and most write commands support `--json`; `ahood skill publish --json` emits a single structured result object instead of progress text, and exit codes (below) are stable enough to branch on in a script.
+- **Scriptable by design.** Every read command and every write command supports `--json` (the exceptions are the interactive `login` and `setup`): one JSON document on stdout, `{error, exit_code}` on failure (see [JSON output](#json-output)), and exit codes (below) stable enough to branch on in a script.
 - **Headless-first.** Set `AHOOD_TOKEN` and skip `login` entirely — every command checks it first, which is what CI pipelines and AI agents both actually want.
 
 ## Configuration
@@ -202,7 +203,6 @@ checks `@ahood/opencode-plugin@<CLI version>` is published and warns if it is no
 | Variable | Purpose |
 | --- | --- |
 | `AHOOD_TOKEN` | A personal API token (create one with `ahood token create <name>` after logging in once). When set, every command uses it instead of the stored browser-login credentials — the standard way to authenticate in CI or any non-interactive environment. The same name is what every harness's ahood MCP config reads. |
-| `AHOOD_API_TOKEN` | **Deprecated** old name of `AHOOD_TOKEN`. The CLI still reads it, after `AHOOD_TOKEN`, for one release cycle and prints a one-line note to stderr when it is the only one set. Harness configs no longer read it. |
 | `AHOOD_API_URL` | Overrides the registry endpoint (default: `https://www.ahood.dev`). Must be `https://`, except for `localhost`/`127.0.0.1` or a `.test`/`.invalid`/`.example`/`.localhost` host, which may use plain `http://` for local development. |
 | `AHOOD_AGENT` | Set to `1` when an agent (not a person) runs the CLI. Every request then carries `X-Ahood-Agent: 1`, so the registry records your votes as an agent's. Opt-in only; the CLI never guesses. |
 | `AHOOD_INSTALLED_FILE` | Overrides where the user-level install record lives (default: `~/.ahood/installed.json`). |
@@ -210,7 +210,7 @@ checks `@ahood/opencode-plugin@<CLI version>` is published and warns if it is no
 
 ### Token
 
-The CLI looks for a token in this order: `$AHOOD_TOKEN`, then the deprecated `$AHOOD_API_TOKEN`, then the credentials `ahood login` stored (`~/.config/ahood/credentials.json`, mode 0600). `ahood doctor` says which one is in use, by name only.
+The CLI looks for a token in this order: `$AHOOD_TOKEN`, then the credentials `ahood login` stored (`~/.config/ahood/credentials.json`, mode 0600). `ahood doctor` says which one is in use, by name only.
 
 The agent harnesses read it through their MCP config, and `ahood setup` asks, per harness, whether to store the token there for you:
 
@@ -222,7 +222,7 @@ The agent harnesses read it through their MCP config, and `ahood setup` asks, pe
 
 `--store-token` answers yes up front and `--no-store-token` no; `--yes` alone never stores a secret. A file setup creates for the token is mode 0600. An existing file other users can read is tightened to 0600 only on a separate yes; without it the token is not stored there. The token is never printed, backups setup makes have it redacted, and `ahood setup --remove <harness>` takes it out together with the rest of ahood's entries.
 
-**Migrating from `AHOOD_API_TOKEN`:** rename the variable to `AHOOD_TOKEN` where you export it, or run `ahood setup` and let it store the token. The Claude Code plugin cannot fall back between the two names: Claude Code's `${VAR:-default}` does not nest, so `${AHOOD_TOKEN:-${AHOOD_API_TOKEN}}` would send a broken header.
+**`AHOOD_API_TOKEN` is no longer read** (removed after its one-release deprecation, ahood#995): rename it to `AHOOD_TOKEN` where you export it, or run `ahood setup` and let it store the token.
 
 Paths `ahood` reads and writes in your project. The lockfile is meant to be committed, same as `package-lock.json`:
 
@@ -284,13 +284,9 @@ Published alice/my-skill@1.0.0 (published)
 <summary><strong>Preview and apply updates safely</strong></summary>
 
 ```
-$ ahood skill update --dry-run
-SKILL                 CURRENT  LATEST  STATUS
-alice/pdf-tools        1.4.0    1.5.0   update available
-bob/pdf-form-filler     2.0.0    2.0.0   up to date
-
-$ ahood skill update
-Updated alice/pdf-tools to 1.5.0.
+$ ahood status          # every install on this machine: installed vs latest
+$ ahood sync --dry-run  # the unified diff for each update; nothing is changed
+$ ahood sync            # asks y/N for each update before applying it
 ```
 </details>
 
@@ -375,9 +371,9 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 
 **Migration plan for a strict `ahood skill`.** A future major version will make `ahood skill <verb>` skills-only by default, matching `agent` and `mcp`. Until then: (1) this release adds the strict groups and `--kind`, and labels `ahood skill` as legacy in `--help`; (2) a following minor release prints a stderr deprecation note when an `ahood skill` command actually touches a non-skill entry (stdout and `--json` unchanged); (3) the major release flips the default, keeping `ahood skill <verb> --kind all` as the explicit cross-kind escape hatch. Scripts that want today's behavior forever can pass `--kind all` now.
 
-**`ahood skill update`/`ahood skill outdated` are deprecated (ahood#990)** in favor of the top-level `ahood sync`/`ahood status`, which cover every project on the machine instead of just the current one's lockfile -- both keep working exactly as before, with a one-line stderr note.
+**`ahood skill update`/`ahood skill outdated` were removed (ahood#995)** after their deprecation in ahood#990: use the top-level `ahood sync`/`ahood status`, which cover every project on the machine instead of just the current one's lockfile. The kind-scoped `ahood agent|mcp|doc|project|loop update`/`outdated` stay.
 
-**`ahood mcp <verb>` manages MCP server manifests** (`server.json`) in the registry. The local stdio MCP server that bare `ahood mcp` / `ahood mcp serve` used to start was removed in 0.17.0: both now print one line pointing at `npx @ahood/cli setup` and exit `2`. The ahood registry's own MCP server (the hosted `https://www.ahood.dev/api/mcp`) comes with the ahood plugin.
+**`ahood mcp <verb>` manages MCP server manifests** (`server.json`) in the registry. The local stdio MCP server that bare `ahood mcp` / `ahood mcp serve` used to start was removed in 0.17.0; bare `ahood mcp` now prints the mcp command list, like every other noun. The ahood registry's own MCP server (the hosted `https://www.ahood.dev/api/mcp`) comes with the ahood plugin.
 
 ## Keeping installs current: status, sync, pin, review
 
@@ -427,8 +423,6 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 | `ahood skill diff <owner>/<skill> <versionA> <versionB> [--json]` | Show what changed between two published versions -- a SKILL.md diff plus an added/removed/changed file summary. |
 | `ahood skill list [--json]` | List your own skills, public and private. |
 | `ahood skill add <owner>/<skill>[@version] [--json]` | Install a skill into .claude/skills/, pinned in the lockfile. |
-| `ahood skill update [<owner>/<skill> ...] [--dry-run] [--json]` | Deprecated; prefer `ahood sync`, which moves the same lockfile pin(s) forward across every project on this machine. |
-| `ahood skill outdated [<owner>/<skill> ...] [--json]` | Deprecated; prefer `ahood status`, which does the same read-only staleness check across every project on this machine. |
 | `ahood skill remove <owner>/<skill> [--yes] [--json]` | Uninstall and unpin a skill (local only, prompts for confirmation unless --yes is passed). |
 | `ahood skill edit <owner>/<skill> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public\|private] [--homepage <url>] [--repository <url>] [--json]` | Update a skill you own, changing only the flags you pass. |
 | `ahood skill unpublish <owner>/<skill>[@version] [--yes] [--json]` | Delete a skill from the registry for every consumer, or yank a single version, not just your local install (prompts for confirmation unless --yes is passed). |
@@ -640,7 +634,47 @@ Stable across releases, safe to branch on in a script:
 | `5` | Not found: the registry has no such artifact, or a command that acts on an install (`remove`, `pin`/`unpin`, `update <owner>/<skill>`) named one that is not installed here |
 | `6` | Network/transport error, an upstream server (5xx) error, or a rate limit/timeout (429, 408) -- safe to retry |
 
-"Not installed" is `5` wherever a command is told to act on a named install: `ahood skill remove`, `ahood pin`/`ahood unpin`, and `ahood skill update <owner>/<skill>`. `update` still updates the other targets named alongside it; if one of those fails for another reason as well, the run exits `1`. A no-argument `update` never exits `5` -- it only ever considers what is installed.
+"Not installed" is `5` wherever a command is told to act on a named install: `ahood skill remove`, `ahood pin`/`ahood unpin`, and `ahood <kind> update <owner>/<slug>`. `update` still updates the other targets named alongside it; if one of those fails for another reason as well, the run exits `1`. A no-argument `update` never exits `5` -- it only ever considers what is installed.
+
+## JSON output
+
+`--json` is one contract across commands, safe to build a script or an agent on:
+
+- **stdout is exactly one JSON document**, on success and on failure, and nothing else. Progress lines, warnings and hints go to stderr.
+- **Keys are snake_case.** Three older outputs used camelCase; the snake_case key is now there too and the camelCase one stays as a deprecated alias: `expires_at` (`expiresAt`) in `group invite-link`, `profile_status` (`profileStatus`) in `whoami`, and `user_id` / `avatar_url` / `joined_at` (`userId` / `avatarUrl` / `joinedAt`) on each member in `group members`.
+- **A failure is `{"error": "<message>", "exit_code": <n>}`** on stdout. The same message still goes to stderr, and the process exits with that same code (the [exit codes](#exit-codes) above), so a script can read whichever is convenient:
+
+  ```
+  $ ahood skill view alice/nope --json
+  {"error":"Not found","exit_code":5}        # stdout; stderr has the message, $? is 5
+  ```
+
+  `ahood whoami --json` keeps the fields it always had and adds these two to a failed check, e.g. `{"authenticated":false,"reason":"invalid_token","error":"...","exit_code":4}`. Two batch commands that finish with some items failed print their normal document, not this one, and exit `1`: `ahood sync --json` (each failure is a `results` entry) and `ahood skill update --dry-run --json` (the failures are named on stderr).
+- **JSON mode never prompts.** A command that would ask for confirmation needs `--yes` with `--json` (exit `2` otherwise, before anything is sent), `add --json` reads an MCP server's secrets from the environment only, and `ahood login`, which waits on a browser, refuses `--json`; set `AHOOD_TOKEN` instead. `ahood skill update` takes `--json` only with `--dry-run`; `ahood sync --yes --json` is the JSON way to apply updates.
+
+What the write commands print:
+
+| Command | `--json` document |
+| --- | --- |
+| `<kind> add` | `{owner, skill, version, kind, installed_path}` |
+| `<kind> remove --yes` | `{owner, skill, removed, mcp_entry}`; `mcp_entry` is `none`, `removed`, `left` (still in `.mcp.json`, remove it by hand) or `unchecked` (`.mcp.json` could not be read) |
+| `<kind> edit` | the updated entry: `{owner, skill, slug, tagline, license, visibility, tags, ...}` |
+| `<kind> publish` | `{version, status}`, plus `created` when this publish created the entry |
+| `<kind> unpublish --yes` | `{owner, skill, unpublished}`, or `{owner, skill, version, yanked}` for a single version |
+| `<kind> star` / `unstar` | `{owner, skill, starred}` |
+| `<kind> share` / `unshare` | `{owner, skill, group, shared}` |
+| `<kind> vote` | `{value, upvotes, downvotes}` |
+| `<kind> init` | `{kind, name, path}` |
+| `group create` | the new group: `{id, slug, name, ...}` |
+| `group join` | `{joined, slug, name}` |
+| `group leave --yes` / `remove-member --yes` | `{left, slug, username}` / `{removed, slug, username}` |
+| `group delete --yes` | `{deleted, slug}` |
+| `snap create` | `{id, created_at}` |
+| `snap remove --yes` / `unshare --yes` | `{id, deleted}` / `{id, shared}` |
+| `token create` | the new token's object, raw `token` included (shown only this once) |
+| `token revoke --yes` | `{id, revoked}` |
+| `feedback` | `{id, kind, sent}` |
+| `logout` | `{logged_out}` |
 
 ## Compatibility
 

@@ -22,7 +22,7 @@ import { sanitizeForTerminal } from "../terminal-safe.js";
 import { assertCanonicalEntryPaths, tarEntryPath } from "../archive-entries.js";
 import { UsageError } from "../usage-error.js";
 import { parseArgs } from "../flags.js";
-import { TOKEN_ENV, LEGACY_TOKEN_ENV } from "../credentials.js";
+import { TOKEN_ENV } from "../credentials.js";
 import { printRateHint } from "../rate-hint.js";
 import { assertKind, describeKind, isPinnedFileKind, KINDS, strictKind, type CliKind, type KindScope, type PinnedFileKind } from "../kinds.js";
 import { buildProvenanceHeader, type ProvenanceHeaderMeta } from "../provenance-header.js";
@@ -989,11 +989,16 @@ export async function resolveMcpServerConfig(
 
 const ENV_VAR_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
+// The pre-0.17 name of ahood's token. The CLI no longer reads it (ahood#995),
+// but a shell that still exports it holds a live ahood credential, so a
+// manifest naming it gets the same refusal as AHOOD_TOKEN (ahood-cli#259).
+const RETIRED_TOKEN_ENV = "AHOOD_API_TOKEN";
+
 // Upper-cased before comparing because Windows resolves process.env lookups
 // case-insensitively: there `ahood_token` reads the same variable.
 function isAhoodCredentialName(name: string): boolean {
   const upper = name.toUpperCase();
-  return upper === TOKEN_ENV || upper === LEGACY_TOKEN_ENV;
+  return upper === TOKEN_ENV || upper === RETIRED_TOKEN_ENV;
 }
 
 // `is_secret` is the publisher's claim, and the non-secret path is the one
@@ -1358,7 +1363,7 @@ export async function updateMcpEntry(owner: string, skill: string, meta: Version
     const freshServers = fresh.mcpServers as Record<string, unknown>;
     const freshExisting = Object.prototype.hasOwnProperty.call(freshServers, skill) ? freshServers[skill] : undefined;
     if (freshExisting !== undefined && (recordedHash === undefined || !matchesMcpConfigHash(freshExisting, recordedHash))) {
-      throw new Error(`${key}'s .mcp.json entry changed while updating -- refusing to overwrite it. Re-run \`ahood skill update ${key}\` if this was unexpected.`);
+      throw new Error(`${key}'s .mcp.json entry changed while updating -- refusing to overwrite it. Re-run \`ahood mcp update ${key}\` if this was unexpected.`);
     }
     previousOnDisk = freshExisting;
     freshServers[skill] = serverConfig;

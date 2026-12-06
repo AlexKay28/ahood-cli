@@ -61,15 +61,15 @@ async function pollVersionStatus(owner: string, skill: string, version: string):
   );
 }
 
-// The legacy `or:` form carries the same noun and per-kind placeholder as the
-// primary line, both read from help.ts (ahood-cli#280).
+// The noun and per-kind placeholder are read from help.ts (ahood-cli#280).
 function publishUsage(scope?: KindScope): string {
-  const noun = scope?.noun ?? "skill";
-  const primary = usageLine(noun, "publish");
-  const placeholder = /<owner>\/<([^>]+)>@/.exec(primary)?.[1] ?? "skill";
-  return `${primary}
-   or: ahood ${noun} publish <path> --owner <owner> --slug <${placeholder}> --version <x.y.z> [--json]`;
+  return usageLine(scope?.noun ?? "skill", "publish");
 }
+
+// ahood#995: the flags of the removed `<path> --owner <owner> --slug <skill>
+// --version <x.y.z>` form (deprecated in ahood#990). Refused by name rather
+// than ignored, so `--owner bob` can never be silently dropped.
+const REMOVED_PUBLISH_FLAGS = ["--owner", "--slug", "--version"];
 
 // Matched by ENTRY NAME at every depth, not by path prefix, so a nested
 // `vendor/thing/.git` is skipped the same as a top-level one. Not a
@@ -283,7 +283,7 @@ async function tarGzDirectory(dir: string, rootDocName?: string): Promise<Buffer
 }
 
 const PUBLISH_VALUE_FLAGS = [
-  "--path", "--owner", "--slug", "--version", "--name", "--tagline", "--tags", "--license",
+  "--path", "--name", "--tagline", "--tags", "--license",
   "--homepage", "--repository", "--kind", "--changelog", "--visibility",
 ];
 
@@ -302,6 +302,13 @@ function parsePublishArgs(args: string[], USAGE: string): {
   changelog?: string;
   visibility?: Visibility;
 } {
+  const removed = REMOVED_PUBLISH_FLAGS.filter((f) => args.some((a) => a === f || a.startsWith(`${f}=`)));
+  if (removed.length > 0) {
+    throw new UsageError(
+      `${removed.join(", ")}: the \`<path> --owner <owner> --slug <skill> --version <x.y.z>\` publish form was removed. ` +
+        `Use \`ahood skill publish <owner>/<skill>@<version> [--path <dir>]\` instead.\n${USAGE}`,
+    );
+  }
   // Every flag publish reads is declared here and nothing else gets through
   // (ahood-cli#260): `publish a/b@1.0.0 --visiblity public` used to publish
   // with the visibility flag dropped, i.e. private, at exit 0.
@@ -312,9 +319,6 @@ function parsePublishArgs(args: string[], USAGE: string): {
     max: 1,
   });
   const pathFlag = flags.value("--path");
-  let owner = flags.value("--owner");
-  let skill = flags.value("--slug");
-  let version = flags.value("--version");
   const name = flags.value("--name");
   const tagline = flags.value("--tagline");
   const tags = flags.value("--tags");
@@ -327,35 +331,16 @@ function parsePublishArgs(args: string[], USAGE: string): {
   if (visibility !== undefined && visibility !== "public" && visibility !== "private") {
     throw new UsageError(`--visibility must be "public" or "private" (got "${visibility}").\n${USAGE}`);
   }
-  let legacyPath: string | undefined;
 
-  // ahood#990: the `<path> --owner <owner> --slug <skill> --version <x.y.z>`
-  // form predates the primary `<owner>/<skill>@<version>` spec form and is
-  // deprecated in favor of it -- still works unchanged, one stderr note.
-  if (owner !== undefined || skill !== undefined) {
-    console.error(
-      "Deprecated: the `<path> --owner <owner> --slug <skill> --version <x.y.z>` publish form is deprecated; " +
-        "use `ahood skill publish <owner>/<skill>@<version> [--path <dir>]` instead. The legacy form still works.",
-    );
-  }
-
-  const first = flags.positionals[0];
-  if (first) {
-    if (first.includes("/") && first.includes("@")) {
-      // Primary form: ahood skill publish <owner>/<skill>@<version>
-      const parsed = parseOwnerSkill(first.slice(0, first.lastIndexOf("@")), USAGE);
-      owner = owner ?? parsed.owner;
-      skill = skill ?? parsed.skill;
-      version = version ?? first.slice(first.lastIndexOf("@") + 1);
-    } else {
-      // Legacy form: ahood skill publish <path> --owner ... --slug ... --version ...
-      legacyPath = first;
-    }
-  }
+  // ahood skill publish <owner>/<skill>@<version>
+  const spec = flags.positionals[0];
+  if (!spec || !spec.includes("/") || !spec.includes("@")) throw new UsageError(USAGE);
+  const { owner, skill } = parseOwnerSkill(spec.slice(0, spec.lastIndexOf("@")), USAGE);
+  const version = spec.slice(spec.lastIndexOf("@") + 1);
 
   if (!owner || !skill || !version) throw new UsageError(USAGE);
   if (!SEMVER_RE.test(version)) {
-    throw new UsageError(`--version must be a semver like 1.2.3 (got "${version}").\n${USAGE}`);
+    throw new UsageError(`The version must be a semver like 1.2.3 (got "${version}").\n${USAGE}`);
   }
   if (kind !== undefined && !isCliKind(kind)) {
     throw new UsageError(`--kind must be ${orList(CLI_KINDS.map((k) => `"${k}"`))} (got "${kind}").\n${USAGE}`);
@@ -369,7 +354,7 @@ function parsePublishArgs(args: string[], USAGE: string): {
     owner,
     skill,
     version,
-    path: pathFlag ?? legacyPath ?? ".",
+    path: pathFlag ?? ".",
     name,
     tagline,
     tags,
