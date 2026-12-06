@@ -51,7 +51,7 @@ describe("ahood evolution", () => {
     await evolution(["enable", "alice/pdf-tools"]);
     await evolution(["enable", "alice/pdf-tools", "--give-consent", "--json"]);
     expect(calls[0]).toEqual({ method: "PATCH", path: "/api/v1/skills/alice/pdf-tools/enhancement", body: { enabled: true } });
-    expect(calls[1].body).toEqual({ enabled: true, give_consent: true });
+    expect(calls[2].body).toEqual({ enabled: true, give_consent: true });
     expect(io.stdout()).toContain("alice/pdf-tools: evolution on, review mode, probes off");
     expect(JSON.parse(io.out[1])).toMatchObject({ artifact: "alice/pdf-tools", enabled: true });
   });
@@ -75,13 +75,13 @@ describe("ahood evolution", () => {
   it("mode to automatic sets probes first, then promotion with the acknowledgement; --yes skips the prompt", async () => {
     const calls = stubRegistry(() => ({ body: POLICY }));
     await evolution(["mode", "alice/pdf-tools", "--promotion", "automatic", "--probes", "gate", "--yes"]);
-    expect(calls.map((c) => c.body)).toEqual([{ probe_mode: "gate" }, { promotion_mode: "automatic", acknowledged_automatic: true }]);
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ probe_mode: "gate" }, { promotion_mode: "automatic", acknowledged_automatic: true }]);
   });
 
   it("mode back to review sets promotion first, then probes", async () => {
     const calls = stubRegistry(() => ({ body: POLICY }));
     await evolution(["mode", "alice/pdf-tools", "--promotion", "review", "--probes", "shadow"]);
-    expect(calls.map((c) => c.body)).toEqual([{ promotion_mode: "review" }, { probe_mode: "shadow" }]);
+    expect(calls.filter((c) => c.method === "PATCH").map((c) => c.body)).toEqual([{ promotion_mode: "review" }, { probe_mode: "shadow" }]);
   });
 
   it("mode automatic without --yes and without a terminal refuses before any request", async () => {
@@ -90,6 +90,35 @@ describe("ahood evolution", () => {
     expect(error).toBeInstanceOf(UsageError);
     expect(error.message).toMatch(/--yes/);
     expect(calls).toEqual([]);
+  });
+
+  // The server's real PATCH answers: only the changed field, never the whole policy.
+  const patchBody = (body: Record<string, unknown>) =>
+    "probe_mode" in body
+      ? { probe_mode: body.probe_mode, probe_mode_effective: body.probe_mode, probes_available: true }
+      : "promotion_mode" in body
+        ? { promotion_mode: body.promotion_mode }
+        : { enabled: body.enabled };
+
+  it("mode prints the real policy state when PATCH returns only the changed field", async () => {
+    const full = { enabled: true, promotion_mode: "automatic", probe_mode: "gate", probes_available: true };
+    const calls = stubRegistry(({ method, body }) => ({ body: method === "PATCH" ? patchBody(body as Record<string, unknown>) : full }));
+    await evolution(["mode", "alice/pdf-tools", "--probes", "gate"]);
+    expect(io.stdout()).toContain("alice/pdf-tools: evolution on, automatic mode, probes gate");
+    expect(io.stdout()).not.toContain("evolution off");
+    expect(calls.map((c) => c.method)).toEqual(["PATCH", "GET"]);
+  });
+
+  it("enable and disable print the state from the re-read policy", async () => {
+    let enabled = false;
+    stubRegistry(({ method, body }) => {
+      if (method === "PATCH") enabled = (body as { enabled: boolean }).enabled;
+      return { body: method === "PATCH" ? patchBody(body as Record<string, unknown>) : { enabled, promotion_mode: "review", probe_mode: "off" } };
+    });
+    await evolution(["enable", "alice/pdf-tools"]);
+    expect(io.stdout()).toContain("evolution on, review mode, probes off");
+    await evolution(["disable", "alice/pdf-tools"]);
+    expect(io.stdout()).toContain("alice/pdf-tools: evolution off");
   });
 
   it("mode with no flags reads the current policy", async () => {

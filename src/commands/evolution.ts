@@ -91,9 +91,19 @@ export function friendlyEvolutionError(error: unknown): unknown {
   return error;
 }
 
-async function patchPolicy(owner: string, skill: string, body: Record<string, unknown>): Promise<PolicyBody> {
+// PATCH answers with only the field it changed ({enabled}, {promotion_mode} or
+// {probe_mode, ...}), never the whole policy, so callers re-read it with GET.
+async function patchPolicy(owner: string, skill: string, body: Record<string, unknown>): Promise<Partial<PolicyBody>> {
   try {
-    return await apiJson<PolicyBody>(policyPath(owner, skill), jsonInit("PATCH", body));
+    return await apiJson<Partial<PolicyBody>>(policyPath(owner, skill), jsonInit("PATCH", body));
+  } catch (error) {
+    throw friendlyEvolutionError(error);
+  }
+}
+
+async function readPolicy(owner: string, skill: string): Promise<PolicyBody> {
+  try {
+    return await apiJson<PolicyBody>(policyPath(owner, skill));
   } catch (error) {
     throw friendlyEvolutionError(error);
   }
@@ -108,7 +118,8 @@ function oneRef(args: string[], usage: string, bools: string[], values: string[]
 }
 
 function describePolicy(ref: string, p: PolicyBody): string {
-  return p.enabled ? `${ref}: evolution on, ${p.promotion_mode} mode, probes ${p.probe_mode}` : `${ref}: evolution off`;
+  if (p.enabled === false) return `${ref}: evolution off`;
+  return `${ref}: evolution on, ${p.promotion_mode} mode, probes ${p.probe_mode}`;
 }
 
 function emit(json: boolean, result: unknown, human: string): void {
@@ -121,7 +132,8 @@ async function enable(args: string[]): Promise<void> {
   const { owner, skill } = parseOwnerSkill(ref, ENABLE_USAGE);
   const body: Record<string, unknown> = { enabled: true };
   if (args.includes("--give-consent")) body.give_consent = true;
-  const policy = await patchPolicy(owner, skill, body);
+  await patchPolicy(owner, skill, body);
+  const policy = await readPolicy(owner, skill);
   refreshConsentCache(args.includes("--give-consent") ? true : undefined);
   emit(json, { artifact: `${owner}/${skill}`, ...policy }, describePolicy(`${owner}/${skill}`, policy));
 }
@@ -130,7 +142,8 @@ async function disable(args: string[]): Promise<void> {
   const json = args.includes("--json");
   const ref = oneRef(args, DISABLE_USAGE, ["--json"], []);
   const { owner, skill } = parseOwnerSkill(ref, DISABLE_USAGE);
-  const policy = await patchPolicy(owner, skill, { enabled: false });
+  await patchPolicy(owner, skill, { enabled: false });
+  const policy = await readPolicy(owner, skill);
   refreshConsentCache();
   emit(json, { artifact: `${owner}/${skill}`, ...policy }, describePolicy(`${owner}/${skill}`, policy));
 }
@@ -152,9 +165,7 @@ async function mode(args: string[]): Promise<void> {
   const probes = enumFlag(args, "--probes", PROBES);
   if (promotion === undefined && probes === undefined) {
     // Nothing to change: show where the artifact stands.
-    const policy = await apiJson<PolicyBody>(policyPath(owner, skill)).catch((e) => {
-      throw friendlyEvolutionError(e);
-    });
+    const policy = await readPolicy(owner, skill);
     emit(json, { artifact: ref, ...policy }, describePolicy(ref, policy));
     return;
   }
@@ -179,9 +190,8 @@ async function mode(args: string[]): Promise<void> {
       : null;
   if (promotion === "automatic") steps.push(...[probeStep, promotionStep].filter((s) => s !== null));
   else steps.push(...[promotionStep, probeStep].filter((s) => s !== null));
-  let last: PolicyBody | null = null;
-  for (const step of steps) last = await patchPolicy(owner, skill, step);
-  const policy = last as PolicyBody;
+  for (const step of steps) await patchPolicy(owner, skill, step);
+  const policy = await readPolicy(owner, skill);
   refreshConsentCache();
   emit(json, { artifact: ref, ...policy }, describePolicy(ref, policy));
 }
