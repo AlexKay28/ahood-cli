@@ -4,6 +4,7 @@ import { resolveToken } from "../credentials.js";
 import { unrecognizedArgs } from "../flags.js";
 import { UsageError } from "../usage-error.js";
 import { jsonError, printJson } from "../json-output.js";
+import { sanitizeForTerminal } from "../terminal-safe.js";
 
 // Mirrors GET /api/v1/profile's response shape. All fields besides
 // `username` are nullable in the backend (a profile can be created before
@@ -152,7 +153,7 @@ export async function whoami(args: string[] = []): Promise<void> {
     // failure, and retry-on-6 logic never fired. Same mapping as the top-level
     // handler now; `cause` itself is never serialized (an ApiError carries the
     // raw response body).
-    fail({ authenticated: null }, `Could not verify your token: ${result.error}`, exitCodeFor(result.cause), result.error);
+    fail({ authenticated: null }, `Could not verify your token: ${sanitizeForTerminal(result.error)}`, exitCodeFor(result.cause), result.error);
     return;
   }
 
@@ -197,7 +198,7 @@ export async function whoami(args: string[] = []): Promise<void> {
     return;
   }
   if (result.mode === "session") {
-    console.log(result.profile ? `Authenticated as ${result.profile.username}.` : "Authenticated.");
+    console.log(result.profile ? `Authenticated as ${sanitizeForTerminal(result.profile.username)}.` : "Authenticated.");
   } else {
     console.log(
       result.profile

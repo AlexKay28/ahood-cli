@@ -2,6 +2,7 @@ import { apiJson } from "../http.js";
 import { parseArgs } from "../flags.js";
 import { parseOwnerSkill, validateExternalUrl } from "../spec.js";
 import { UsageError } from "../usage-error.js";
+import { sanitizeForTerminal } from "../terminal-safe.js";
 import { ensureRemoteKind, type KindScope } from "../kinds.js";
 import { usageLine } from "../help.js";
 import { printJson } from "../json-output.js";
@@ -86,7 +87,7 @@ export async function edit(args: string[], scope?: KindScope): Promise<void> {
   // tags_warning is warned about in both modes: stderr is the human channel
   // under --json too, and the field itself is in the document.
   if (updated.tags_warning) {
-    console.warn(`WARNING: ${updated.tags_warning}`);
+    console.warn(`WARNING: ${sanitizeForTerminal(updated.tags_warning)}`);
   }
   if (parsed.has("--json")) {
     // The PATCH response as the registry returned it (ahood-cli#251), plus the
@@ -94,5 +95,5 @@ export async function edit(args: string[], scope?: KindScope): Promise<void> {
     printJson({ owner, skill, ...updated });
     return;
   }
-  console.log(`Updated ${owner}/${updated.slug}: tagline=${JSON.stringify(updated.tagline)}, license=${JSON.stringify(updated.license)}, visibility=${updated.visibility}, tags=[${updated.tags.join(", ")}]`);
+  console.log(`Updated ${owner}/${sanitizeForTerminal(updated.slug)}: tagline=${JSON.stringify(updated.tagline)}, license=${JSON.stringify(updated.license)}, visibility=${sanitizeForTerminal(updated.visibility)}, tags=[${updated.tags.map((t) => sanitizeForTerminal(t)).join(", ")}]`);
 }

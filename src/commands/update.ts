@@ -5,6 +5,7 @@ import { UsageError } from "../usage-error.js";
 import { NotInstalledError } from "../not-installed-error.js";
 import { exitCodeFor } from "../exit-code.js";
 import { parseArgs } from "../flags.js";
+import { sanitizeDocumentForTerminal } from "../terminal-safe.js";
 import { assertKind, isCliKind, isPinnedFileKind, KINDS, localInstalledKind, strictKind, type KindScope } from "../kinds.js";
 import { usageLine } from "../help.js";
 
@@ -98,7 +99,7 @@ function printDryRunTable(previews: UpdatePreview[], firstColumn: string): void 
   }
   for (const p of changed) {
     console.log(`\n${p.skill}: ${p.current_version ?? "(not installed)"} -> ${p.latest_version}`);
-    console.log(p.changelog_md ? p.changelog_md : "(no changelog available)");
+    console.log(p.changelog_md ? sanitizeDocumentForTerminal(p.changelog_md) : "(no changelog available)");
   }
 }
 
