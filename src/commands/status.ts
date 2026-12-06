@@ -187,7 +187,9 @@ function reconcileSkillIds(items: InstalledItem[], byKey: Map<string, ServerStat
         console.warn(`WARNING: ${sanitizeForTerminal(outcome.message)}`);
         mismatched.add(`${item.projectDir}::${itemKey(item).toLowerCase()}`);
       } else if (outcome.action === "renamed") {
-        console.log(`${sanitizeForTerminal(outcome.from)} is now ${sanitizeForTerminal(outcome.to)} -- its account was renamed, and the pin in ${lockPath} was updated to match.`);
+        // stderr, not stdout: status/sync --json promise one document there,
+        // and the plugin's SessionStart hook JSON.parses it.
+        console.error(`${sanitizeForTerminal(outcome.from)} is now ${sanitizeForTerminal(outcome.to)} -- its account was renamed, and the pin in ${lockPath} was updated to match.`);
       }
     } catch (error) {
       console.warn(
