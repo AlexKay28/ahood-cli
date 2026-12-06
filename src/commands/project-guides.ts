@@ -61,5 +61,5 @@ export async function findProjectGuides(args: string[]): Promise<void> {
     console.log(`  ${sanitizeForTerminal(g.owner)}/${sanitizeForTerminal(g.slug)}@${sanitizeForTerminal(g.version)}  ${sanitizeForTerminal(g.name)}${tagline} [${sanitizeForTerminal(g.visibility)}]${mine}`);
   }
   const first = result.guides[0];
-  console.log(`Install one with \`ahood project add ${first.owner}/${first.slug}\` (saved to .claude/project.md).`);
+  console.log(`Install one with \`ahood project add ${sanitizeForTerminal(first.owner)}/${sanitizeForTerminal(first.slug)}\` (saved to .claude/project.md).`);
 }

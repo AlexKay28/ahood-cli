@@ -6,6 +6,9 @@ import { credentialsDir } from "../credentials.js";
 import { flagValue, unrecognizedArgs } from "../flags.js";
 import { UsageError } from "../usage-error.js";
 import { usageLine } from "../help.js";
+import { sanitizeForTerminal } from "../terminal-safe.js";
+
+const clean = (text: string) => sanitizeForTerminal(text, 500);
 import { reportQueued, writeOrQueue } from "../task-queue.js";
 import { createTask } from "./task.js";
 
@@ -154,7 +157,8 @@ export async function importTasks(args: string[], deps: { gh?: GhRunner; now?: (
     }
     if (dryRun) {
       planned.push(item.marker);
-      if (!json) console.log(`would create [${item.status}] ${item.title}${item.tags.length ? ` (${item.tags.join(", ")})` : ""} <- ${item.marker}`);
+      // Issue titles and labels are third-party text (ahood-cli#253): sanitized for the terminal.
+      if (!json) console.log(`would create [${item.status}] ${clean(item.title)}${item.tags.length ? ` (${item.tags.map((t) => clean(t)).join(", ")})` : ""} <- ${clean(item.marker)}`);
       continue;
     }
     const body: Record<string, unknown> = { title: item.title, body: item.body };
@@ -166,7 +170,7 @@ export async function importTasks(args: string[], deps: { gh?: GhRunner; now?: (
     ledger[item.marker] = new Date(now).toISOString();
     writeLedger(ledger);
     created.push({ marker: item.marker, id });
-    if (!json) console.log(`${id} ${item.title} <- ${item.marker}`);
+    if (!json) console.log(`${clean(id)} ${clean(item.title)} <- ${clean(item.marker)}`);
   }
 
   if (json) console.log(JSON.stringify({ dry_run: dryRun, would_create: planned, created, skipped }));
