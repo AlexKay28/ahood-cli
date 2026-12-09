@@ -1,6 +1,6 @@
 # ahood
 
-**The command-line client for [ahood](https://www.ahood.dev) — a registry for installing and publishing [Claude Code](https://claude.com/claude-code) Skills.**
+**The command-line client for [ahood](https://www.ahood.dev) — install and publish AI agent skills, agents and MCP servers for [Claude Code](https://claude.com/claude-code), Codex and opencode.**
 
 [![npm version](https://img.shields.io/npm/v/@ahood/cli.svg?color=blue)](https://www.npmjs.com/package/@ahood/cli)
 [![npm downloads](https://img.shields.io/npm/dm/@ahood/cli.svg)](https://www.npmjs.com/package/@ahood/cli)
