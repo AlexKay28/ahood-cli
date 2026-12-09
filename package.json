@@ -1,7 +1,7 @@
 {
   "name": "@ahood/cli",
   "version": "0.28.0",
-  "description": "CLI for ahood, a registry for installing and publishing Claude Code skills.",
+  "description": "Install and publish AI agent skills, agents and MCP servers from the ahood registry, for Claude Code, Codex and opencode.",
   "license": "MIT",
   "homepage": "https://github.com/AlexKay28/ahood-cli",
   "repository": {
@@ -13,7 +13,15 @@
     "claude",
     "claude-code",
     "cli",
-    "skills"
+    "skills",
+    "ai-agents",
+    "agent-skills",
+    "claude-code-skills",
+    "mcp",
+    "mcp-server",
+    "codex",
+    "opencode",
+    "skill-registry"
   ],
   "type": "module",
   "engines": {
