@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/schema.ts from AlexKay28/ahood@b8f1db2a (decision D2, ahood#2135); no changes.
+// Verbatim copy of lib/agent-activity/schema.ts from AlexKay28/ahood@3bef2182 (decision D2, ahood#2135); no changes.
 /**
  * Normalized agent-activity event contract, schema_version 1.
  *
@@ -43,6 +43,23 @@ export type EventKind = (typeof EVENT_KINDS)[number];
 export const TOOL_CATEGORIES = ["test", "lint", "build", "file_change", "other"] as const;
 export type ToolCategory = (typeof TOOL_CATEGORIES)[number];
 
+/**
+ * Closed vocabulary for `ToolInfo.check_label` (owner decision on #2132,
+ * 2026-12-15): executable plus sub-command from this fixed list, never
+ * arguments or paths. Anything not on the list is sent as "shell check".
+ * Adding a value is a schema change: update both copies and the fixtures.
+ */
+export const CHECK_LABELS = [
+  "npm test", "pnpm test", "yarn test", "bun test", "npm run test", "npm run lint", "npm run build",
+  "npm run typecheck", "vitest", "jest", "mocha", "pytest", "go test", "go vet", "go build",
+  "cargo test", "cargo nextest", "cargo clippy", "cargo fmt", "cargo build", "cargo check",
+  "make test", "make lint", "make build", "make", "deno test", "playwright test", "dotnet test",
+  "mvn test", "gradle test", "eslint", "ruff", "mypy", "pyright", "flake8", "pylint", "prettier",
+  "biome", "shellcheck", "tsc", "next lint", "next build", "vite build", "webpack", "rollup",
+  "esbuild", "docker build", "shell check",
+] as const;
+export type CheckLabel = (typeof CHECK_LABELS)[number];
+
 export const TASK_STATUSES = [
   "pending",
   "running",
@@ -86,6 +103,19 @@ export interface ToolInfo {
   category: ToolCategory;
   /** Opaque keyed hash of the normalized command; never the command itself. */
   check_key?: string | null;
+  /** Human label from the closed CHECK_LABELS vocabulary; never free text. */
+  check_label?: CheckLabel | null;
+  /**
+   * Opaque per-call reference so a permission request can be joined to its
+   * tool call where the harness allows it. Never derived from content.
+   */
+  tool_ref?: string | null;
+  /**
+   * Exit status. Explicit null = the harness cannot report one (e.g. Codex
+   * shell hooks): the projection records the attempt as "unknown", never
+   * "passed". Absent = not applicable; the event kind decides. A non-zero value
+   * on tool.completed is treated as a failure.
+   */
   exit_code?: number | null;
   failure_class?: string | null;
   duration_ms?: number | null;
@@ -146,7 +176,7 @@ export type ToolCompleted = E<"tool.completed", { tool: ToolInfo }>;
 export type ToolFailed = E<"tool.failed", { tool: ToolInfo }>;
 export type InputRequested = E<
   "input.requested",
-  { input_id: string; input_kind: "permission" | "question" | "other" }
+  { input_id: string; input_kind: "permission" | "question" | "other"; tool_ref?: string | null }
 >;
 export type InputResolved = E<
   "input.resolved",
@@ -233,6 +263,8 @@ const TOOL: Spec = obj({
   kind: id,
   category: en(TOOL_CATEGORIES),
   check_key: optional(nullable(id)),
+  check_label: optional(nullable(en(CHECK_LABELS))),
+  tool_ref: optional(nullable(id)),
   exit_code: optional(nInt),
   failure_class: optional(nullable(id)),
   duration_ms: optional(nInt),
@@ -290,7 +322,11 @@ const PAYLOADS: Record<EventKind, Record<string, Spec>> = {
   "tool.started": { tool: TOOL },
   "tool.completed": { tool: TOOL },
   "tool.failed": { tool: TOOL },
-  "input.requested": { input_id: id, input_kind: en(["permission", "question", "other"]) },
+  "input.requested": {
+    input_id: id,
+    input_kind: en(["permission", "question", "other"]),
+    tool_ref: optional(nullable(id)),
+  },
   "input.resolved": {
     input_id: id,
     outcome: en(["approved", "denied", "answered", "unknown"]),

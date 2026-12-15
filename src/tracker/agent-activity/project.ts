@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@b8f1db2a (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@3bef2182 (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
 /**
  * Pure, deterministic projection: events -> sessions, graph, totals.
  *
@@ -323,19 +323,30 @@ interface AgentAcc {
   outcome: "completed" | "failed" | "interrupted" | "unknown" | null;
 }
 
+/** "unknown" = the harness reported no exit status for this attempt. */
+type AttemptResult = "passed" | "failed" | "unknown";
+
 interface AttemptAcc {
   event_id: string;
   ts: number;
-  passed: boolean;
+  result: AttemptResult;
 }
 
 interface CheckAcc {
   node_id: string;
   task_ref: string | null;
   category: ToolCategory;
+  /** From the closed CHECK_LABELS vocabulary; null when none was sent. */
+  label: string | null;
   attempts: AttemptAcc[];
   alerts: Alert[];
 }
+
+const RESULT_TEXT: Record<AttemptResult, string> = {
+  passed: "passed",
+  failed: "failed",
+  unknown: "result not reported",
+};
 
 interface Tracker {
   task_ref: string | null;
@@ -498,19 +509,28 @@ function projectSession(
         const nodeId = `${sid}:${e.task_ref ?? "_"}:${tool.check_key}`;
         let check = checks.get(nodeId);
         if (!check) {
-          check = { node_id: nodeId, task_ref: e.task_ref, category: tool.category, attempts: [], alerts: [] };
+          check = { node_id: nodeId, task_ref: e.task_ref, category: tool.category, label: null, attempts: [], alerts: [] };
           checks.set(nodeId, check);
         }
         if (seenAttempts.has(e.event_id)) break;
         seenAttempts.add(e.event_id);
-        check.attempts.push({ event_id: e.event_id, ts, passed: !failed });
+        // A non-zero exit on a "completed" event is a failure (OpenCode reports
+        // failing shell commands as success with an exit code). An explicit
+        // null exit code means the harness could not report one (Codex shell
+        // hooks): the attempt is "unknown" and neither raises nor clears alerts.
+        const exit = tool.exit_code;
+        const result: AttemptResult =
+          failed || (typeof exit === "number" && exit !== 0) ? "failed" : exit === null ? "unknown" : "passed";
+        check.attempts.push({ event_id: e.event_id, ts, result });
+        if (check.label === null && tool.check_label) check.label = tool.check_label;
         let tr = trackers.get(nodeId);
         if (!tr) {
           tr = { task_ref: e.task_ref, check, fails: 0, changed: false, changedSinceAlert: false };
           trackers.set(nodeId, tr);
         }
         const active = check.alerts.find((a) => a.active);
-        if (failed) {
+        if (result === "unknown") break;
+        if (result === "failed") {
           if (tr.changed) {
             tr.fails = 0;
             tr.changed = false;
@@ -676,8 +696,8 @@ function projectSession(
       node_id: c.node_id,
       type: "check",
       session_id: sid,
-      label: `${where} · ${cap(c.category)} ${last.passed ? "passed" : "failed"}`,
-      state: last.passed ? "passed" : "failed",
+      label: `${where} · ${c.label ?? cap(c.category)} ${RESULT_TEXT[last.result]}`,
+      state: last.result,
       attempts: c.attempts.length,
       evidence: c.attempts.map((x) => x.event_id),
       alerts: c.alerts,
@@ -691,8 +711,8 @@ function projectSession(
         node_id: id,
         type: "attempt",
         session_id: sid,
-        label: `Attempt ${i + 1} · ${x.passed ? "passed" : "failed"}`,
-        state: x.passed ? "passed" : "failed",
+        label: `Attempt ${i + 1} · ${RESULT_TEXT[x.result]}`,
+        state: x.result,
         attempts: null,
         evidence: [x.event_id],
         alerts: [],
