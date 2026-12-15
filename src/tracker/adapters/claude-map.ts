@@ -17,7 +17,8 @@ import { readTranscriptRequests, type TranscriptRequest } from "./claude-transcr
 //   PostToolUseFailure  tool.failed; exit_code is the number in the first line "Exit code N", the rest is dropped.
 //   PermissionRequest   input.requested. It has no tool id, so tool_ref is joined by order only when exactly one open
 //                       tool of that name could be the one; otherwise null. `Notification` arrives ~6 s late: ignored.
-//   SubagentStart/Stop  agent.started / agent.ended, and the subagent transcript's usage at its end
+//   SubagentStart/Stop  agent.started / agent.ended, and the subagent transcript's usage at its end. A stop whose agent
+//                       never started and has no agent_type is the /compact summariser: dropped (ahood#2155)
 //   PreCompact/PostCompact  compaction.started / compaction.ended
 //   Stop                usage of the main transcript, then turn.ended -- once per turn: Stop may fire twice for one
 //                       prompt, and may be missing altogether in headless runs
@@ -56,6 +57,8 @@ export type ClaudeSessionState = {
   turnId: string | null;
   perm: { n: number; open: { id: string; ref: string | null } | null };
   compaction: { n: number; open: string | null };
+  /** agent_id of every subagent whose SubagentStart was seen (bounded). Absent in state files written before #2155. */
+  agents?: string[];
   ended: boolean;
   /** Claude Code version read off the transcript, or null before any request. */
   version: string | null;
@@ -65,6 +68,7 @@ export type ClaudeSessionState = {
 
 export const MAX_TOOLS = 200;
 export const MAX_SEEN = 400;
+export const MAX_AGENTS = 100;
 
 export const newSessionState = (now: Date): ClaudeSessionState => ({
   v: 1,
@@ -264,11 +268,18 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
       break;
     }
     case "SubagentStart": {
-      emit("agent.started", { agent_type: idOf(payload.agent_type) }, { agent: "observed:hook" }, agentOf(payload));
+      const started = agentOf(payload);
+      if (started) state.agents = [...(state.agents ?? []).filter((a) => a !== started), started].slice(-MAX_AGENTS);
+      emit("agent.started", { agent_type: idOf(payload.agent_type) }, { agent: "observed:hook" }, started);
       break;
     }
     case "SubagentStop": {
       const agent = agentOf(payload);
+      // `/compact` fires a SubagentStop for its summariser, which never started and has no type: that is the
+      // compaction (already its own marker), not a subagent (ahood#2155). A real subagent has a start or a type.
+      const known = agent !== null && (state.agents ?? []).includes(agent);
+      if (!known && idOf(payload.agent_type) === null) break;
+      state.agents = (state.agents ?? []).filter((a) => a !== agent);
       flushUsage(payload.agent_transcript_path, agent);
       emit("agent.ended", { outcome: "unknown" }, { agent: "observed:hook", outcome: "derived:unavailable" }, agent);
       break;

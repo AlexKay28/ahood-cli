@@ -46,7 +46,7 @@ const kinds = (events: Record<string, unknown>[]) => events.map((e) => e.event);
 
 describe("mapper on recorded hook sequences", () => {
   it("every event of every fixture is schema-valid", () => {
-    for (const name of ["t1-permission-edit", "t3-masked-exit", "t3b-three-failures", "t4-permission-bash", "t5-subagent", "t6-compaction"]) {
+    for (const name of ["t1-permission-edit", "t3-masked-exit", "t3b-three-failures", "t4-permission-bash", "t5-subagent", "t6-compaction", "t7-compact-summariser"]) {
       for (const e of replay(name).events) {
         const v = validateEvent(e);
         expect(v.ok, `${name}: ${JSON.stringify(e)} ${v.ok ? "" : v.errors.join("; ")}`).toBe(true);
@@ -148,6 +148,23 @@ describe("mapper on recorded hook sequences", () => {
     const e = events.find((x) => x.event === "compaction.ended")!;
     expect(s.compaction_id).toBe(e.compaction_id);
     expect(events.find((x) => x.event === "session.started")).toMatchObject({ source: "compact" });
+  });
+
+  it("T7: the summariser's SubagentStop during /compact (no start, no type) is not an agent (ahood#2155)", () => {
+    const { events } = replay("t7-compact-summariser");
+    expect(kinds(events)).toEqual(["session.started", "turn.started", "turn.ended", "compaction.started", "session.started", "compaction.ended"]);
+    const p = project(events as unknown as AgentActivityEvent[]);
+    expect(p.sessions[0].agents).toEqual([]);
+  });
+
+  it("a SubagentStop without a start but with an agent_type, and one whose start was seen, are still agents", () => {
+    const state = newSessionState(new Date(T0));
+    const ctx = { now: new Date(T0), projectId: "prj_test", secret: SECRET, readRequests: () => [] };
+    const run = (p: Record<string, unknown>) => mapClaudeHook({ session_id: "s1", ...p }, state, ctx).map((e) => e.event);
+    expect(run({ hook_event_name: "SubagentStop", agent_id: "a1", agent_type: "Explore" })).toEqual(["agent.ended"]);
+    expect(run({ hook_event_name: "SubagentStart", agent_id: "a2" })).toEqual(["agent.started"]);
+    expect(run({ hook_event_name: "SubagentStop", agent_id: "a2" })).toEqual(["agent.ended"]);
+    expect(run({ hook_event_name: "SubagentStop", agent_id: "a3" })).toEqual([]);
   });
 
   it("never reads prompt, reply, tool output or error text: poisoned fields do not appear in any event", () => {

@@ -33,6 +33,7 @@ export function tev(projectId: string, kind: string, atMs: number, over: Record<
     "tool.completed": { tool: sampleToolEvent(projectId).tool },
     "tool.failed": { tool: sampleToolEvent(projectId).tool },
     "input.requested": { input_id: "in_1", input_kind: "question" },
+    "input.resolved": { input_id: "in_1", outcome: "answered" },
   };
   return {
     schema_version: 1,

@@ -1,7 +1,8 @@
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { applyEdits, modify, parse, printParseErrorCode, type ParseError } from "jsonc-parser";
+import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { writeFileAtomic } from "../../lockfile.js";
+import { addProperty, appendToArray, removeArrayElement, removeProperty, replaceValue } from "../../setup/json-text-edit.js";
 import { CLAUDE_HOOK_EVENTS } from "./claude-map.js";
 import { HOOK_SCRIPT_NAME } from "./claude-runtime.js";
 
@@ -9,11 +10,12 @@ import { HOOK_SCRIPT_NAME } from "./claude-runtime.js";
 // That file is Claude's per-user, per-project, git-ignored settings: tracking is installed for one consented project
 // on one machine, and nothing here touches the auto-updating plugin or any other key of the file.
 //
-// The editing is jsonc-aware (comments and formatting survive), refuses a file it cannot parse rather than
+// The editing is text-local and byte-exact (setup/json-text-edit.ts, ahood#2153): only the bytes of our own entries
+// are added or taken away, so comments and the user's own formatting and hooks are never reflowed, and an install
+// followed by a removal gives the file back exactly as it was. It refuses a file it cannot parse rather than
 // rewriting it, writes a timestamped backup before changing an existing file, and removes exactly what it added:
 // a hook handler is ours when its command names the stable script (HOOK_SCRIPT_NAME), and nothing else is.
 
-const FORMAT = { formattingOptions: { tabSize: 2, insertSpaces: true } };
 /** Claude kills a hook past this; the hook itself gives up sooner. */
 export const HOOK_TIMEOUT_S = 5;
 
@@ -44,9 +46,6 @@ function parseOrRefuse(text: string, path: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-const edit = (text: string, path: (string | number)[], value: unknown, insert = false): string =>
-  applyEdits(text, modify(text, path, value, insert ? { ...FORMAT, isArrayInsertion: true } : FORMAT));
-
 /** Where the hook handlers of each event are: [group index, handler index] of every handler that is ours. */
 function ownHandlers(root: Record<string, unknown>, event: string): [number, number][] {
   const hooks = root.hooks;
@@ -76,15 +75,19 @@ export function withCaptureEntries(text: string, command: string, path = "settin
       const [gi, hi] = own[0];
       const h = ((root.hooks as Record<string, Group[]>)[event][gi].hooks as Handler[])[hi];
       if (isDesired(h, command)) continue;
-      out = edit(out, ["hooks", event, gi, "hooks", hi], desired(command));
+      out = replaceValue(out, ["hooks", event, gi, "hooks", hi], desired(command));
       continue;
     }
     if (own.length > 1) out = withoutCaptureEntries(out, path, event);
     const groups = (parseOrRefuse(out, path).hooks as Record<string, unknown> | undefined)?.[event];
     if (groups !== undefined && !Array.isArray(groups)) throw new SettingsRefusedError(`${path}: hooks.${event} is not a list; nothing was changed.`);
-    out = Array.isArray(groups) ? edit(out, ["hooks", event, groups.length], { hooks: [desired(command)] }, true) : edit(out, ["hooks", event], [{ hooks: [desired(command)] }]);
+    // A new group goes LAST, so the user's own groups keep their index.
+    const group = { hooks: [desired(command)] };
+    if (Array.isArray(groups)) out = appendToArray(out, ["hooks", event], group);
+    else if (parseOrRefuse(out, path).hooks !== undefined) out = addProperty(out, ["hooks"], event, [group]);
+    else out = addProperty(out, [], "hooks", { [event]: [group] });
   }
-  return out.endsWith("\n") ? out : `${out}\n`;
+  return out;
 }
 
 /** Text with every handler of ours removed (or only those of `only`), and the empty groups, events and `hooks` it leaves behind. */
@@ -96,13 +99,13 @@ export function withoutCaptureEntries(text: string, path = "settings.local.json"
     for (const [gi, hi] of own) {
       const groups = (parseOrRefuse(out, path).hooks as Record<string, Group[]>)[event];
       const handlers = groups[gi].hooks as unknown[];
-      if (handlers.length > 1) out = edit(out, ["hooks", event, gi, "hooks", hi], undefined);
-      else if (groups.length > 1) out = edit(out, ["hooks", event, gi], undefined);
-      else out = edit(out, ["hooks", event], undefined);
+      if (handlers.length > 1) out = removeArrayElement(out, ["hooks", event, gi, "hooks"], hi);
+      else if (groups.length > 1) out = removeArrayElement(out, ["hooks", event], gi);
+      else out = removeProperty(out, ["hooks"], event);
     }
   }
   const left = parseOrRefuse(out, path).hooks;
-  if (typeof left === "object" && left !== null && !Array.isArray(left) && Object.keys(left).length === 0) out = edit(out, ["hooks"], undefined);
+  if (typeof left === "object" && left !== null && !Array.isArray(left) && Object.keys(left).length === 0) out = removeProperty(out, [], "hooks");
   return out;
 }
 

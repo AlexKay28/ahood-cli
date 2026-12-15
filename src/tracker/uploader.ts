@@ -37,8 +37,21 @@ import {
 //     batch is persisted (inflight.json) before the first send and every retry sends those exact events.
 //   - 512 KB body, 500 events, 120 requests a minute.
 
-/** Failures and session end are worth a request of their own; everything else waits for the routine flush. */
-export const PRIORITY_KINDS: ReadonlySet<EventKind> = new Set<EventKind>(["tool.failed", "turn.failed", "input.requested", "session.ended"]);
+/**
+ * Failures, session end and the two edges of a "waiting for you" state are worth a request of their own;
+ * everything else waits for the routine flush. `input.resolved` clears a prompt on the Live row and
+ * `session.started` makes a new session appear; both are rare, so the extra batches are cheap (ahood#2158).
+ */
+export const PRIORITY_KINDS: ReadonlySet<EventKind> = new Set<EventKind>([
+  "tool.failed",
+  "turn.failed",
+  "input.requested",
+  "input.resolved",
+  "session.started",
+  "session.ended",
+]);
+/** Priority events that arrive within this long of the previous flush ride in one batch instead of one request each. */
+export const PRIORITY_COALESCE_MS = 250;
 
 export const MAX_BATCH_EVENTS = 500;
 /** Under the server's 512 KB body cap with room for the envelope and the heartbeats added to a batch. */
@@ -168,7 +181,9 @@ function buildBatch(projectId: string, state: SyncState, now: Date, t: Tuning, c
   // batch of events, or a second harness) instead of making it wait out the routine timer again.
   const routineDue = entries.length > 0 && (continuing || state.last_flush_at === null || now.getTime() - Date.parse(state.last_flush_at) >= t.routineMs);
   const beats = heartbeats.filter((h) => h.harness === harness);
-  if (!priority && !routineDue && beats.length === 0) return { batch: null, pending: true };
+  // A burst (a session start followed at once by a prompt, say) is held for the coalescing window and sent as one batch.
+  const priorityDue = priority && (continuing || state.last_flush_at === null || now.getTime() - Date.parse(state.last_flush_at) >= PRIORITY_COALESCE_MS);
+  if (!priorityDue && !routineDue && beats.length === 0) return { batch: null, pending: true };
 
   const conn = state.connections[harness] ?? { connection_id: newConnectionId(), next_seq: 1, server_cursor: null };
   let seq = conn.next_seq;
