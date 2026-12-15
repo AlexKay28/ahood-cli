@@ -28,6 +28,8 @@ import { evolution } from "./commands/evolution.js";
 import { find } from "./commands/find.js";
 import { stats } from "./commands/stats.js";
 import { feedback } from "./commands/feedback.js";
+import { track } from "./commands/track.js";
+import { activity } from "./commands/activity.js";
 import { setup } from "./setup/setup-command.js";
 import { doctor } from "./setup/doctor-command.js";
 import { CLI_KINDS, extractKindFlag, isCliKind, resolveScope, type CliKind, type KindScope } from "./kinds.js";
@@ -200,6 +202,10 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   stats,
   // ahood#1673: product feedback to the ahood team (works logged out).
   feedback,
+  // ahood#2139: local-only activity tracking -- consent and control (`track`)
+  // and the local overview of what it kept (`activity`). Off until enabled.
+  track,
+  activity,
   // ahood#980: wire ahood into Claude Code / Codex / opencode, and check it.
   setup,
   doctor,

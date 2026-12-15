@@ -1,0 +1,819 @@
+// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@b8f1db2a (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
+/**
+ * Pure, deterministic projection: events -> sessions, graph, totals.
+ *
+ * Same input set in any order, with any duplicates, gives the same output
+ * (byte-identical when serialized). No clock is read: `now` defaults to the
+ * newest event timestamp. Dependency-free; see README.md for the dictionary.
+ */
+import type {
+  AgentActivityEvent,
+  Cost,
+  Harness,
+  PlanSnapshot,
+  PlanTask,
+  TaskStatus,
+  ToolCategory,
+  Usage,
+} from "./schema.js";
+
+export const PLAN_UNAVAILABLE_LABEL = "Observed activity · plan unavailable";
+
+export const DEFAULT_THRESHOLDS = Object.freeze({
+  /** No non-heartbeat event for this long: "quiet". */
+  quiet_after_s: 60,
+  /** No event and no heartbeat for this long: "stale". */
+  stale_after_s: 90,
+  /** No event and no heartbeat for this long: "ended_inferred". */
+  ended_inferred_after_s: 1800,
+});
+
+/** Failures of the same check_key, with no file change in the task between, that raise "likely_blocked". */
+export const LIKELY_BLOCKED_FAILURES = 3;
+
+export interface ProjectOptions {
+  /** ISO timestamp used to evaluate states. Default: newest event timestamp. */
+  now?: string;
+  quiet_after_s?: number;
+  stale_after_s?: number;
+  ended_inferred_after_s?: number;
+}
+
+export type SessionState =
+  | "running"
+  | "waiting_for_user"
+  | "failed"
+  | "quiet"
+  | "stale"
+  | "ended"
+  | "ended_inferred";
+
+export type NodeType = "session" | "agent" | "task" | "check" | "attempt";
+export type EdgeType = "contains" | "delegated_to" | "retry_of" | "verifies";
+
+export interface Alert {
+  kind: "likely_blocked";
+  reason: string;
+  raised_by: string;
+  cleared_by: string | null;
+  active: boolean;
+}
+
+export interface GraphNode {
+  node_id: string;
+  type: NodeType;
+  session_id: string;
+  /** Built from structure only (task ref, category, state); never from free text. */
+  label: string;
+  state: string;
+  attempts: number | null;
+  evidence: string[];
+  alerts: Alert[];
+}
+
+export interface GraphEdge {
+  from: string;
+  to: string;
+  type: EdgeType;
+}
+
+export interface UsageTotals {
+  requests: number;
+  /** Normalized: includes cache when `input_includes_cache` was false. */
+  input: number | null;
+  output: number | null;
+  cache_read: number | null;
+  cache_write: number | null;
+  reasoning: number | null;
+  /** Requests whose counter was null (unknown), per counter. */
+  unknown_requests: Record<"input" | "output" | "cache_read" | "cache_write" | "reasoning", number>;
+}
+
+export interface CostTotals {
+  billed_usd: number;
+  estimated_usd: number;
+  /** billed + estimated of the known portion. */
+  usd: number;
+  /** Requests with neither billed nor estimated cost. */
+  unknown_requests: number;
+}
+
+export interface UsageAndCost {
+  usage: UsageTotals;
+  cost: CostTotals;
+}
+
+export interface Totals extends UsageAndCost {
+  /** Union of intervals; concurrent work counts once. */
+  active_ms: number;
+  /** Sum of root-turn and agent spans; concurrent work counts each time. */
+  worker_ms: number;
+}
+
+export interface AgentSummary {
+  agent_id: string;
+  parent_agent_id: string | null;
+  agent_type: string | null;
+  state: "running" | "ended" | "failed" | "interrupted";
+  started_at: string;
+  ended_at: string | null;
+  worker_ms: number;
+  /** Requests attributed to this agent only. */
+  own: UsageAndCost;
+  /** Own plus all descendants, computed at read time. */
+  rollup: UsageAndCost;
+}
+
+export interface Completion {
+  plan_version: number;
+  done: number;
+  total: number;
+  /** null when total is 0. */
+  percent: number | null;
+  counts: Record<"done" | "running" | "waiting" | "blocked" | "pending" | "failed", number>;
+  /** Eligible leaves in the latest plan that were not in the first plan. */
+  tasks_added: number;
+  original_total: number;
+}
+
+export interface SessionSummary {
+  session_id: string;
+  project_id: string;
+  harness: Harness;
+  state: SessionState;
+  /** Highest-priority reason the user should look, or null. */
+  attention: "likely_blocked" | "waiting_for_user" | "failed" | null;
+  started_at: string;
+  ended_at: string | null;
+  last_event_at: string;
+  last_seen_at: string;
+  model: string | null;
+  connections: string[];
+  compactions: number;
+  event_count: number;
+  tool_counts: { completed: number; failed: number };
+  plan_status: "available" | "unavailable";
+  /** null = no plan data: show counts only, never a percentage. */
+  completion: Completion | null;
+  plan: { original: PlanSnapshot; current: PlanSnapshot } | null;
+  alerts: (Alert & { node_id: string })[];
+  agents: AgentSummary[];
+  totals: Totals;
+}
+
+export interface Projection {
+  schema_version: 1;
+  sessions: SessionSummary[];
+  graph: { nodes: GraphNode[]; edges: GraphEdge[] };
+  totals: Totals & { sessions: number };
+}
+
+type AnyEvent = AgentActivityEvent;
+
+const t = (e: AnyEvent): number => Date.parse(e.timestamp);
+
+export function compareEvents(a: AnyEvent, b: AnyEvent): number {
+  return (
+    t(a) - t(b) ||
+    a.seq - b.seq ||
+    (a.connection_id < b.connection_id ? -1 : a.connection_id > b.connection_id ? 1 : 0) ||
+    (a.event_id < b.event_id ? -1 : a.event_id > b.event_id ? 1 : 0) ||
+    0
+  );
+}
+
+/** Sort by (timestamp, seq, ...) and drop repeats of (connection_id, event_id). */
+export function normalizeEvents(events: readonly AnyEvent[]): AnyEvent[] {
+  const sorted = [...events].sort((a, b) => compareEvents(a, b) || cmpJson(a, b));
+  const seen = new Set<string>();
+  const out: AnyEvent[] = [];
+  for (const e of sorted) {
+    const key = `${e.connection_id}\u0000${e.event_id}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(e);
+  }
+  return out;
+}
+
+function cmpJson(a: AnyEvent, b: AnyEvent): number {
+  const x = JSON.stringify(a);
+  const y = JSON.stringify(b);
+  return x < y ? -1 : x > y ? 1 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Intervals
+// ---------------------------------------------------------------------------
+
+type Interval = [number, number];
+
+function unionMs(intervals: Interval[]): number {
+  const xs = intervals.filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  let total = 0;
+  let curS = 0;
+  let curE = 0;
+  let open = false;
+  for (const [s, e] of xs) {
+    if (!open) {
+      curS = s;
+      curE = e;
+      open = true;
+    } else if (s <= curE) {
+      if (e > curE) curE = e;
+    } else {
+      total += curE - curS;
+      curS = s;
+      curE = e;
+    }
+  }
+  if (open) total += curE - curS;
+  return total;
+}
+
+const sumSpans = (spans: Interval[]): number => spans.reduce((n, [s, e]) => n + Math.max(0, e - s), 0);
+
+// ---------------------------------------------------------------------------
+// Usage and cost
+// ---------------------------------------------------------------------------
+
+interface RequestEntry {
+  request_id: string;
+  agent_id: string | null;
+  usage: Usage;
+  cost: Cost;
+  order: number;
+}
+
+const USAGE_FIELDS = ["input", "output", "cache_read", "cache_write", "reasoning"] as const;
+
+/** Input as one comparable number: cache is added only when `input` excludes it. */
+function normalizedInput(u: Usage): number | null {
+  if (u.input === null) return null;
+  if (u.input_includes_cache) return u.input;
+  return u.input + (u.cache_read ?? 0) + (u.cache_write ?? 0);
+}
+
+const round9 = (n: number): number => Math.round(n * 1e9) / 1e9;
+
+function totalsOf(entries: readonly RequestEntry[]): UsageAndCost {
+  const sums = { input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
+  const known = { input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
+  let billed = 0;
+  let estimated = 0;
+  let costUnknown = 0;
+  for (const e of entries) {
+    const values = {
+      input: normalizedInput(e.usage),
+      output: e.usage.output,
+      cache_read: e.usage.cache_read,
+      cache_write: e.usage.cache_write,
+      reasoning: e.usage.reasoning,
+    };
+    for (const f of USAGE_FIELDS) {
+      const v = values[f];
+      if (v !== null) {
+        sums[f] += v;
+        known[f] += 1;
+      }
+    }
+    if (e.cost.billed_usd !== null) billed += e.cost.billed_usd;
+    else if (e.cost.estimated_usd !== null) estimated += e.cost.estimated_usd;
+    else costUnknown += 1;
+  }
+  const n = entries.length;
+  const field = (f: (typeof USAGE_FIELDS)[number]): number | null => (known[f] > 0 ? sums[f] : null);
+  return {
+    usage: {
+      requests: n,
+      input: field("input"),
+      output: field("output"),
+      cache_read: field("cache_read"),
+      cache_write: field("cache_write"),
+      reasoning: field("reasoning"),
+      unknown_requests: {
+        input: n - known.input,
+        output: n - known.output,
+        cache_read: n - known.cache_read,
+        cache_write: n - known.cache_write,
+        reasoning: n - known.reasoning,
+      },
+    },
+    cost: {
+      billed_usd: round9(billed),
+      estimated_usd: round9(estimated),
+      usd: round9(billed + estimated),
+      unknown_requests: costUnknown,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Per-session accumulation
+// ---------------------------------------------------------------------------
+
+interface AgentAcc {
+  agent_id: string;
+  parent: string | null;
+  agent_type: string | null;
+  firstTs: number;
+  lastTs: number;
+  started: number | null;
+  ended: number | null;
+  outcome: "completed" | "failed" | "interrupted" | "unknown" | null;
+}
+
+interface AttemptAcc {
+  event_id: string;
+  ts: number;
+  passed: boolean;
+}
+
+interface CheckAcc {
+  node_id: string;
+  task_ref: string | null;
+  category: ToolCategory;
+  attempts: AttemptAcc[];
+  alerts: Alert[];
+}
+
+interface Tracker {
+  task_ref: string | null;
+  check: CheckAcc;
+  fails: number;
+  changed: boolean;
+  changedSinceAlert: boolean;
+}
+
+const iso = (ms: number): string => new Date(ms).toISOString().replace(/\.000Z$/, "Z");
+const CHECK_CATEGORIES: readonly ToolCategory[] = ["test", "lint", "build"];
+const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
+
+interface SessionProjection {
+  summary: SessionSummary;
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  intervals: Interval[];
+  entries: RequestEntry[];
+  worker_ms: number;
+}
+
+function projectSession(
+  sid: string,
+  events: AnyEvent[],
+  now: number,
+  th: Record<keyof typeof DEFAULT_THRESHOLDS, number>,
+): SessionProjection {
+  const first = events[0];
+  let startedAt = t(first);
+  let sawStart = false;
+  let endedAt: number | null = null;
+  let lastEvent = t(first);
+  let lastSeen = t(first);
+  let model: string | null = null;
+  let compactions = 0;
+  let eventCount = 0;
+  const connections = new Set<string>();
+  const agents = new Map<string, AgentAcc>();
+  const toolCounts = { completed: 0, failed: 0 };
+
+  let openTurn: number | null = null;
+  let lastTurn: "none" | "running" | "ended" | "failed" | "interrupted" = "none";
+  const turnSpans: Interval[] = [];
+  const toolSpans: Interval[] = [];
+  const pendingInputs = new Map<string, string | null>();
+
+  const requests = new Map<string, RequestEntry[]>();
+  const checks = new Map<string, CheckAcc>();
+  const trackers = new Map<string, Tracker>();
+  const seenAttempts = new Set<string>();
+  const observedTasks = new Set<string>();
+  const plans: PlanSnapshot[] = [];
+
+  const agent = (id: string, ts: number, parent: string | null): AgentAcc => {
+    let a = agents.get(id);
+    if (!a) {
+      a = { agent_id: id, parent, agent_type: null, firstTs: ts, lastTs: ts, started: null, ended: null, outcome: null };
+      agents.set(id, a);
+    }
+    if (parent !== null && a.parent === null) a.parent = parent;
+    if (ts < a.firstTs) a.firstTs = ts;
+    if (ts > a.lastTs) a.lastTs = ts;
+    return a;
+  };
+
+  for (const e of events) {
+    const ts = t(e);
+    eventCount += 1;
+    connections.add(e.connection_id);
+    if (ts > lastSeen) lastSeen = ts;
+    if (e.event === "tracker.heartbeat") continue;
+    lastEvent = ts;
+    if (e.agent_id !== null) agent(e.agent_id, ts, e.parent_agent_id);
+    // Any later activity from the same agent answers an unresolved request
+    // (some harnesses never emit input.resolved).
+    if (e.event !== "input.requested" && e.event !== "compaction.started" && e.event !== "compaction.ended") {
+      for (const [inputId, owner] of [...pendingInputs]) {
+        if (owner === e.agent_id) pendingInputs.delete(inputId);
+      }
+    }
+    if (endedAt !== null && e.event !== "session.ended") endedAt = null;
+
+    switch (e.event) {
+      case "session.started":
+        if (!sawStart) startedAt = ts;
+        sawStart = true;
+        if (e.model !== null) model = e.model;
+        break;
+      case "session.ended":
+        endedAt = ts;
+        break;
+      case "turn.started":
+        if (e.agent_id === null) {
+          if (openTurn !== null) turnSpans.push([openTurn, ts]);
+          openTurn = ts;
+          lastTurn = "running";
+        }
+        break;
+      case "turn.ended":
+      case "turn.failed":
+      case "turn.interrupted":
+        if (e.agent_id === null) {
+          if (openTurn !== null) turnSpans.push([openTurn, ts]);
+          openTurn = null;
+          lastTurn = e.event === "turn.ended" ? "ended" : e.event === "turn.failed" ? "failed" : "interrupted";
+        }
+        break;
+      case "model.request.completed": {
+        if (e.model !== null) model = e.model;
+        const list = requests.get(e.request_id) ?? [];
+        list.push({ request_id: e.request_id, agent_id: e.agent_id, usage: e.usage, cost: e.cost, order: list.length });
+        requests.set(e.request_id, list);
+        break;
+      }
+      case "input.requested":
+        pendingInputs.set(e.input_id, e.agent_id);
+        break;
+      case "input.resolved":
+        pendingInputs.delete(e.input_id);
+        break;
+      case "agent.started": {
+        const a = agent(e.agent_id ?? "unknown", ts, e.parent_agent_id);
+        a.started = a.started === null ? ts : Math.min(a.started, ts);
+        if (e.agent_type !== null) a.agent_type = e.agent_type;
+        break;
+      }
+      case "agent.ended": {
+        const a = agent(e.agent_id ?? "unknown", ts, e.parent_agent_id);
+        a.ended = ts;
+        a.outcome = e.outcome;
+        break;
+      }
+      case "plan.updated":
+        plans.push(e.plan);
+        break;
+      case "compaction.started":
+        compactions += 1;
+        break;
+      case "tool.started":
+        if (e.task_ref !== null) observedTasks.add(e.task_ref);
+        break;
+      case "tool.completed":
+      case "tool.failed": {
+        if (e.task_ref !== null) observedTasks.add(e.task_ref);
+        const failed = e.event === "tool.failed";
+        toolCounts[failed ? "failed" : "completed"] += 1;
+        const tool = e.tool;
+        if (typeof tool.duration_ms === "number" && tool.duration_ms > 0) toolSpans.push([ts - tool.duration_ms, ts]);
+        if (!failed && tool.category === "file_change") {
+          for (const tr of trackers.values()) {
+            if (tr.task_ref === e.task_ref) {
+              tr.changed = true;
+              if (tr.check.alerts.some((a) => a.active)) tr.changedSinceAlert = true;
+            }
+          }
+          break;
+        }
+        if (!CHECK_CATEGORIES.includes(tool.category) || !tool.check_key) break;
+        const nodeId = `${sid}:${e.task_ref ?? "_"}:${tool.check_key}`;
+        let check = checks.get(nodeId);
+        if (!check) {
+          check = { node_id: nodeId, task_ref: e.task_ref, category: tool.category, attempts: [], alerts: [] };
+          checks.set(nodeId, check);
+        }
+        if (seenAttempts.has(e.event_id)) break;
+        seenAttempts.add(e.event_id);
+        check.attempts.push({ event_id: e.event_id, ts, passed: !failed });
+        let tr = trackers.get(nodeId);
+        if (!tr) {
+          tr = { task_ref: e.task_ref, check, fails: 0, changed: false, changedSinceAlert: false };
+          trackers.set(nodeId, tr);
+        }
+        const active = check.alerts.find((a) => a.active);
+        if (failed) {
+          if (tr.changed) {
+            tr.fails = 0;
+            tr.changed = false;
+          }
+          tr.fails += 1;
+          if (tr.fails >= LIKELY_BLOCKED_FAILURES && !active) {
+            check.alerts.push({
+              kind: "likely_blocked",
+              reason: `${tr.fails} equal failures, no change between`,
+              raised_by: e.event_id,
+              cleared_by: null,
+              active: true,
+            });
+            tr.changedSinceAlert = false;
+          } else if (active) {
+            active.reason = `${tr.fails} equal failures, no change between`;
+          }
+        } else {
+          if (active && tr.changedSinceAlert) {
+            active.active = false;
+            active.cleared_by = e.event_id;
+          }
+          tr.fails = 0;
+          tr.changed = false;
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  // --- time -------------------------------------------------------------
+  if (openTurn !== null) turnSpans.push([openTurn, lastEvent]);
+  const agentSpans = new Map<string, Interval>();
+  for (const a of agents.values()) {
+    agentSpans.set(a.agent_id, [a.started ?? a.firstTs, a.ended ?? a.lastTs]);
+  }
+  const allSpans: Interval[] = [...turnSpans, ...agentSpans.values(), ...toolSpans];
+  const workerMs = sumSpans(turnSpans) + sumSpans([...agentSpans.values()]);
+
+  // --- usage: one entry per unique request ------------------------------
+  const entries: RequestEntry[] = [];
+  for (const id of [...requests.keys()].sort()) {
+    const list = requests.get(id)!;
+    // Prefer the most specific attribution (a child over a parent summary);
+    // ties go to the earliest delivery.
+    const winner = list.find((c) => c.agent_id !== null) ?? list[0];
+    entries.push(winner);
+  }
+
+  // --- plan / completion ------------------------------------------------
+  const original = plans[0] ?? null;
+  const current = plans.length > 0 ? plans[plans.length - 1] : null;
+  const completion = current && original ? completionOf(original, current) : null;
+
+  // --- graph --------------------------------------------------------------
+  const nodes: GraphNode[] = [];
+  const edges: GraphEdge[] = [];
+  const edge = (from: string, to: string, type: EdgeType) => edges.push({ from, to, type });
+  const sessionNode = sid;
+  const taskNode = (ref: string) => `${sid}:${ref}`;
+  const agentNode = (id: string) => `${sid}@${id}`;
+
+  // state is needed on the session node, so derive it first
+  const idle = now - lastSeen;
+  const quietFor = now - lastEvent;
+  const activeAlerts: (Alert & { node_id: string })[] = [];
+  for (const c of [...checks.values()].sort((a, b) => (a.node_id < b.node_id ? -1 : 1))) {
+    for (const a of c.alerts) if (a.active) activeAlerts.push({ ...a, node_id: c.node_id });
+  }
+  let state: SessionState;
+  if (endedAt !== null) state = "ended";
+  else if (idle >= th.ended_inferred_after_s * 1000) state = "ended_inferred";
+  else if (idle >= th.stale_after_s * 1000) state = "stale";
+  else if (pendingInputs.size > 0) state = "waiting_for_user";
+  else if (lastTurn === "failed") state = "failed";
+  else if (quietFor >= th.quiet_after_s * 1000) state = "quiet";
+  else state = "running";
+  const attention: SessionSummary["attention"] =
+    state === "ended" || state === "ended_inferred"
+      ? null
+      : activeAlerts.length > 0
+        ? "likely_blocked"
+        : state === "waiting_for_user"
+          ? "waiting_for_user"
+          : state === "failed"
+            ? "failed"
+            : null;
+
+  nodes.push({
+    node_id: sessionNode,
+    type: "session",
+    session_id: sid,
+    label: "Session",
+    state,
+    attempts: null,
+    evidence: [],
+    alerts: [],
+  });
+
+  const agentSummaries: AgentSummary[] = [];
+  const agentIds = [...agents.keys()].sort();
+  const childrenOf = (id: string | null): string[] => agentIds.filter((x) => (agents.get(x)!.parent ?? null) === id);
+  const descendants = (id: string): string[] => childrenOf(id).flatMap((c) => [c, ...descendants(c)]);
+  for (const id of agentIds) {
+    const a = agents.get(id)!;
+    const span = agentSpans.get(id)!;
+    const aState: AgentSummary["state"] =
+      a.ended === null ? "running" : a.outcome === "failed" ? "failed" : a.outcome === "interrupted" ? "interrupted" : "ended";
+    const family = new Set([id, ...descendants(id)]);
+    agentSummaries.push({
+      agent_id: id,
+      parent_agent_id: a.parent,
+      agent_type: a.agent_type,
+      state: aState,
+      started_at: iso(span[0]),
+      ended_at: a.ended === null ? null : iso(a.ended),
+      worker_ms: Math.max(0, span[1] - span[0]),
+      own: totalsOf(entries.filter((x) => x.agent_id === id)),
+      rollup: totalsOf(entries.filter((x) => x.agent_id !== null && family.has(x.agent_id))),
+    });
+    nodes.push({
+      node_id: agentNode(id),
+      type: "agent",
+      session_id: sid,
+      label: a.agent_type ? `Agent ${a.agent_type}` : "Agent",
+      state: aState,
+      attempts: null,
+      evidence: [],
+      alerts: [],
+    });
+    const parentKnown = a.parent !== null && agents.has(a.parent);
+    edge(parentKnown ? agentNode(a.parent!) : sessionNode, agentNode(id), "delegated_to");
+  }
+
+  // tasks: union of every ref ever planned plus refs seen on tool events
+  const currentByRef = new Map<string, PlanTask>((current?.tasks ?? []).map((x) => [x.task_ref, x]));
+  const taskRefs = new Set<string>(observedTasks);
+  for (const p of plans) for (const x of p.tasks) taskRefs.add(x.task_ref);
+  for (const ref of [...taskRefs].sort()) {
+    const planned = currentByRef.get(ref);
+    const wasPlanned = plans.some((p) => p.tasks.some((x) => x.task_ref === ref));
+    nodes.push({
+      node_id: taskNode(ref),
+      type: "task",
+      session_id: sid,
+      label: `Task ${ref}`,
+      state: planned ? planned.status : wasPlanned ? "superseded" : "observed",
+      attempts: null,
+      evidence: [],
+      alerts: [],
+    });
+    const parentRef = planned?.parent_ref ?? null;
+    edge(parentRef !== null && taskRefs.has(parentRef) ? taskNode(parentRef) : sessionNode, taskNode(ref), "contains");
+  }
+
+  for (const c of [...checks.values()].sort((a, b) => (a.node_id < b.node_id ? -1 : 1))) {
+    const last = c.attempts[c.attempts.length - 1];
+    const owner = c.task_ref === null ? sessionNode : taskNode(c.task_ref);
+    const where = c.task_ref === null ? "Session" : `Task ${c.task_ref}`;
+    nodes.push({
+      node_id: c.node_id,
+      type: "check",
+      session_id: sid,
+      label: `${where} · ${cap(c.category)} ${last.passed ? "passed" : "failed"}`,
+      state: last.passed ? "passed" : "failed",
+      attempts: c.attempts.length,
+      evidence: c.attempts.map((x) => x.event_id),
+      alerts: c.alerts,
+    });
+    edge(owner, c.node_id, "contains");
+    if (c.task_ref !== null) edge(c.node_id, taskNode(c.task_ref), "verifies");
+    let prev: string | null = null;
+    c.attempts.forEach((x, i) => {
+      const id = `${c.node_id}#${x.event_id}`;
+      nodes.push({
+        node_id: id,
+        type: "attempt",
+        session_id: sid,
+        label: `Attempt ${i + 1} · ${x.passed ? "passed" : "failed"}`,
+        state: x.passed ? "passed" : "failed",
+        attempts: null,
+        evidence: [x.event_id],
+        alerts: [],
+      });
+      edge(c.node_id, id, "contains");
+      if (prev !== null) edge(id, prev, "retry_of");
+      prev = id;
+    });
+  }
+
+  const totals: Totals = {
+    active_ms: unionMs(allSpans),
+    worker_ms: workerMs,
+    ...totalsOf(entries),
+  };
+
+  const summary: SessionSummary = {
+    session_id: sid,
+    project_id: first.project_id,
+    harness: first.harness,
+    state,
+    attention,
+    started_at: iso(startedAt),
+    ended_at: endedAt === null ? null : iso(endedAt),
+    last_event_at: iso(lastEvent),
+    last_seen_at: iso(lastSeen),
+    model,
+    connections: [...connections].sort(),
+    compactions,
+    event_count: eventCount,
+    tool_counts: toolCounts,
+    plan_status: current ? "available" : "unavailable",
+    completion,
+    plan: current && original ? { original, current } : null,
+    alerts: activeAlerts,
+    agents: agentSummaries,
+    totals,
+  };
+  return { summary, nodes, edges, intervals: allSpans, entries, worker_ms: workerMs };
+}
+
+// ---------------------------------------------------------------------------
+// Completion
+// ---------------------------------------------------------------------------
+
+/** Current leaf tasks that are required and not canceled or superseded. */
+function eligibleLeaves(plan: PlanSnapshot): PlanTask[] {
+  const parents = new Set(plan.tasks.map((x) => x.parent_ref).filter((x): x is string => x !== null));
+  return plan.tasks.filter(
+    (x) => !parents.has(x.task_ref) && x.required && x.status !== "canceled" && x.status !== "superseded",
+  );
+}
+
+function completionOf(original: PlanSnapshot, current: PlanSnapshot): Completion {
+  const leaves = eligibleLeaves(current);
+  const counts = { done: 0, running: 0, waiting: 0, blocked: 0, pending: 0, failed: 0 };
+  // Each task_ref counts once even if a snapshot repeats it.
+  const byRef = new Map<string, TaskStatus>();
+  for (const x of leaves) byRef.set(x.task_ref, x.status);
+  for (const status of byRef.values()) {
+    if (status in counts) counts[status as keyof typeof counts] += 1;
+  }
+  const total = byRef.size;
+  const firstRefs = new Set(original.tasks.map((x) => x.task_ref));
+  let added = 0;
+  for (const ref of byRef.keys()) if (!firstRefs.has(ref)) added += 1;
+  return {
+    plan_version: current.version,
+    done: counts.done,
+    total,
+    percent: total > 0 ? Math.round((100 * counts.done) / total) : null,
+    counts,
+    tasks_added: added,
+    original_total: new Set(eligibleLeaves(original).map((x) => x.task_ref)).size,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Entry point
+// ---------------------------------------------------------------------------
+
+const byId = <T extends { node_id: string }>(a: T, b: T): number => (a.node_id < b.node_id ? -1 : a.node_id > b.node_id ? 1 : 0);
+
+export function project(events: readonly AgentActivityEvent[], options: ProjectOptions = {}): Projection {
+  const sorted = normalizeEvents(events);
+  const th = {
+    quiet_after_s: options.quiet_after_s ?? DEFAULT_THRESHOLDS.quiet_after_s,
+    stale_after_s: options.stale_after_s ?? DEFAULT_THRESHOLDS.stale_after_s,
+    ended_inferred_after_s: options.ended_inferred_after_s ?? DEFAULT_THRESHOLDS.ended_inferred_after_s,
+  };
+  const now = options.now !== undefined ? Date.parse(options.now) : sorted.length ? t(sorted[sorted.length - 1]) : 0;
+
+  const bySession = new Map<string, AnyEvent[]>();
+  for (const e of sorted) {
+    const list = bySession.get(e.session_id) ?? [];
+    list.push(e);
+    bySession.set(e.session_id, list);
+  }
+
+  const parts = [...bySession.keys()].sort().map((sid) => projectSession(sid, bySession.get(sid)!, now, th));
+  const nodes = parts.flatMap((p) => p.nodes).sort(byId);
+  const seenEdges = new Set<string>();
+  const edges = parts
+    .flatMap((p) => p.edges)
+    .filter((x) => {
+      const k = `${x.type}\u0000${x.from}\u0000${x.to}`;
+      if (seenEdges.has(k)) return false;
+      seenEdges.add(k);
+      return true;
+    })
+    .sort((a, b) => (a.type + a.from + a.to < b.type + b.from + b.to ? -1 : 1));
+
+  return {
+    schema_version: 1,
+    sessions: parts.map((p) => p.summary),
+    graph: { nodes, edges },
+    totals: {
+      sessions: parts.length,
+      active_ms: unionMs(parts.flatMap((p) => p.intervals)),
+      worker_ms: parts.reduce((n, p) => n + p.worker_ms, 0),
+      ...totalsOf(parts.flatMap((p) => p.entries)),
+    },
+  };
+}

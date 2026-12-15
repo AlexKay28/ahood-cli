@@ -304,6 +304,18 @@ const TOP: Record<string, Row[]> = {
     { args: ["evolution", "mode", "alice/foo", "--promotion", "automatic", "--probes", "gate", "--yes"], keys: ["artifact", "promotion_mode"] },
     { args: ["evolution", "auto-enroll", "on"], keys: ["consented", "auto_enroll"] },
   ],
+  // ahood#2139: local-only tracking. Rows run in order and share one project
+  // (the cwd), so status comes first and disable last.
+  track: [
+    { args: ["track"], keys: ["mode", "enabled", "paused", "project", "queue", "dropped", "capabilities"] },
+    { args: ["track", "status"], keys: ["mode", "enabled", "project", "queue"] },
+    { args: ["track", "preview"], keys: ["synthetic", "fields", "never_recorded", "sample_event"] },
+    { args: ["track", "enable", "--local", "--consent"], keys: ["enabled", "mode", "project_id", "consent_version"] },
+    { args: ["track", "pause"], keys: ["project_id", "paused"] },
+    { args: ["track", "resume"], keys: ["project_id", "paused"] },
+    { args: ["track", "disable", "--delete-data"], keys: ["disabled", "data_deleted"] },
+  ],
+  activity: [{ args: ["activity"], keys: ["project_id", "tracking", "events", "sessions", "totals"] }],
   review: [
     { args: ["review"], keys: ["items"] },
     { args: ["review", "show", "p1"], keys: ["candidate_id", "diff"] },
@@ -466,6 +478,14 @@ describe("--json: one error convention", () => {
     await expectFailure(["group", "nope", "--json"], 2, /Unknown group command: nope/);
     await expectFailure(["task", "nope", "--json"], 2, /Unknown task command: nope/);
     await expectFailure(["evolution", "nope", "--json"], 2, /Unknown evolution command: nope/);
+    await expectFailure(["track", "nope", "--json"], 2, /Unknown track command: nope/);
+    await expectFailure(["track", "connect", "--json"], 2, /coming soon/);
+  });
+
+  it("tracking needs an explicit --consent, never --yes, and activity show of a missing event is exit 5", async () => {
+    await expectFailure(["track", "enable", "--local", "--json"], 2, /explicit consent/);
+    await expectFailure(["track", "enable", "--local", "--yes", "--json"], 2, /--yes does not enable tracking/);
+    await expectFailure(["activity", "show", "evt_missing", "--json"], 5, /No event evt_missing/);
   });
 
   it("a locally reported failure (remove of something not installed)", async () => {

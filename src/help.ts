@@ -39,6 +39,27 @@ export function evolutionUsage(verb?: keyof typeof EVOLUTION_FORMS): string {
   return verb === undefined ? "Usage: ahood evolution [--json]" : `Usage: ahood evolution ${EVOLUTION_FORMS[verb]} [--json]`;
 }
 
+// `ahood track`'s verb forms, composed into its one help entry and read back by
+// track.ts for each verb's usage line, like EVOLUTION_FORMS above (ahood#2139).
+const TRACK_FORMS = {
+  status: "status",
+  enable: "enable --local [--consent]",
+  preview: "preview",
+  pause: "pause",
+  resume: "resume",
+  disable: "disable [--delete-data]",
+} as const;
+
+export function trackUsage(verb?: keyof typeof TRACK_FORMS): string {
+  return verb === undefined ? "Usage: ahood track [--json]" : `Usage: ahood track ${TRACK_FORMS[verb]} [--json]`;
+}
+
+const ACTIVITY_FORMS = { overview: "", show: "show <event_id>" } as const;
+
+export function activityUsage(verb: keyof typeof ACTIVITY_FORMS = "overview"): string {
+  return `Usage: ahood activity${ACTIVITY_FORMS[verb] ? ` ${ACTIVITY_FORMS[verb]}` : ""} [--json]`;
+}
+
 export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
   {
     usage: "ahood login",
@@ -179,6 +200,41 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "ahood evolution mode alice/pdf-tools --probes gate --promotion automatic --yes",
       "ahood evolution auto-enroll on",
     ],
+  },
+  {
+    usage: `ahood track [${Object.values(TRACK_FORMS).join(" | ")}] [--json]`,
+    summary: "Opt in to local-only activity tracking for this project: status, consent, preview, pause and removal.",
+    desc:
+      "Local activity tracking keeps a metadata-only record of what your coding agents do in one project -- sessions, " +
+      "turns, which kind of tool ran (test, lint, build, file change, other), whether it failed, durations, token and " +
+      "cost counts -- in append-only files under ~/.config/ahood/tracker/ (mode 0600). It never records prompts, replies, " +
+      "commands, file paths or contents, command output, error text or environment values, and in this mode nothing is " +
+      "uploaded. It is off until you turn it on, per project and per device; a project is the git toplevel of the " +
+      "current directory. Bare `ahood track` is `status`: the mode, this project, consent, paused or not, the queue size " +
+      "and what was dropped. `enable --local` records your consent (a terminal asks you to type yes; with --json or no " +
+      "terminal it needs an explicit --consent, and a generic --yes or -y never enables tracking). `preview` prints the " +
+      "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
+      "recording. `disable` withdraws consent for this project only and keeps what was queued; add --delete-data to " +
+      "remove this project's queued events too. `connect` is coming soon.",
+    flags: [
+      "--local         (enable) Local-only mode: nothing leaves this machine. The only mode so far.",
+      "--consent       (enable) Give the consent explicitly, without a prompt; required with --json or when there is no terminal.",
+      "--delete-data   (disable) Also delete this project's queued events.",
+      "--json          Emit the result as one JSON document.",
+    ],
+    examples: ["ahood track", "ahood track preview", "ahood track enable --local", "ahood track enable --local --consent --json", "ahood track disable --delete-data"],
+  },
+  {
+    usage: `ahood activity [${ACTIVITY_FORMS.show}] [--json]`,
+    summary: "Show what local tracking recorded for this project: sessions, checks, failures, plan progress.",
+    desc:
+      "Reads this project's local queue (see `ahood track`) and projects it with the same deterministic rules the web " +
+      "Live view uses: one row per session with its state, harness, tool counts, failed checks, plan progress when a " +
+      "plan was reported, and token and cost totals. `ahood activity show <event_id>` prints one recorded event with its " +
+      "session. Everything shown is already metadata-only; nothing is fetched from the network. Exits 5 when the event " +
+      "is not in the queue.",
+    flags: ["--json   Emit {project_id, events, corrupt_lines, sessions, totals} (or {event, session} for show)."],
+    examples: ["ahood activity", "ahood activity --json", "ahood activity show evt_1a2b3c"],
   },
   {
     usage: "ahood find [<query>] [--kind <kind>] [--sort rank|downloads|stars|recent|updated] [--limit <n>] [--json]",

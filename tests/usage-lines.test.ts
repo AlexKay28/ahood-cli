@@ -18,6 +18,8 @@ import { update } from "../src/commands/update.js";
 import { view } from "../src/commands/view.js";
 import { main } from "../src/index.js";
 import { evolution } from "../src/commands/evolution.js";
+import { track } from "../src/commands/track.js";
+import { activity } from "../src/commands/activity.js";
 import { findCommandHelp } from "../src/help.js";
 import type { KindScope } from "../src/kinds.js";
 import { setupEnv } from "./helpers/me-env.js";
@@ -126,5 +128,28 @@ describe("usage lines name the right command and placeholder (ahood-cli#250)", (
       expect((err as Error).message, args[0]).toContain(`Usage: ahood evolution ${form} [--json]`);
       expect(help, args[0]).toContain(form);
     }
+  });
+
+  it("track's and activity's per-verb usage lines are the forms their help entries are built from", async () => {
+    const trackHelp = findCommandHelp("track")!.usage;
+    const cases: [string[], string][] = [
+      [["enable", "--local", "--consent", "--bogus"], "enable --local [--consent]"],
+      [["preview", "extra"], "preview"],
+      [["pause", "extra"], "pause"],
+      [["resume", "extra"], "resume"],
+      [["disable", "extra"], "disable [--delete-data]"],
+      [["status", "extra"], "status"],
+    ];
+    for (const [args, form] of cases) {
+      const err = await track(args).catch((e) => e as Error);
+      expect((err as Error).message, args[0]).toContain(`Usage: ahood track ${form} [--json]`);
+      expect(trackHelp, args[0]).toContain(form);
+    }
+    const activityHelp = findCommandHelp("activity")!.usage;
+    const shown = await activity(["show"]).catch((e) => e as Error);
+    expect((shown as Error).message).toContain("Usage: ahood activity show <event_id> [--json]");
+    expect(activityHelp).toContain("show <event_id>");
+    const overview = await activity(["--bogus"]).catch((e) => e as Error);
+    expect((overview as Error).message).toContain("Usage: ahood activity [--json]");
   });
 });
