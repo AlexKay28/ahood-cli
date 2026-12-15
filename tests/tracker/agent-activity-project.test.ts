@@ -4,6 +4,33 @@ import { ev, loadFixture } from "./agent-activity-helpers.js";
 
 const MIN = 60_000;
 
+describe("cost is null, never 0, when no request carries one (#2157)", () => {
+  const p = project(loadFixture("cost-unknown"));
+  const s = p.sessions[0];
+
+  it("the session total, the per-agent own and rollup, and the project totals are null with the unknown count", () => {
+    expect(s.totals.usage.requests).toBe(2);
+    expect(s.totals.cost).toEqual({ billed_usd: null, estimated_usd: null, usd: null, unknown_requests: 2 });
+    expect(p.totals.cost).toEqual({ billed_usd: null, estimated_usd: null, usd: null, unknown_requests: 2 });
+    for (const a of s.agents) {
+      expect(a.own.cost.usd === null || a.own.usage.requests > a.own.cost.unknown_requests).toBe(true);
+      expect(a.rollup.cost.usd === null || a.rollup.usage.requests > a.rollup.cost.unknown_requests).toBe(true);
+    }
+  });
+
+  it("a partly known total stays a number, with the unknown count beside it", () => {
+    const evs = loadFixture("cost-unknown").map((e) =>
+      e.event === "model.request.completed" && e.request_id === "r1" ? ({ ...e, cost: { estimated_usd: 0.5, billed_usd: null } } as typeof e) : e,
+    );
+    expect(project(evs).sessions[0].totals.cost).toEqual({ billed_usd: 0, estimated_usd: 0.5, usd: 0.5, unknown_requests: 1 });
+  });
+
+  it("a known cost of exactly 0 is a number, not unknown", () => {
+    const evs = loadFixture("cost-unknown").map((e) => (e.event === "model.request.completed" ? ({ ...e, cost: { estimated_usd: 0, billed_usd: null } } as typeof e) : e));
+    expect(project(evs).sessions[0].totals.cost).toEqual({ billed_usd: 0, estimated_usd: 0, usd: 0, unknown_requests: 0 });
+  });
+});
+
 describe("F1 · no plan", () => {
   const p = project(loadFixture("f1-no-plan"));
   const s = p.sessions[0];
