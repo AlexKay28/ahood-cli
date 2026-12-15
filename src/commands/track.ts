@@ -22,9 +22,9 @@ import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
 import { syncProjects } from "../tracker/uploader.js";
-import { refreshHookRuntime } from "../tracker/adapters/claude-runtime.js";
 import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
+import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, refreshCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
 
 // `ahood track` (ahood#2139): consent and control for LOCAL-ONLY activity
 // tracking. One command that dispatches its own verbs, like `evolution`.
@@ -50,6 +50,8 @@ export type TrackStatus = {
   queue: { segments: number; bytes: number; events: number; corrupt_lines: number };
   dropped: Record<string, number> & { total: number };
   capabilities: string[];
+  /** Per harness: is capture set up for this project, and has it fired (ahood#2140). */
+  capture: CaptureInspection[];
   /** Upload progress; null unless this project is in sync mode. */
   sync: SyncStatus | null;
   state_home: string;
@@ -73,6 +75,7 @@ export function trackStatus(root: string = resolveProjectRoot()): TrackStatus {
     queue: { segments: stats.segments, bytes: stats.bytes, events: queued.events.length, corrupt_lines: queued.corrupt },
     dropped: dropped as TrackStatus["dropped"],
     capabilities: enabled && consent?.mode === "sync" ? ["upload"] : [],
+    capture: enabled ? inspectCaptures(root) : [],
     sync: consent ? syncStatus(consent) : null,
     state_home: trackerHome(),
     consent_file_unreadable: read.unreadable,
@@ -96,6 +99,7 @@ function printStatus(s: TrackStatus): void {
   console.log(`Queue:    ${s.queue.events} event(s) in ${s.queue.segments} segment(s), ${s.queue.bytes} bytes${s.queue.corrupt_lines ? `, ${s.queue.corrupt_lines} unreadable line(s)` : ""}`);
   const reasons = Object.entries(s.dropped).filter(([k, n]) => k !== "total" && n > 0);
   console.log(`Dropped:  ${s.dropped.total}${reasons.length ? ` (${reasons.map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
+  for (const c of s.capture) console.log(`Capture:  ${c.label}: ${c.state.replace("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
   if (!s.sync) {
     console.log("Upload:   none (local-only; `ahood track connect` sends activity to your account)");
     return;
@@ -128,17 +132,21 @@ async function enable(args: string[]): Promise<void> {
   if (args.some((a) => a === "--yes" || a === "-y")) {
     throw new UsageError(`--yes does not enable tracking: consent to being recorded is its own flag. Pass --consent (or answer the prompt in a terminal).\n${trackUsage("enable")}`);
   }
-  const p = parseArgs(args, { usage: trackUsage("enable"), booleans: ["--json", "--local", "--consent"], max: 0 });
+  const p = parseArgs(args, { usage: trackUsage("enable"), booleans: ["--json", "--local", "--consent", "--no-capture"], max: 0 });
   const json = p.has("--json");
+  const capture = !p.has("--no-capture");
   if (!p.has("--local")) {
     throw new UsageError(`Choose a mode: --local keeps everything on this machine (the only mode so far).\n${trackUsage("enable")}`);
   }
   const root = resolveProjectRoot();
   const existing = consentFor(root);
   if (existing?.enabled) {
-    out(json, { enabled: true, already_enabled: true, mode: existing.mode, project_id: existing.project_id, paused: existing.paused, state_home: trackerHome() }, () =>
-      console.log(`Local tracking is already on for this project (${existing.project_id})${existing.paused ? ", paused -- `ahood track resume` restarts it" : ""}.`),
-    );
+    // Capture is set up on `enable`. Re-running it with --consent repairs capture (idempotent); without, it only reports.
+    const changes = capture && p.has("--consent") ? installCaptures(root) : [];
+    out(json, { enabled: true, already_enabled: true, mode: existing.mode, project_id: existing.project_id, paused: existing.paused, state_home: trackerHome(), capture: changes, capture_state: inspectCaptures(root) }, () => {
+      console.log(`Local tracking is already on for this project (${existing.project_id})${existing.paused ? ", paused -- `ahood track resume` restarts it" : ""}.`);
+      printCapture(changes, inspectCaptures(root));
+    });
     return;
   }
   if (!p.has("--consent")) {
@@ -148,6 +156,7 @@ async function enable(args: string[]): Promise<void> {
       );
     }
     for (const line of CONSENT_TEXT) console.error(line);
+    for (const line of captureConsentLines(capture)) console.error(line);
     console.error(`Project: ${sanitizeForTerminal(root, 300)}`);
     if (!(await confirm("Type yes to enable local tracking for this project: "))) {
       console.error("Aborted. Tracking stays off.");
@@ -156,8 +165,10 @@ async function enable(args: string[]): Promise<void> {
   } else {
     // Stderr, so a --json caller still gets the words it agreed to in its logs.
     for (const line of CONSENT_TEXT) console.error(line);
+    for (const line of captureConsentLines(capture)) console.error(line);
   }
   const { consent } = enableProject(root);
+  const changes = capture ? installCaptures(root) : [];
   out(
     json,
     {
@@ -171,9 +182,32 @@ async function enable(args: string[]): Promise<void> {
       consent_version: CONSENT_VERSION,
       consented_at: consent.consented_at,
       state_home: trackerHome(),
+      capture: changes,
+      capture_skipped: !capture,
     },
-    () => console.log(`Local tracking is on for ${sanitizeForTerminal(root, 300)} (${consent.project_id}). \`ahood track preview\` shows exactly what is recorded; \`ahood track disable\` turns it off.`),
+    () => {
+      console.log(`Local tracking is on for ${sanitizeForTerminal(root, 300)} (${consent.project_id}). \`ahood track preview\` shows exactly what is recorded; \`ahood track disable\` turns it off.`);
+      printCapture(changes, []);
+    },
   );
+}
+
+/** What the consent text says about capture, naming the agents found on this machine and exactly what will change for each. */
+function captureConsentLines(capture: boolean): string[] {
+  if (!capture) return ["Capture: skipped (--no-capture): no agent's own config is touched, so nothing is recorded until capture is set up."];
+  const found = detectedAdapters();
+  if (found.length === 0) {
+    return [`Capture: no supported coding agent (${ADAPTERS.map((a) => a.label).join(", ")}) was found on this machine, so nothing is installed and nothing will be recorded yet.`];
+  }
+  return ["Capture is set up for the coding agents found on this machine:", ...found.map((a) => `  - ${a.describeInstall()}`), "`ahood track disable` removes only what was added here; --no-capture skips this."];
+}
+
+function printCapture(changes: CaptureChange[], inspected: CaptureInspection[]): void {
+  for (const c of changes) {
+    if (c.error) console.log(`Capture:  ${c.harness}: not set up -- ${sanitizeForTerminal(c.error, 300)}`);
+    else if (c.note) console.log(`Capture:  ${c.harness}: ${sanitizeForTerminal(c.note, 300)}${c.backup ? ` (backup: ${sanitizeForTerminal(c.backup, 200)})` : ""}`);
+  }
+  if (changes.length === 0) for (const c of inspected) console.log(`Capture:  ${c.label}: ${c.state.replace("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
 }
 
 function preview(args: string[]): void {
@@ -235,6 +269,8 @@ function disable(args: string[]): void {
     out(p.has("--json"), { disabled: false, was_enabled: false, data_deleted: false }, () => console.log("Tracking was not enabled for this project; nothing to remove."));
     return;
   }
+  // Capture first: it looks the project up by its consent record, which the next step may remove.
+  const captureRemoved = removeCaptures(root);
   const hasData = queueStats(before.project_id).segments > 0;
   // Syncing ends first and completely: the upload credential is deleted from this machine and a worker that has
   // nothing left to sync is told to stop. The queued data is a separate choice (--delete-data).
@@ -246,24 +282,21 @@ function disable(args: string[]): void {
   const deleted = wipe ? deleteQueue(before.project_id) : false;
   out(
     p.has("--json"),
-    { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: hasData && !wipe, credential_deleted: tokenDeleted, worker_stopped: workerStopped },
-    () =>
+    { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: hasData && !wipe, credential_deleted: tokenDeleted, worker_stopped: workerStopped, capture: captureRemoved },
+    () => {
       console.log(
         `Tracking disabled for ${sanitizeForTerminal(root, 300)}.` +
           (tokenDeleted ? " The upload credential was deleted from this machine." : "") +
           (deleted ? " Its queued events were deleted." : hasData ? " Its queued events were kept; add --delete-data to remove them." : ""),
-      ),
+      );
+      printCapture(captureRemoved, []);
+    },
   );
 }
 
 export async function track(args: string[]): Promise<void> {
-  // ahood#2141: after an upgrade, point the stable Claude hook at this release's code. A no-op on a machine where no
-  // capture was ever installed; the hook entries in a project's settings never need to change.
-  try {
-    refreshHookRuntime();
-  } catch {
-    // the hook keeps running its previous copy
-  }
+  // After an upgrade, adapters repoint what their capture runs from (ahood#2141); a no-op where nothing was installed.
+  refreshCaptures();
   const [first, ...rest] = args;
   // Bare `ahood track` (or only its own flags) is the status read.
   if (first === undefined || first.startsWith("-")) {

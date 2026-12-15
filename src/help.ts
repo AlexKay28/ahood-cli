@@ -43,7 +43,7 @@ export function evolutionUsage(verb?: keyof typeof EVOLUTION_FORMS): string {
 // track.ts for each verb's usage line, like EVOLUTION_FORMS above (ahood#2139).
 const TRACK_FORMS = {
   status: "status",
-  enable: "enable --local [--consent]",
+  enable: "enable --local [--consent] [--no-capture]",
   preview: "preview",
   pause: "pause",
   resume: "resume",
@@ -213,7 +213,10 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "uploaded. It is off until you turn it on, per project and per device; a project is the git toplevel of the " +
       "current directory. Bare `ahood track` is `status`: the mode, this project, consent, paused or not, the queue size " +
       "and what was dropped. `enable --local` records your consent (a terminal asks you to type yes; with --json or no " +
-      "terminal it needs an explicit --consent, and a generic --yes or -y never enables tracking). `preview` prints the " +
+      "terminal it needs an explicit --consent, and a generic --yes or -y never enables tracking), and sets up capture in " +
+      "the coding agents it finds (so far OpenCode: it adds the @ahood/opencode-plugin plugin to opencode's global " +
+      "config with a backup, and the plugin only records sessions in projects you enabled; --no-capture skips it; " +
+      "`disable` removes only what `enable` added; `status` and `doctor` say whether capture is installed and firing). `preview` prints the " +
       "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
       "recording. `disable` withdraws consent for this project only and keeps what was queued; add --delete-data to " +
       "remove this project's queued events too. `connect` turns local tracking into syncing: it shows the destination " +
@@ -228,6 +231,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
     flags: [
       "--local         (enable) Local-only mode: nothing leaves this machine. The only mode so far.",
       "--consent       (enable, connect) Give the consent explicitly, without a prompt; required with --json or when there is no terminal.",
+      "--no-capture    (enable) Record consent only: do not set up capture in the coding agents found on this machine.",
       "--delete-data   (disable) Also delete this project's queued events.",
       "--discard-queued (connect) Drop unsent activity bound to a different account instead of refusing to connect.",
       "--json          Emit the result as one JSON document.",

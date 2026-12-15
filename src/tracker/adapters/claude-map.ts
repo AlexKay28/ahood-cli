@@ -84,7 +84,7 @@ export const newSessionState = (now: Date): ClaudeSessionState => ({
 export type MapContext = {
   now: Date;
   projectId: string;
-  secret: Buffer;
+  secret: Buffer | null;
   /** Reads the model requests in a transcript's tail. Defaults to the real file reader. */
   readRequests?: (path: unknown) => TranscriptRequest[];
 };

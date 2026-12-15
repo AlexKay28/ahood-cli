@@ -307,13 +307,14 @@ const TOP: Record<string, Row[]> = {
   // ahood#2139: local-only tracking. Rows run in order and share one project
   // (the cwd), so status comes first and disable last.
   track: [
-    { args: ["track"], keys: ["mode", "enabled", "paused", "project", "queue", "dropped", "capabilities"] },
+    { args: ["track"], keys: ["mode", "enabled", "paused", "project", "queue", "dropped", "capabilities", "capture"] },
     { args: ["track", "status"], keys: ["mode", "enabled", "project", "queue"] },
     { args: ["track", "preview"], keys: ["synthetic", "fields", "never_recorded", "sample_event"] },
-    { args: ["track", "enable", "--local", "--consent"], keys: ["enabled", "mode", "project_id", "consent_version"] },
+    { args: ["track", "enable", "--local", "--consent"], keys: ["enabled", "mode", "project_id", "consent_version", "capture", "capture_skipped"] },
+    { args: ["track", "enable", "--local", "--consent", "--no-capture"], keys: ["enabled", "already_enabled", "capture", "capture_state"] },
     { args: ["track", "pause"], keys: ["project_id", "paused"] },
     { args: ["track", "resume"], keys: ["project_id", "paused"] },
-    { args: ["track", "disable", "--delete-data"], keys: ["disabled", "data_deleted"] },
+    { args: ["track", "disable", "--delete-data"], keys: ["disabled", "data_deleted", "capture"] },
   ],
   activity: [{ args: ["activity"], keys: ["project_id", "tracking", "events", "sessions", "totals"] }],
   review: [

@@ -133,7 +133,7 @@ describe("usage lines name the right command and placeholder (ahood-cli#250)", (
   it("track's and activity's per-verb usage lines are the forms their help entries are built from", async () => {
     const trackHelp = findCommandHelp("track")!.usage;
     const cases: [string[], string][] = [
-      [["enable", "--local", "--consent", "--bogus"], "enable --local [--consent]"],
+      [["enable", "--local", "--consent", "--bogus"], "enable --local [--consent] [--no-capture]"],
       [["preview", "extra"], "preview"],
       [["pause", "extra"], "pause"],
       [["resume", "extra"], "resume"],

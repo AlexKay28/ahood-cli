@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { withLock, writeFileAtomic } from "../../lockfile.js";
-import { consentFor, ensureDeviceSecret, resolveProjectRoot } from "../consent.js";
+import { readConsent, readDeviceSecret } from "../consent-read.js";
+import { resolveProjectRoot } from "../consent.js";
 import { ensureDir, FILE_MODE, trackerHome } from "../paths.js";
 import type { ClaudeSessionState } from "./claude-map.js";
 
@@ -52,15 +53,16 @@ export async function handleClaudeHook(input: string, now: Date = new Date()): P
   const sessionId = typeof payload.session_id === "string" && payload.session_id !== "" ? payload.session_id : null;
   if (!cwd || !sessionId) return "ignored";
 
-  const consent = consentFor(resolveProjectRoot(cwd));
+  const root = resolveProjectRoot(cwd);
+  const consent = readConsent().projects.find((p) => p.root === root) ?? null;
   if (!consent || !consent.enabled || consent.paused) return "skipped";
 
   // Everything below is only needed once consent is known, so it is loaded only then: a hook in a project that never
   // opted in costs little more than starting node.
-  const [{ idOf, mapClaudeHook, newSessionState }, { appendEvent }] = await Promise.all([import("./claude-map.js"), import("../queue.js")]);
+  const [{ idOf, mapClaudeHook, newSessionState }, { appendEventWith }] = await Promise.all([import("./claude-map.js"), import("../queue-append.js")]);
   const safeId = idOf(sessionId);
   if (!safeId) return "ignored";
-  const secret = ensureDeviceSecret();
+  const secret = readDeviceSecret();
   const dir = hooksStateDir();
   ensureDir(dir);
   const stateFile = join(dir, `${safeId}.json`);
@@ -70,7 +72,7 @@ export async function handleClaudeHook(input: string, now: Date = new Date()): P
     const events = mapClaudeHook(payload, state, { now, projectId: consent.project_id, secret });
     state.touched = now.getTime();
     writeFileAtomic(stateFile, JSON.stringify(state), FILE_MODE);
-    for (const event of events) if (appendEvent(consent.project_id, event, now).status === "queued") queued++;
+    for (const event of events) if (appendEventWith(consent.project_id, event, now, withLock).status === "queued") queued++;
   });
   if (payload.hook_event_name === "SessionStart") pruneState(dir, now);
   // Sync mode only: the worker is what uploads, and it is started lazily by the first event that needs it.

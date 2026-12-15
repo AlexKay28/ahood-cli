@@ -39,14 +39,24 @@ export interface Registration {
   readonly dispose: () => Promise<void>;
 }
 
-/** The members of an opencode event this plugin reads (V2Event in @opencode/client). */
+/**
+ * The members of an opencode event this plugin reads (V2Event in @opencode/client@2.1.2,
+ * dist/promise/generated/types.d.ts). Every event has `id`, `created` (ms) and `type`; `location?: LocationRef`
+ * (`{ directory, workspaceID? }`) is on most but not all of them (session.usage.updated and
+ * session.execution.started have none at 2.1.2); `data` is per type. `data` is typed as a bag of unknowns on
+ * purpose: the capture mapper (./tracker/adapters/opencode-map.ts) reads named fields of named types only.
+ * `server.connected` (V2EventServerConnected) has `data: {}`.
+ */
 export interface OpencodeEvent {
+  readonly id?: string;
   readonly type: string;
+  readonly created?: number;
+  readonly location?: { readonly directory?: string; readonly workspaceID?: string };
   // `parentID` is only ever present on `session.created` (SessionCreated in
   // @opencode/client's generated types.d.ts) -- the sub-agent sessions the
   // other events (`session.execution.*`) carry are told apart with
   // `session.get` instead, since those events don't repeat it.
-  readonly data?: { readonly sessionID?: string; readonly parentID?: string };
+  readonly data?: { readonly sessionID?: string; readonly parentID?: string } & Readonly<Record<string, unknown>>;
 }
 
 export interface PluginContext {

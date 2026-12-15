@@ -3,14 +3,16 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { track } from "../../src/commands/track.js";
+import { fakeRunner } from "../helpers/harness-env.js";
 import { parse } from "jsonc-parser";
 import { claudeAdapter } from "../../src/tracker/adapters/claude.js";
 import { CLAUDE_HOOK_EVENTS } from "../../src/tracker/adapters/claude-map.js";
 import { HOOK_SHIM_SOURCE, hookPointerPath, hookShimPath, installHookRuntime, refreshHookRuntime } from "../../src/tracker/adapters/claude-runtime.js";
 import { settingsPath, SettingsRefusedError, withCaptureEntries } from "../../src/tracker/adapters/claude-settings.js";
 import { importClosure } from "../../src/tracker/worker.js";
-import { enableProject } from "../../src/tracker/consent.js";
+import { consentFor, enableProject } from "../../src/tracker/consent.js";
 import { readEvents } from "../../src/tracker/queue.js";
 import { tempTrackerHome } from "./helpers.js";
 
@@ -27,6 +29,8 @@ beforeEach(() => {
   process.env.HOME = join(base, "home");
   repo = join(base, "repo");
   mkdirSync(join(repo, ".git"), { recursive: true });
+  // Consent comes first, as in `track enable`; the settings written are the temp project's own, HOME is a temp dir.
+  enableProject(repo);
 });
 afterEach(() => {
   for (const [k, v] of Object.entries(saved)) {
@@ -43,7 +47,7 @@ const backups = () => readdirSync(join(repo, ".claude")).filter((f) => f.include
 describe.skipIf(!existsSync(DIST_HOOK))("installCapture / removeCapture", () => {
   it("writes one async handler per tracked event, all with the same stable command", () => {
     const r = claudeAdapter.installCapture(repo);
-    expect(r).toMatchObject({ changed: true, backup: null });
+    expect(r).toMatchObject({ harness: "claude-code", changed: true, backup: null, error: null });
     const root = parse(settings());
     expect(Object.keys(root.hooks).sort()).toEqual([...CLAUDE_HOOK_EVENTS].sort());
     const commands = new Set<string>();
@@ -67,7 +71,7 @@ describe.skipIf(!existsSync(DIST_HOOK))("installCapture / removeCapture", () => 
     expect(again.changed).toBe(false);
     expect(settings()).toBe(first);
     expect(backups()).toEqual([]);
-    expect(claudeAdapter.inspectCapture(repo)).toMatchObject({ installed: true, runtime: true });
+    expect(claudeAdapter.inspectCapture(repo)).toMatchObject({ state: "not_firing", config_path: settingsPath(repo) });
   });
 
   it("keeps every other key, comment and hook, backs the file up first, and removes exactly what it added", () => {
@@ -111,7 +115,8 @@ describe.skipIf(!existsSync(DIST_HOOK))("installCapture / removeCapture", () => 
   it("refuses a file it cannot parse and leaves it alone", () => {
     mkdirSync(join(repo, ".claude"), { recursive: true });
     writeFileSync(settingsPath(repo), '{ "hooks": { "Stop": [ ');
-    expect(() => claudeAdapter.installCapture(repo)).toThrow(SettingsRefusedError);
+    expect(claudeAdapter.installCapture(repo)).toMatchObject({ changed: false, error: expect.stringContaining("not valid JSON") });
+    expect(claudeAdapter.inspectCapture(repo).state).toBe("unavailable");
     expect(settings()).toBe('{ "hooks": { "Stop": [ ');
     expect(backups()).toEqual([]);
     expect(() => withCaptureEntries('{"hooks": []}', "x")).toThrow(SettingsRefusedError);
@@ -122,24 +127,54 @@ describe.skipIf(!existsSync(DIST_HOOK))("installCapture / removeCapture", () => 
     mkdirSync(join(repo, ".claude"), { recursive: true });
     const stale = (extra: Record<string, unknown> = {}) => ({ hooks: [{ type: "command", command: `node "/old/place/ahood-claude-hook.mjs"`, ...extra }] });
     writeFileSync(settingsPath(repo), JSON.stringify({ model: "x", hooks: { Stop: [stale(), stale(), { hooks: [{ type: "command", command: "mine" }] }], PreToolUse: [stale()] } }, null, 2));
-    expect(claudeAdapter.inspectCapture(repo).events.stale.sort()).toEqual(["PreToolUse", "Stop"]);
+    expect(claudeAdapter.inspectCapture(repo).state).toBe("not_installed");
     claudeAdapter.installCapture(repo);
     expect(handlersOf(settings(), "Stop").map((h) => h.command)).toEqual(["mine", `node "${hookShimPath()}"`]);
     expect(handlersOf(settings(), "PreToolUse")).toEqual([expect.objectContaining({ async: true, command: `node "${hookShimPath()}"` })]);
     expect(parse(settings()).model).toBe("x");
-    expect(claudeAdapter.inspectCapture(repo).installed).toBe(true);
+    expect(claudeAdapter.inspectCapture(repo).state).toBe("not_firing");
   });
 
   it("inspect reports a missing capture without creating anything", () => {
-    const i = claudeAdapter.inspectCapture(repo);
-    expect(i).toMatchObject({ installed: false, runtime: false });
-    expect(i.events.missing).toHaveLength(CLAUDE_HOOK_EVENTS.length);
+    expect(claudeAdapter.inspectCapture(repo)).toMatchObject({ harness: "claude-code", state: "not_installed" });
     expect(existsSync(join(repo, ".claude"))).toBe(false);
-    expect(existsSync(process.env.AHOOD_TRACKER_HOME!)).toBe(false);
+    expect(existsSync(hookShimPath())).toBe(false);
   });
 
-  it("detect looks for the claude binary or its config folder", () => {
-    expect(claudeAdapter.detect()).toMatchObject({ id: "claude-code", configDir: join(process.env.HOME!, ".claude") });
+  it("detect looks for the claude binary or its config folder (fake runner: nothing real is asked)", () => {
+    const runner = fakeRunner({});
+    try {
+      expect(claudeAdapter.detect().detected).toBe(false); // temp HOME has no ~/.claude
+      mkdirSync(join(process.env.HOME!, ".claude"), { recursive: true });
+      expect(claudeAdapter.detect().detected).toBe(true);
+    } finally {
+      runner.restore();
+    }
+  });
+
+  it("track enable and disable install and remove it through the registry, on a temp HOME and the fake runner", async () => {
+    const runner = fakeRunner({ claude: () => "2.1.330 (Claude Code)" });
+    const logs: string[] = [];
+    const cwd = process.cwd();
+    vi.spyOn(console, "log").mockImplementation((...a) => void logs.push(a.join(" ")));
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      process.chdir(repo);
+      await track(["enable", "--local", "--consent", "--json"]);
+      const enabled = JSON.parse(logs[logs.length - 1]);
+      expect(enabled.capture).toMatchObject([{ harness: "claude-code", changed: true, error: null }]);
+      expect(existsSync(settingsPath(repo))).toBe(true);
+      expect(claudeAdapter.inspectCapture(repo).state).toBe("not_firing");
+      await track(["status", "--json"]);
+      expect(JSON.parse(logs[logs.length - 1]).capture).toContainEqual(expect.objectContaining({ harness: "claude-code", state: "not_firing" }));
+      await track(["disable", "--json"]);
+      expect(JSON.parse(logs[logs.length - 1]).capture).toMatchObject([{ harness: "claude-code", changed: true }]);
+      expect(existsSync(settingsPath(repo))).toBe(false);
+    } finally {
+      process.chdir(cwd);
+      runner.restore();
+      vi.restoreAllMocks();
+    }
   });
 });
 
@@ -167,7 +202,8 @@ describe.skipIf(!existsSync(DIST_HOOK))("the stable hook path survives an upgrad
 
   it("refresh does nothing where no capture was ever installed", () => {
     expect(refreshHookRuntime()).toBeNull();
-    expect(existsSync(process.env.AHOOD_TRACKER_HOME!)).toBe(false);
+    claudeAdapter.refresh!();
+    expect(existsSync(hookShimPath())).toBe(false);
   });
 
   it("the copied hook needs no third-party package and carries the worker entry", () => {
@@ -179,7 +215,7 @@ describe.skipIf(!existsSync(DIST_HOOK))("the stable hook path survives an upgrad
   });
 
   it("runs end to end through the installed command: consent, queue, exit 0, no output", () => {
-    const { consent } = enableProject(repo);
+    const consent = consentFor(repo)!;
     claudeAdapter.installCapture(repo);
     const command = parse(settings()).hooks.UserPromptSubmit[0].hooks[0].command as string;
     const script = /^node "(.*)"$/.exec(command)![1];
