@@ -1,6 +1,8 @@
 // @ahood/opencode-plugin (ahood#1009): ahood as an opencode v2 server plugin.
 // It registers the /ahood commands, the hosted `ahood` MCP server, the
-// opt-in snap prompt and the session notice (ahood#1565 item 1). Every word
+// opt-in snap prompt, the session notice (ahood#1565 item 1) and, only for
+// projects the user ran `ahood track enable` in, activity capture (ahood#2140,
+// ./capture.ts). Every word
 // it sends comes from ./generated.ts, rendered from the CLI's shared
 // templates (src/setup/templates/opencode-plugin.ts in the ahood-cli repo);
 // what each opencode API call does, and how that was verified, is written
@@ -23,6 +25,7 @@ import {
   STATUS_BUDGET_MS,
   TOKEN_ENV,
 } from "./generated.js";
+import { createCapture, type Capture } from "./capture.js";
 import type { OpencodeEvent, Plugin, PluginContext, RemoteMcpConfig } from "./opencode-api.js";
 
 type Env = Record<string, string | undefined>;
@@ -189,18 +192,58 @@ async function handleSessionCreated(context: PluginContext, markerDir: string, e
   }
 }
 
+/** Re-subscribe after a stream that threw, at most this many times in a row, waiting 1 s, 2 s, 4 s ... up to 30 s. */
+const MAX_RESUBSCRIBES = 5;
+const sleepMs = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener("abort", () => (clearTimeout(timer), resolve()), { once: true });
+  });
+
 async function runEventLoop(
   context: PluginContext,
-  opts: { env: Env; markerDir: string; snapOn: boolean; noticeOn: boolean },
+  opts: { env: Env; markerDir: string; snapOn: boolean; noticeOn: boolean; capture: Capture; sleep?: (ms: number, signal: AbortSignal) => Promise<void> },
   signal: AbortSignal,
 ): Promise<void> {
-  for await (const event of context.event.subscribe({ signal })) {
-    if (opts.snapOn && event.type === "session.execution.succeeded") await handleSnapEvent(context, opts.markerDir, event);
-    if (opts.noticeOn && event.type === "session.created") await handleSessionCreated(context, opts.markerDir, opts.env, event);
+  const sleep = opts.sleep ?? sleepMs;
+  let failures = 0;
+  while (!signal.aborted) {
+    let connected = 0;
+    try {
+      for await (const event of context.event.subscribe({ signal })) {
+        failures = 0;
+        // The live stream has no replay (R0 spike), and what the per-session log route would return after a gap
+        // was not demonstrated, so a lost stream is recorded as a gap, not repaired. `server.connected` seen a
+        // second time on one subscription means the client reconnected underneath us.
+        if (event.type === "server.connected") {
+          if (++connected > 1) opts.capture.markGap();
+          continue;
+        }
+        // First and cheap: with no consented project this returns after a cached stat.
+        opts.capture.handle(event);
+        if (opts.snapOn && event.type === "session.execution.succeeded") await handleSnapEvent(context, opts.markerDir, event);
+        if (opts.noticeOn && event.type === "session.created") await handleSessionCreated(context, opts.markerDir, opts.env, event);
+      }
+      // The stream ended on its own (not because the plugin was disposed): anything after this point is missing.
+      if (!signal.aborted) opts.capture.markGap();
+      return;
+    } catch {
+      if (signal.aborted) return;
+      opts.capture.markGap();
+      if (++failures > MAX_RESUBSCRIBES) return;
+      await sleep(Math.min(30_000, 1000 * 2 ** (failures - 1)), signal);
+    }
   }
 }
 
-export type PluginOptions = { env?: Env; markerDir?: string };
+export type PluginOptions = {
+  env?: Env;
+  markerDir?: string;
+  /** Test seam: the activity-capture path. */
+  capture?: Capture;
+  /** Test seam: the wait between re-subscribes. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+};
 
 export function createPlugin(options: PluginOptions = {}): Plugin {
   const env = options.env ?? process.env;
@@ -229,11 +272,11 @@ export function createPlugin(options: PluginOptions = {}): Plugin {
       });
       const snapOn = snapHookEnabled(env);
       const noticeOn = !noticeOptedOut(env);
-      // Both off, nothing listens at all: the Stop-hook-equivalent is
-      // opt-in, and the session notice's own opt-out covers the rest.
-      if (!snapOn && !noticeOn) return;
+      // Always listening: activity capture is decided per event, and with no
+      // consented project every event returns after one cached stat.
+      const capture = options.capture ?? createCapture({ env });
       const stop = new AbortController();
-      void runEventLoop(context, { env, markerDir, snapOn, noticeOn }, stop.signal).catch(() => {});
+      void runEventLoop(context, { env, markerDir, snapOn, noticeOn, capture, sleep: options.sleep }, stop.signal).catch(() => {});
       return () => stop.abort();
     },
   };

@@ -11,6 +11,7 @@ export const SNAP_PROMPT = "ahood snap hook (opt-in): before ending, offer the u
 export const STATUS_ARGV = ["npx","-y","@ahood/cli@0.28.0","status","--json"];
 export const STATUS_BUDGET_MS = 3000;
 export const NOTICE_OPT_OUT_ENV = "AHOOD_NO_UPDATE_NOTIFIER";
+export const TRACKER_WORKER_ARGV = ["npx","-y","@ahood/cli@0.28.0","__tracker-worker"];
 
 /** The /ahood commands; `template` is the prompt, with $ARGUMENTS standing for what the user typed after the name. */
 export const COMMANDS: ReadonlyArray<{ name: string; description: string; template: string }> = [

@@ -21,9 +21,13 @@ import { appendEvent, readEvents } from "../../src/tracker/queue.js";
 import { queueDir, trackerHome } from "../../src/tracker/paths.js";
 import { fieldPaths, recordEvent, sampleToolEvent } from "../../src/tracker/record.js";
 import { allFiles, makeEvent, tempTrackerHome } from "./helpers.js";
+import { fakeRunner, setupHomeEnv } from "../helpers/harness-env.js";
 
 describe("ahood track / ahood activity", () => {
   const saved = { home: process.env.AHOOD_TRACKER_HOME, cwd: process.cwd() };
+  // `enable` sets up capture in the coding agents it finds: a temp HOME and a PATH with none keep these tests off the real configs.
+  let homeEnv: ReturnType<typeof setupHomeEnv>;
+  let runner: ReturnType<typeof fakeRunner>;
   let repo: string;
   let out: string[];
   let err: string[];
@@ -36,6 +40,8 @@ describe("ahood track / ahood activity", () => {
   const json = () => JSON.parse(out[out.length - 1]);
 
   beforeEach(() => {
+    homeEnv = setupHomeEnv();
+    runner = fakeRunner({});
     process.env.AHOOD_TRACKER_HOME = tempTrackerHome();
     repo = newRepo();
     process.chdir(repo);
@@ -47,6 +53,8 @@ describe("ahood track / ahood activity", () => {
     vi.spyOn(console, "error").mockImplementation((...a) => void err.push(a.join(" ")));
   });
   afterEach(() => {
+    runner.restore();
+    homeEnv.restore();
     process.chdir(saved.cwd);
     if (saved.home === undefined) delete process.env.AHOOD_TRACKER_HOME;
     else process.env.AHOOD_TRACKER_HOME = saved.home;

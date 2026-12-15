@@ -66,6 +66,21 @@ first turn ends, the plugin asks the agent to draft a private ahood snap of what
 learned and to **ask you before saving**. Subagent sessions are skipped. The plugin itself never
 saves or sends a snap; saving is a separate step you agree to.
 
+## Activity capture (only after `ahood track enable`)
+
+Off until you run `ahood track enable --local` in a project, which also adds this plugin to opencode's
+global config (with a backup of the file; `--no-capture` skips that, `ahood track disable` takes out only
+what it added). opencode runs one server for every project on your machine, so the plugin sees all of
+their sessions; it records a session only if its directory is inside a project you enabled and did not
+pause, and it checks that with one cached read of `~/.config/ahood/tracker/consent.json`. With no project
+enabled it does nothing per event. What it records is the metadata-only event contract (`ahood track
+preview`): session, turn, request and tool kinds, exit codes, token and cost counts, subagent structure,
+permission requests. It reads a closed list of event types and never a prompt, reply, command, file path,
+file content, command output or error text. If opencode's event stream drops and reconnects the plugin
+records a gap marker (what was missed is not replayed). Its mapping and queue writer are verbatim copies of
+the CLI's own sources under `src/tracker/` (rendered by `npm run sync-plugin`), so the CLI and the plugin
+cannot disagree about what is recorded.
+
 ## Development
 
 This package lives in [`AlexKay28/ahood-cli`](https://github.com/AlexKay28/ahood-cli) under
