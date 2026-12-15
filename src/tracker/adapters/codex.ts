@@ -6,7 +6,7 @@ import { codexHookCommand, hooksFilePath, inspectHooks, planHooksInstall, planHo
 import { consentFor } from "../consent.js";
 import { installsOf, recordInstall, takeInstall, transferOwnership } from "./capture-state.js";
 import { CODEX_HOOK_EVENTS, mapCodexHook, newCodexState } from "./codex-map.js";
-import { codexShimPath, installCodexRuntime, removeCodexRuntime } from "./codex-runtime.js";
+import { codexShimPath, installCodexRuntime, refreshCodexRuntime, removeCodexRuntime } from "./codex-runtime.js";
 import { lastEventAt } from "./last-event.js";
 import type { CaptureAdapter, CaptureChange, CaptureInspection } from "./types.js";
 
@@ -156,6 +156,10 @@ export const codexAdapter: CaptureAdapter = {
   installCapture,
   removeCapture,
   inspectCapture,
+  /** After an upgrade: point the stable script at the new code. hooks.json is never touched (a changed hook asks for a new review). */
+  refresh() {
+    refreshCodexRuntime();
+  },
   createMapper(options) {
     const state = newCodexState(new Date((options.now ?? Date.now)()));
     const clock = options.now ?? Date.now;

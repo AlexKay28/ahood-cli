@@ -17,7 +17,7 @@ import { CODEX_HOOK_EVENTS } from "../../src/tracker/adapters/codex-map.js";
 import { autoReviewIn, handleCodexHook, reviewerIn } from "../../src/tracker/adapters/codex-hook.js";
 import { CODEX_SHIM_NAME, CODEX_SHIM_SOURCE, codexPointerPath, codexShimPath, installCodexRuntime, refreshCodexRuntime } from "../../src/tracker/adapters/codex-runtime.js";
 import { readInstalls } from "../../src/tracker/adapters/capture-state.js";
-import { ADAPTERS, inspectCaptures } from "../../src/tracker/adapters/index.js";
+import { ADAPTERS, inspectCaptures, refreshCaptures } from "../../src/tracker/adapters/index.js";
 import { captureChecks } from "../../src/tracker/doctor.js";
 import { consentFor, enableProject, setPaused } from "../../src/tracker/consent.js";
 import { readEvents } from "../../src/tracker/queue.js";
@@ -259,7 +259,7 @@ describe("codex capture", () => {
       expect(before.shim).toBe(CODEX_SHIM_SOURCE);
       expect(before.pointer.trim()).toMatch(/codex-hook-[^/]+\/dist\/tracker\/adapters\/codex-hook-main\.js$/);
       writeFileSync(codexPointerPath(), "/stale/old/copy.js\n");
-      expect(refreshCodexRuntime()).not.toBeNull();
+      refreshCaptures(); // what `ahood track` runs first
       expect(readFileSync(codexPointerPath(), "utf-8")).toBe(before.pointer);
       expect(readFileSync(codexShimPath(), "utf-8")).toBe(before.shim);
       expect(readFileSync(hooksFile(), "utf-8")).toBe(before.file);

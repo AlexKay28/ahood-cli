@@ -22,10 +22,9 @@ import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
 import { syncProjects } from "../tracker/uploader.js";
-import { refreshCodexRuntime } from "../tracker/adapters/codex-runtime.js";
 import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
-import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
+import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, refreshCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
 
 // `ahood track` (ahood#2139): consent and control for LOCAL-ONLY activity
 // tracking. One command that dispatches its own verbs, like `evolution`.
@@ -296,13 +295,8 @@ function disable(args: string[]): void {
 }
 
 export async function track(args: string[]): Promise<void> {
-  // ahood#2146: after an upgrade, point the stable Codex hook at this release's code. A no-op on a machine where no
-  // Codex capture was ever installed; the entries in hooks.json never need to change (a changed one needs a new review).
-  try {
-    refreshCodexRuntime();
-  } catch {
-    // the hook keeps running its previous copy
-  }
+  // After an upgrade, adapters repoint what their capture runs from (ahood#2141, #2146); a no-op where nothing was installed.
+  refreshCaptures();
   const [first, ...rest] = args;
   // Bare `ahood track` (or only its own flags) is the status read.
   if (first === undefined || first.startsWith("-")) {

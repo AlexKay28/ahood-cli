@@ -83,10 +83,10 @@ describe("capture adapters", () => {
 
   describe("the registry", () => {
     it("lists the adapters by harness id, each with the whole interface", () => {
-      expect(ADAPTERS.map((a) => a.id)).toEqual(["opencode", "codex"]);
+      expect(ADAPTERS.map((a) => a.id)).toEqual(["opencode", "claude-code", "codex"]);
       expect(adapterFor("opencode")).toBe(opencodeAdapter);
       expect(adapterFor("codex")).toBe(codexAdapter);
-      expect(adapterFor("claude-code")).toBeUndefined();
+      expect(adapterFor("nope" as never)).toBeUndefined();
       for (const a of ADAPTERS) {
         for (const fn of ["detect", "describeInstall", "installCapture", "removeCapture", "inspectCapture", "createMapper"] as const) expect(typeof a[fn], `${a.id}.${fn}`).toBe("function");
       }
@@ -227,15 +227,16 @@ describe("capture adapters", () => {
       const opencodeRow = (roots: string[]) => captureChecks(roots).filter((c) => c.name === "capture (OpenCode)");
       expect(captureChecks([])).toEqual([]);
       withOpencode(false);
-      expect(opencodeRow([repoA])).toMatchObject([{ name: "capture (OpenCode)", status: "skip" }]);
+      const oc = () => captureChecks([repoA]).filter((c) => c.name === "capture (OpenCode)");
+      expect(oc()).toMatchObject([{ name: "capture (OpenCode)", status: "skip" }]);
       expect(captureChecks([repoA]).find((c) => c.name === "capture (Codex)")).toMatchObject({ status: "skip" });
       withOpencode(true);
-      expect(opencodeRow([repoA])).toMatchObject([{ status: "warn", detail: expect.stringMatching(/not installed for 1 of 1/) }]);
+      expect(oc()).toMatchObject([{ status: "warn", detail: expect.stringMatching(/not installed for 1 of 1/) }]);
       opencodeAdapter.installCapture(repoA);
-      expect(opencodeRow([repoA])).toMatchObject([{ status: "warn", detail: expect.stringMatching(/not firing/) }]);
+      expect(oc()).toMatchObject([{ status: "warn", detail: expect.stringMatching(/not firing/) }]);
       appendEvent(consent.project_id, makeEvent(consent.project_id, { harness: "opencode", event_id: "evt_oc1" }));
-      expect(opencodeRow([repoA])).toMatchObject([{ status: "ok", detail: expect.stringMatching(/firing for 1 of 1/) }]);
-      expect(trackingChecks().map((c) => c.name)).toEqual(["local tracking", "capture (OpenCode)", "capture (Codex)"]);
+      expect(oc()).toMatchObject([{ status: "ok", detail: expect.stringMatching(/firing for 1 of 1/) }]);
+      expect(trackingChecks().map((c) => c.name)).toEqual(["local tracking", "capture (OpenCode)", "capture (Claude Code)", "capture (Codex)"]);
     });
   });
 
@@ -266,7 +267,7 @@ describe("capture adapters", () => {
       withOpencode(false);
       process.chdir(repoA);
       await track(["enable", "--local", "--consent", "--json"]);
-      expect(err.join("\n")).toMatch(/no supported coding agent \(OpenCode, Codex\)/);
+      expect(err.join("\n")).toMatch(/no supported coding agent \(OpenCode, Claude Code, Codex\)/);
       expect(json().capture).toEqual([]);
       expect(listFiles(configDir())).toEqual([]);
     });
@@ -300,7 +301,7 @@ describe("capture adapters", () => {
       await track(["enable", "--local", "--consent"]);
       out.length = 0;
       await track(["status", "--json"]);
-      expect(json().capture).toMatchObject([{ harness: "opencode", state: "not_firing" }, { harness: "codex", state: "not_installed" }]);
+      expect(json().capture).toMatchObject([{ harness: "opencode", state: "not_firing" }, { harness: "claude-code", state: "not_installed" }, { harness: "codex", state: "not_installed" }]);
       out.length = 0;
       await track(["status"]);
       expect(out.join("\n")).toMatch(/Capture:\s+OpenCode: not firing -- /);
@@ -311,10 +312,10 @@ describe("capture adapters", () => {
       await track(["enable", "--local", "--consent", "--no-capture"]);
       out.length = 0;
       await track(["enable", "--local", "--json"]);
-      expect(json()).toMatchObject({ already_enabled: true, capture: [], capture_state: [{ state: "not_installed" }, { state: "not_installed" }] });
+      expect(json()).toMatchObject({ already_enabled: true, capture: [], capture_state: [{ state: "not_installed" }, { state: "not_installed" }, { state: "not_installed" }] });
       out.length = 0;
       await track(["enable", "--local", "--consent", "--json"]);
-      expect(json()).toMatchObject({ already_enabled: true, capture: [{ changed: true }], capture_state: [{ state: "not_firing" }, { state: "not_installed" }] });
+      expect(json()).toMatchObject({ already_enabled: true, capture: [{ changed: true }], capture_state: [{ state: "not_firing" }, { state: "not_installed" }, { state: "not_installed" }] });
     });
 
     it("disable removes only what enable added, and says what it did", async () => {

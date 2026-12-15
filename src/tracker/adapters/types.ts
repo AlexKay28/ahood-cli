@@ -71,6 +71,11 @@ export interface CaptureAdapter {
   removeCapture(projectRoot: string): CaptureChange;
   /** Read-only: is capture in place, and has it fired. */
   inspectCapture(projectRoot: string): CaptureInspection;
+  /**
+   * Optional: bring whatever the harness's capture runs from up to date after a CLI upgrade, without touching any
+   * harness config. Called at the start of every `ahood track` command; must be cheap and a no-op where nothing was installed.
+   */
+  refresh?(): void;
   /** The event mapper (pure). The harness's own runtime hosts it; the CLI uses it for tests and replay. */
   createMapper(options: AdapterMapperOptions): EventMapper;
 }
