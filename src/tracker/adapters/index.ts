@@ -1,11 +1,12 @@
 import type { Harness } from "../agent-activity/schema.js";
+import { codexAdapter } from "./codex.js";
 import { opencodeAdapter } from "./opencode.js";
 import type { CaptureAdapter, CaptureChange, CaptureInspection } from "./types.js";
 
 // The registry of capture adapters (ahood#2140). `ahood track enable|disable|status` and `ahood doctor` read this
 // list and never name a harness. Adding a harness is one module that satisfies CaptureAdapter plus one line here.
 
-export const ADAPTERS: readonly CaptureAdapter[] = [opencodeAdapter];
+export const ADAPTERS: readonly CaptureAdapter[] = [opencodeAdapter, codexAdapter];
 
 export function adapterFor(id: Harness): CaptureAdapter | undefined {
   return ADAPTERS.find((a) => a.id === id);

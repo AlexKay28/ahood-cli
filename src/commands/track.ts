@@ -22,6 +22,7 @@ import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
 import { syncProjects } from "../tracker/uploader.js";
+import { refreshCodexRuntime } from "../tracker/adapters/codex-runtime.js";
 import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
@@ -99,7 +100,7 @@ function printStatus(s: TrackStatus): void {
   console.log(`Queue:    ${s.queue.events} event(s) in ${s.queue.segments} segment(s), ${s.queue.bytes} bytes${s.queue.corrupt_lines ? `, ${s.queue.corrupt_lines} unreadable line(s)` : ""}`);
   const reasons = Object.entries(s.dropped).filter(([k, n]) => k !== "total" && n > 0);
   console.log(`Dropped:  ${s.dropped.total}${reasons.length ? ` (${reasons.map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
-  for (const c of s.capture) console.log(`Capture:  ${c.label}: ${c.state.replace("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
+  for (const c of s.capture) console.log(`Capture:  ${c.label}: ${c.state.replaceAll("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
   if (!s.sync) {
     console.log("Upload:   none (local-only; `ahood track connect` sends activity to your account)");
     return;
@@ -207,7 +208,7 @@ function printCapture(changes: CaptureChange[], inspected: CaptureInspection[]):
     if (c.error) console.log(`Capture:  ${c.harness}: not set up -- ${sanitizeForTerminal(c.error, 300)}`);
     else if (c.note) console.log(`Capture:  ${c.harness}: ${sanitizeForTerminal(c.note, 300)}${c.backup ? ` (backup: ${sanitizeForTerminal(c.backup, 200)})` : ""}`);
   }
-  if (changes.length === 0) for (const c of inspected) console.log(`Capture:  ${c.label}: ${c.state.replace("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
+  if (changes.length === 0) for (const c of inspected) console.log(`Capture:  ${c.label}: ${c.state.replaceAll("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
 }
 
 function preview(args: string[]): void {
@@ -295,6 +296,13 @@ function disable(args: string[]): void {
 }
 
 export async function track(args: string[]): Promise<void> {
+  // ahood#2146: after an upgrade, point the stable Codex hook at this release's code. A no-op on a machine where no
+  // Codex capture was ever installed; the entries in hooks.json never need to change (a changed one needs a new review).
+  try {
+    refreshCodexRuntime();
+  } catch {
+    // the hook keeps running its previous copy
+  }
   const [first, ...rest] = args;
   // Bare `ahood track` (or only its own flags) is the status read.
   if (first === undefined || first.startsWith("-")) {

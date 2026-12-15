@@ -214,8 +214,11 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "current directory. Bare `ahood track` is `status`: the mode, this project, consent, paused or not, the queue size " +
       "and what was dropped. `enable --local` records your consent (a terminal asks you to type yes; with --json or no " +
       "terminal it needs an explicit --consent, and a generic --yes or -y never enables tracking), and sets up capture in " +
-      "the coding agents it finds (so far OpenCode: it adds the @ahood/opencode-plugin plugin to opencode's global " +
-      "config with a backup, and the plugin only records sessions in projects you enabled; --no-capture skips it; " +
+      "the coding agents it finds (OpenCode: it adds the @ahood/opencode-plugin plugin to opencode's global " +
+      "config with a backup, and the plugin only records sessions in projects you enabled. Codex: it adds five hooks " +
+      "to ~/.codex/hooks.json with a backup, all running one script that does nothing in a project you did not enable; " +
+      "Codex skips hooks until you trust them, so the first run asks twice -- trust the folder, then \"Hooks need review\": " +
+      "Review, Trust all -- and `status` says \"installed not trusted\" until you have. --no-capture skips it; " +
       "`disable` removes only what `enable` added; `status` and `doctor` say whether capture is installed and firing). `preview` prints the " +
       "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
       "recording. `disable` withdraws consent for this project only and keeps what was queued; add --delete-data to " +

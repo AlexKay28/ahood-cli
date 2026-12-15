@@ -20,15 +20,16 @@
 //   - .mcp.json: `{ mcpServers: { <name>: { type: "http", url,
 //     bearer_token_env_var } } }` -- unlike Claude Code's, it is wrapped.
 //
-// ahood#1565 item 1: Codex has no session-lifecycle hook mechanism -- a
-// plugin.json here has no field for one, and codex-cli's plugin docs expose
-// no equivalent of a Claude Code SessionStart hook or an opencode
-// `context.event.subscribe()`. Its counterpart is the MCP protocol's own
-// server-supplied `instructions` field on the `ahood` MCP server
-// (https://www.ahood.dev/api/mcp, wired below): Codex (like any MCP client)
-// surfaces it automatically at connect time, no plugin code needed -- it's
-// already shipped server-side (ahood#1552/#1554), not something this repo
-// renders. Nothing to add here; this is intentionally a no-op surface.
+// ahood#1565 item 1: a Codex PLUGIN has no session-lifecycle hook mechanism -- a plugin.json here has no field for
+// one -- so the plugin cannot do what Claude Code's SessionStart plugin hook does. Its counterpart is the MCP
+// protocol's own server-supplied `instructions` field on the `ahood` MCP server (https://www.ahood.dev/api/mcp,
+// wired below): Codex (like any MCP client) surfaces it automatically at connect time, no plugin code needed --
+// it's already shipped server-side (ahood#1552/#1554), not something this repo renders. Nothing to add here.
+//
+// CORRECTION (ahood#2146): Codex itself DOES have hooks (codex-cli 0.177.3: SessionStart, PostModelRequest,
+// PostToolUse, PermissionRequest, Stop, ...), read from `hooks.json` -- not from a plugin. `ahood track enable`
+// installs the activity-capture hooks there (tracker/adapters/codex.ts), and Codex only runs them once the user has
+// reviewed them. They are not part of this plugin and this file renders none of them.
 import { CLI_VERSION } from "../../version.js";
 import { AHOOD_CLIENT_HEADER, AHOOD_MCP_TOKEN_ENV, AHOOD_MCP_URL, ahoodClientHeaderValue } from "./ahood-commands.js";
 import { CODEX_MARKETPLACE_NAME, CODEX_PLUGIN_NAME, codexPluginSkill } from "./codex.js";

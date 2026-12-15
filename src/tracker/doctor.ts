@@ -47,8 +47,10 @@ export function captureChecks(roots: string[]): Check[] {
     const bad = reports.filter((r) => r.report.state === "unavailable");
     const missing = reports.filter((r) => r.report.state === "not_installed");
     const idle = reports.filter((r) => r.report.state === "not_firing");
+    const untrusted = reports.filter((r) => r.report.state === "installed_not_trusted");
     const firing = reports.filter((r) => r.report.state === "installed");
     if (bad.length > 0) rows.push({ name, status: "warn", detail: bad[0].report.detail });
+    else if (untrusted.length > 0) rows.push({ name, status: "warn", detail: `installed but not trusted: ${untrusted[0].report.detail}` });
     else if (missing.length > 0) rows.push({ name, status: "warn", detail: `not installed for ${missing.length} of ${roots.length} tracked project(s); re-run \`ahood track enable --local --consent\` there` });
     else if (firing.length === 0 && idle.length > 0) rows.push({ name, status: "warn", detail: `installed but not firing: ${idle[0].report.detail}` });
     else rows.push({ name, status: "ok", detail: `installed and firing for ${firing.length} of ${roots.length} tracked project(s)` });
