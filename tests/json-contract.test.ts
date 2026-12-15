@@ -479,7 +479,8 @@ describe("--json: one error convention", () => {
     await expectFailure(["task", "nope", "--json"], 2, /Unknown task command: nope/);
     await expectFailure(["evolution", "nope", "--json"], 2, /Unknown evolution command: nope/);
     await expectFailure(["track", "nope", "--json"], 2, /Unknown track command: nope/);
-    await expectFailure(["track", "connect", "--json"], 2, /coming soon/);
+    await expectFailure(["track", "connect", "--json"], 2, /explicit consent/);
+    await expectFailure(["track", "connect", "--yes", "--json"], 2, /--yes does not start syncing/);
   });
 
   it("tracking needs an explicit --consent, never --yes, and activity show of a missing event is exit 5", async () => {

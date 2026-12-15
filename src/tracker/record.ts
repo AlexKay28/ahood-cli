@@ -4,6 +4,7 @@ import { toolInfoFromShell } from "./classify.js";
 import { SCHEMA_VERSION, type AgentActivityEvent } from "./agent-activity/schema.js";
 import { admitEvent } from "./redact.js";
 import { appendEvent, type AppendResult } from "./queue.js";
+import { ensureWorker } from "./worker.js";
 
 // What an adapter will call (adapters themselves are a later step, ahood#2139
 // is local-only). The single entry that turns "a hook fired in this directory"
@@ -21,7 +22,11 @@ export function recordEvent(cwd: string, raw: unknown, now: Date = new Date()): 
   const consent = consentFor(root);
   if (!consent || !consent.enabled) return { status: "skipped", reason: "not_enabled" };
   if (consent.paused) return { status: "skipped", reason: "paused" };
-  return appendEvent(consent.project_id, raw, now);
+  const result = appendEvent(consent.project_id, raw, now);
+  // Sync mode only: queueing is all a local-only or never-enabled project does. The worker is what uploads,
+  // and it is started here, lazily, the first time an event needs it.
+  if (result.status === "queued" && consent.mode === "sync") ensureWorker();
+  return result;
 }
 
 // --- the preview sample ---------------------------------------------------------

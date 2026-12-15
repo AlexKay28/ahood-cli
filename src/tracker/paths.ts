@@ -28,6 +28,18 @@ export const secretFile = () => join(trackerHome(), "device.key");
 /** Queue folder of one project: segments, cursor and drop counters. */
 export const queueDir = (projectId: string) => join(trackerHome(), "queue", projectId);
 
+/** Where one project's upload credential lives: the tracker token, separate from `credentials.json`. */
+export const connectionFile = (projectId: string) => join(trackerHome(), "connections", `${projectId}.json`);
+/** Upload progress of one project (connection ids, seq counters, last contact), next to its queue. */
+export const syncStateFile = (projectId: string) => join(queueDir(projectId), "sync.json");
+/** The batch that was built (seq assigned) and not yet acknowledged. A resend sends exactly these bytes. */
+export const inflightFile = (projectId: string) => join(queueDir(projectId), "inflight.json");
+/** The one worker per OS user: its pidfile, and the marker a spawner leaves so a burst of hooks starts one. */
+export const workerPidFile = () => join(trackerHome(), "worker.pid");
+export const workerSpawnMarker = () => join(trackerHome(), "worker.spawning");
+/** Stable copy of the worker's code, outside any npx cache. */
+export const runtimeDir = () => join(trackerHome(), "runtime");
+
 /**
  * mkdir -p with 0700. The mode option is ignored for a directory that already
  * exists (a restored backup, a manual chmod), so the leaf and the state home

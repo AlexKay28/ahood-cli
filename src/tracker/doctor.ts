@@ -19,7 +19,8 @@ export function trackingChecks(): Check[] {
   const enabled = read.projects.filter((p) => p.enabled);
   const paused = enabled.filter((p) => p.paused).length;
   const bytes = read.projects.reduce((n, p) => n + queueStats(p.project_id).bytes, 0);
-  const detail = `${enabled.length} project(s) enabled (local-only)${paused ? `, ${paused} paused` : ""}, ${bytes} bytes queued in ${displayPath(trackerHome())}`;
+  const syncing = enabled.filter((p) => p.mode === "sync").length;
+  const detail = `${enabled.length} project(s) enabled (${syncing ? `${syncing} syncing, ${enabled.length - syncing} local-only` : "local-only"})${paused ? `, ${paused} paused` : ""}, ${bytes} bytes queued in ${displayPath(trackerHome())}`;
   if (secretFileLoose()) return [{ name, status: "warn", detail: `${detail}; the device secret is readable by others -- chmod 600 it` }];
   return [{ name, status: "ok", detail }];
 }

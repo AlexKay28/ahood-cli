@@ -67,6 +67,7 @@ import { exitCodeFor } from "./exit-code.js";
 import { jsonError, jsonRequested, printJson } from "./json-output.js";
 import { CLI_NAME, CLI_VERSION } from "./version.js";
 import { maybeNotifyUpdate, performRefresh, REFRESH_COMMAND } from "./update-notifier.js";
+import { runWorkerMain, WORKER_COMMAND } from "./tracker/worker.js";
 
 // Every registry verb, reached as `ahood <noun> <verb>` for every registry
 // noun (skill, agent, mcp, doc, project, loop, prompt) -- one handler per verb shared by
@@ -562,6 +563,14 @@ async function main() {
   // else below (including the --version/-v check) runs.
   if (command === REFRESH_COMMAND) {
     await performRefresh(args[0]);
+    return;
+  }
+
+  // ahood#2143: the tracker's upload worker, same shape as the refresh above. Normally started from its own
+  // standalone entry (tracker/worker-main.js, from the stable copy under the tracker home); this spelling is
+  // for running one by hand and shares the code. Hidden, never in help.
+  if (command === WORKER_COMMAND) {
+    await runWorkerMain();
     return;
   }
 

@@ -15,17 +15,24 @@ import {
   setPaused,
   type ProjectConsent,
 } from "../tracker/consent.js";
+import { deleteConnection } from "../tracker/connection.js";
 import { trackerHome } from "../tracker/paths.js";
-import { deleteQueue, queueStats, readDropped, readEvents } from "../tracker/queue.js";
+import { deleteQueue, discardPending, queueStats, readDropped, readEvents } from "../tracker/queue.js";
+import { abandonInflight } from "../tracker/sync-state.js";
+import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
+import { stopWorker } from "../tracker/worker.js";
+import { syncProjects } from "../tracker/uploader.js";
+import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 
 // `ahood track` (ahood#2139): consent and control for LOCAL-ONLY activity
 // tracking. One command that dispatches its own verbs, like `evolution`.
-// Nothing here uploads, spawns a process or touches a harness's settings; and
-// nothing here creates a file unless the verb is enable (or acts on state that
-// enable made). `ahood track connect` is a later step and says so.
+// Nothing here touches a harness's settings, and nothing here creates a file
+// unless the verb is enable or connect (or acts on state those made). Only
+// `connect` (track-connect.ts) turns uploading on, and only a project in sync
+// mode ever starts the worker (tracker/worker.ts).
 
-const verbs = ["status", "enable", "preview", "pause", "resume", "disable"] as const;
+const verbs = ["status", "enable", "preview", "pause", "resume", "disable", "connect"] as const;
 type Verb = (typeof verbs)[number];
 
 function isVerb(word: string): word is Verb {
@@ -34,7 +41,7 @@ function isVerb(word: string): word is Verb {
 
 /** Status of this project, as the --json document and the source of the prose. */
 export type TrackStatus = {
-  mode: "off" | "local";
+  mode: "off" | "local" | "sync";
   enabled: boolean;
   paused: boolean;
   project: { id: string | null; root: string };
@@ -42,6 +49,8 @@ export type TrackStatus = {
   queue: { segments: number; bytes: number; events: number; corrupt_lines: number };
   dropped: Record<string, number> & { total: number };
   capabilities: string[];
+  /** Upload progress; null unless this project is in sync mode. */
+  sync: SyncStatus | null;
   state_home: string;
   consent_file_unreadable: boolean;
 };
@@ -55,21 +64,22 @@ export function trackStatus(root: string = resolveProjectRoot()): TrackStatus {
   const dropped = id ? readDropped(id) : { total: 0 };
   const enabled = Boolean(consent?.enabled);
   return {
-    mode: enabled ? "local" : "off",
+    mode: enabled ? (consent?.mode ?? "local") : "off",
     enabled,
     paused: Boolean(consent?.enabled && consent.paused),
     project: { id, root },
     consent: consent ? { version: consent.consent_version, consented_at: consent.consented_at, fields: consent.fields } : null,
     queue: { segments: stats.segments, bytes: stats.bytes, events: queued.events.length, corrupt_lines: queued.corrupt },
     dropped: dropped as TrackStatus["dropped"],
-    capabilities: [],
+    capabilities: enabled && consent?.mode === "sync" ? ["upload"] : [],
+    sync: consent ? syncStatus(consent) : null,
     state_home: trackerHome(),
     consent_file_unreadable: read.unreadable,
   };
 }
 
 function printStatus(s: TrackStatus): void {
-  const state = !s.enabled ? "off" : s.paused ? "local (paused)" : "local";
+  const state = !s.enabled ? "off" : `${s.mode}${s.paused ? " (paused)" : ""}`;
   console.log(`Tracking: ${state}`);
   console.log(`Project:  ${sanitizeForTerminal(s.project.root, 300)}${s.project.id ? ` (${s.project.id})` : ""}`);
   if (s.consent) {
@@ -85,7 +95,25 @@ function printStatus(s: TrackStatus): void {
   console.log(`Queue:    ${s.queue.events} event(s) in ${s.queue.segments} segment(s), ${s.queue.bytes} bytes${s.queue.corrupt_lines ? `, ${s.queue.corrupt_lines} unreadable line(s)` : ""}`);
   const reasons = Object.entries(s.dropped).filter(([k, n]) => k !== "total" && n > 0);
   console.log(`Dropped:  ${s.dropped.total}${reasons.length ? ` (${reasons.map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
-  console.log("Upload:   none (local-only; capabilities: none)");
+  if (!s.sync) {
+    console.log("Upload:   none (local-only; `ahood track connect` sends activity to your account)");
+    return;
+  }
+  const y = s.sync;
+  const at = (iso: string | null) => (iso ? iso : "never");
+  console.log(`Upload:   ${y.state}${y.detail ? ` (${sanitizeForTerminal(y.detail, 120)})` : ""} -> ${y.destination ? `${y.destination.account ?? "account"} at ${y.destination.api_url}` : "no credential"}`);
+  console.log(`Worker:   ${y.worker.running ? `running (pid ${y.worker.pid})` : "not running (starts with the next recorded event)"}`);
+  console.log(`Synced:   ${y.uploaded_events} event(s); last success ${at(y.last_success_at)}; last contact ${at(y.last_contact_at)}`);
+  console.log(`Pending:  ${y.pending.events} event(s)${y.pending.oldest_age_ms !== null ? `, oldest ${Math.round(y.pending.oldest_age_ms / 1000)}s old` : ""}`);
+  if (y.lag.event_to_queue_ms !== null) console.log(`Lag:      event -> queue ${y.lag.event_to_queue_ms} ms, queue -> server ${y.lag.queue_to_server_ms} ms (last batch)`);
+  const cursors = Object.entries(y.cursor.server).map(([h, n]) => `${h} ${n ?? "-"}`);
+  console.log(`Cursor:   server ${cursors.length ? cursors.join(", ") : "none yet"}`);
+  const rej = Object.entries(y.rejected).filter(([, n]) => n > 0);
+  console.log(`Rejected: ${rej.length ? rej.map(([k, n]) => `${k} ${n}`).join(", ") : "none"}`);
+  for (const r of y.dropped_ranges) console.log(`Dropped:  ${r.count} event(s) (${r.reason}) between ${r.first_at ?? "?"} and ${r.last_at ?? "?"}`);
+  if (y.last_error) console.log(`Last error: ${sanitizeForTerminal(y.last_error, 200)}`);
+  if (y.state === "revoked") console.log("The server refused the upload credential. Run `ahood track connect` to sync again.");
+  if (y.state === "unavailable") console.log("Tracking is unavailable on this server; activity is kept locally and uploaded if the server gains it.");
 }
 
 function out(json: boolean, doc: Record<string, unknown>, prose: () => void): void {
@@ -107,7 +135,7 @@ async function enable(args: string[]): Promise<void> {
   const root = resolveProjectRoot();
   const existing = consentFor(root);
   if (existing?.enabled) {
-    out(json, { enabled: true, already_enabled: true, mode: "local", project_id: existing.project_id, paused: existing.paused, state_home: trackerHome() }, () =>
+    out(json, { enabled: true, already_enabled: true, mode: existing.mode, project_id: existing.project_id, paused: existing.paused, state_home: trackerHome() }, () =>
       console.log(`Local tracking is already on for this project (${existing.project_id})${existing.paused ? ", paused -- `ahood track resume` restarts it" : ""}.`),
     );
     return;
@@ -181,8 +209,19 @@ function pauseResume(verb: "pause" | "resume", args: string[]): void {
   if (!consent) {
     throw new UsageError(`Tracking is not enabled for this project, so there is nothing to ${verb}. Run \`ahood track enable --local\` first.`);
   }
-  out(p.has("--json"), { project_id: consent.project_id, paused: consent.paused, mode: "local" }, () =>
-    console.log(paused ? "Tracking paused: nothing is recorded until `ahood track resume`." : "Tracking resumed."),
+  // Pause means nothing recorded around it is ever sent: what was queued and unsent is dropped now, and a worker
+  // that still holds a built batch lets it go (it also re-checks consent before every send).
+  let dropped = 0;
+  if (paused && consent.mode === "sync") {
+    dropped = discardPending(consent.project_id, "paused");
+    abandonInflight(consent.project_id);
+  }
+  out(p.has("--json"), { project_id: consent.project_id, paused: consent.paused, mode: consent.mode, unsent_dropped: dropped }, () =>
+    console.log(
+      paused
+        ? `Tracking paused: nothing is recorded or uploaded until \`ahood track resume\`.${dropped ? ` ${dropped} recorded event(s) that had not been uploaded were dropped.` : ""}`
+        : "Tracking resumed.",
+    ),
   );
 }
 
@@ -196,15 +235,21 @@ function disable(args: string[]): void {
     return;
   }
   const hasData = queueStats(before.project_id).segments > 0;
-  // The record stays (as disabled, same id) only while it still owns queued data the user chose to keep.
+  // Syncing ends first and completely: the upload credential is deleted from this machine and a worker that has
+  // nothing left to sync is told to stop. The queued data is a separate choice (--delete-data).
+  const wasSync = before.mode === "sync";
   disableProject(root, hasData && !wipe);
+  const tokenDeleted = deleteConnection(before.project_id);
+  if (wasSync) abandonInflight(before.project_id);
+  const workerStopped = syncProjects().length === 0 ? stopWorker() : false;
   const deleted = wipe ? deleteQueue(before.project_id) : false;
   out(
     p.has("--json"),
-    { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: hasData && !wipe },
+    { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: hasData && !wipe, credential_deleted: tokenDeleted, worker_stopped: workerStopped },
     () =>
       console.log(
         `Tracking disabled for ${sanitizeForTerminal(root, 300)}.` +
+          (tokenDeleted ? " The upload credential was deleted from this machine." : "") +
           (deleted ? " Its queued events were deleted." : hasData ? " Its queued events were kept; add --delete-data to remove them." : ""),
       ),
   );
@@ -216,9 +261,6 @@ export async function track(args: string[]): Promise<void> {
   if (first === undefined || first.startsWith("-")) {
     const p = parseArgs(args, { usage: trackUsage("status"), booleans: ["--json"], max: 0 });
     return statusVerb(p.has("--json"));
-  }
-  if (first === "connect") {
-    throw new UsageError("`ahood track connect` is coming soon: uploading activity is not available yet. Local tracking works today: `ahood track enable --local`.");
   }
   if (!isVerb(first)) throw new UsageError(`Unknown track command: ${first}\n${trackUsage()}`);
   switch (first) {
@@ -235,6 +277,8 @@ export async function track(args: string[]): Promise<void> {
       return pauseResume(first, rest);
     case "disable":
       return disable(rest);
+    case "connect":
+      return connect(rest);
   }
 }
 
