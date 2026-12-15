@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import type { ToolCategory, ToolInfo } from "./agent-activity/schema.js";
+import { CHECK_LABELS, type CheckLabel, type ToolCategory, type ToolInfo } from "./agent-activity/schema.js";
 
 // Turns what a harness reports about a shell command into the closed, metadata
 // -only ToolInfo the event schema allows (ahood#2139). The command text is read
@@ -345,6 +345,61 @@ export function checkKey(secret: Buffer, command: string): string | null {
   return `ck_${digest.slice(0, 16)}`;
 }
 
+// --- check label ------------------------------------------------------------
+
+const LABELS: ReadonlySet<string> = new Set(CHECK_LABELS);
+const pickLabel = (candidate: string): CheckLabel => (LABELS.has(candidate) ? (candidate as CheckLabel) : "shell check");
+
+/**
+ * The human label of a check, from the closed CHECK_LABELS list (owner decision on #2132): the executable plus its
+ * sub-command, never an argument or a path. Anything not on the list, and every command that is not a recognised
+ * check, is "shell check". Like the category it is decided by the first segment that is a check, so `cd app && npm test`
+ * is "npm test".
+ */
+export function checkLabel(command: string): CheckLabel {
+  const { category, segment } = classify(command);
+  if (!segment || category === "other") return "shell check";
+  const exe = baseName(segment[0]);
+  const sub = segment[1]?.toLowerCase();
+  const script = scriptOf(segment);
+  if (script) {
+    const s = script.toLowerCase();
+    // `npm t`, `npm test` and `pnpm test` are the bare form; `npm run test:unit` is the run form.
+    const ran = segment.slice(1).some((a) => a === "run" || a === "run-script");
+    const name = /^test/.test(s) ? "test" : /^(typecheck|type-check|check-types)/.test(s) ? "typecheck" : /^lint/.test(s) ? "lint" : /^build/.test(s) ? "build" : "";
+    if (name === "test") return pickLabel(exe === "npm" && ran ? "npm run test" : `${exe} test`);
+    return name ? pickLabel(`${exe} run ${name}`) : "shell check";
+  }
+  switch (exe) {
+    case "py.test":
+      return "pytest";
+    case "unittest":
+      return "shell check";
+    case "go":
+    case "cargo":
+    case "deno":
+    case "playwright":
+    case "dotnet":
+    case "mvn":
+    case "mvnw":
+    case "gradle":
+    case "gradlew":
+    case "next":
+    case "vite":
+    case "docker": {
+      const word = ["mvn", "mvnw", "gradle", "gradlew"].includes(exe) ? segment.slice(1).find((a) => a === "test") : sub;
+      return pickLabel(`${exe.replace(/w$/, "")} ${word ?? ""}`.trim());
+    }
+    case "make":
+    case "gmake": {
+      const target = segment.slice(1).find((a) => !a.startsWith("-") && !a.includes("="));
+      return pickLabel(target === undefined || target === "all" ? "make" : `make ${target}`);
+    }
+    default:
+      return pickLabel(exe);
+  }
+}
+
 // --- the one door: shell observation -> ToolInfo ------------------------------
 
 export type ShellObservation = {
@@ -364,6 +419,7 @@ export function toolInfoFromShell(obs: ShellObservation, secret: Buffer): ToolIn
     kind: "shell",
     category: classifyCommand(obs.command),
     check_key: checkKey(secret, obs.command),
+    check_label: checkLabel(obs.command),
     exit_code: exit !== null && Number.isInteger(exit) && exit >= 0 ? exit : null,
     failure_class: failureClassFromExit(exit),
   };

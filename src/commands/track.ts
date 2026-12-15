@@ -22,6 +22,7 @@ import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
 import { syncProjects } from "../tracker/uploader.js";
+import { refreshHookRuntime } from "../tracker/adapters/claude-runtime.js";
 import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 
@@ -256,6 +257,13 @@ function disable(args: string[]): void {
 }
 
 export async function track(args: string[]): Promise<void> {
+  // ahood#2141: after an upgrade, point the stable Claude hook at this release's code. A no-op on a machine where no
+  // capture was ever installed; the hook entries in a project's settings never need to change.
+  try {
+    refreshHookRuntime();
+  } catch {
+    // the hook keeps running its previous copy
+  }
   const [first, ...rest] = args;
   // Bare `ahood track` (or only its own flags) is the status read.
   if (first === undefined || first.startsWith("-")) {

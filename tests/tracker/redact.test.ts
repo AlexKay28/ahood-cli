@@ -102,7 +102,9 @@ describe("redaction: planted credentials never reach the queue", () => {
   it("the preview sample is built through the gate and carries no command or output", () => {
     const sample = sampleToolEvent();
     expect(admitEvent(sample).ok).toBe(true);
-    expect(JSON.stringify(sample)).not.toMatch(/sample-not-a-secret|API_TOKEN|Bearer|npm run test/);
+    // the command's own words are gone; what remains of it is the closed label (ahood#2141), never an argument
+    expect(JSON.stringify(sample)).not.toMatch(/sample-not-a-secret|API_TOKEN|Bearer|--reporter|cd app/);
+    expect((sample as { tool: { check_label: string } }).tool.check_label).toBe("npm run test");
   });
 
   it("looksSecret recognises the credential shapes and passes plain identifiers", () => {
