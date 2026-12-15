@@ -204,7 +204,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
   },
   {
     usage: `ahood track [${Object.values(TRACK_FORMS).join(" | ")}] [--json]`,
-    summary: "Opt in to activity tracking for this project, local or synced to your account: status, consent, preview, connect, pause and removal.",
+    summary: "Opt in to activity tracking for this project (OpenCode, Claude Code, Codex CLI), local or synced to your account: status, consent, preview, connect, pause and removal.",
     desc:
       "Local activity tracking keeps a metadata-only record of what your coding agents do in one project -- sessions, " +
       "turns, which kind of tool ran (test, lint, build, file change, other), whether it failed, durations, token and " +
@@ -214,12 +214,15 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "current directory. Bare `ahood track` is `status`: the mode, this project, consent, paused or not, the queue size " +
       "and what was dropped. `enable --local` records your consent (a terminal asks you to type yes; with --json or no " +
       "terminal it needs an explicit --consent, and a generic --yes or -y never enables tracking), and sets up capture in " +
-      "the coding agents it finds (OpenCode: it adds the @ahood/opencode-plugin plugin to opencode's global " +
-      "config with a backup, and the plugin only records sessions in projects you enabled. Codex: it adds five hooks " +
-      "to ~/.codex/hooks.json with a backup, all running one script that does nothing in a project you did not enable; " +
-      "Codex skips hooks until you trust them, so the first run asks twice -- trust the folder, then \"Hooks need review\": " +
-      "Review, Trust all -- and `status` says \"installed not trusted\" until you have. --no-capture skips it; " +
-      "`disable` removes only what `enable` added; `status` and `doctor` say whether capture is installed and firing). `preview` prints the " +
+      "the coding agents it finds (each file it edits is backed up). OpenCode: it adds the @ahood/opencode-plugin " +
+      "plugin to opencode's global config, and the plugin only records sessions in projects you enabled (it works once " +
+      "that package version is published). Claude Code: it adds 12 asynchronous hooks to this project's " +
+      ".claude/settings.local.json, which exit at once without your consent. Codex CLI: it adds five hooks to " +
+      "$CODEX_HOME/hooks.json (~/.codex/hooks.json by default), all running one script that does nothing in a project you " +
+      "did not enable; Codex skips hooks until you trust them, so the first run asks twice -- trust the folder, then " +
+      "\"Hooks need review\": Review, Trust all -- and `status` says \"installed not trusted\" until you have. " +
+      "--no-capture records consent only and changes no agent's configuration. " +
+      "`disable` removes only what `enable` added; `status` and `doctor` say whether capture is installed and firing. `preview` prints the " +
       "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
       "recording. `disable` withdraws consent for this project only and keeps what was queued; add --delete-data to " +
       "remove this project's queued events too. `connect` turns local tracking into syncing: it shows the destination " +
