@@ -10,6 +10,7 @@ import { UsageError } from "../usage-error.js";
 import { CLI_NAME, CLI_VERSION } from "../version.js";
 import { checkAuth } from "../commands/whoami.js";
 import { HARNESSES } from "./harnesses/index.js";
+import { trackingChecks } from "../tracker/doctor.js";
 import { HARNESS_IDS, type ConfigState, type Feature, type HarnessId } from "./harnesses/types.js";
 import { displayPath } from "./paths.js";
 import { RELEASE_BRANCH, RELEASE_REPO, releaseBranchExists } from "./release-channel.js";
@@ -251,6 +252,8 @@ export async function doctor(args: string[]): Promise<void> {
   const source = tokenSourceCheck();
   const [mcp, login, version, channel] = await Promise.all([mcpCheck(offline), loginCheck(offline), versionCheck(offline), releaseChannelCheck(offline)]);
   const globalCli = globalCliCheck();
+  // Only when a consent file exists: a machine that never opted in sees no tracking row at all.
+  const tracking = trackingChecks();
   const packageChecks = new Map(
     await Promise.all(
       HARNESS_IDS.filter((id) => HARNESSES[id].npmPackage).map(async (id) => [id, await npmPackageCheck(HARNESSES[id].npmPackage!, offline)] as const),
@@ -260,10 +263,10 @@ export async function doctor(args: string[]): Promise<void> {
   const broken = harnesses.filter((h) => h.config.state !== "absent" && h.checks.some((c) => c.status === "fail"));
 
   if (json) {
-    console.log(JSON.stringify({ ok: broken.length === 0, cli: [source, login, version, globalCli, channel], harnesses }));
+    console.log(JSON.stringify({ ok: broken.length === 0, cli: [source, login, version, globalCli, channel, ...tracking], harnesses }));
   } else {
     console.log("ahood doctor");
-    for (const c of [version, globalCli, source, login, mcp, channel]) console.log(`  [${MARK[c.status]}] ${c.name}: ${c.detail}`);
+    for (const c of [version, globalCli, source, login, mcp, channel, ...tracking]) console.log(`  [${MARK[c.status]}] ${c.name}: ${c.detail}`);
     for (const h of harnesses) {
       console.log(`\n${h.label} (${h.id})`);
       for (const c of h.checks) console.log(`  [${MARK[c.status]}] ${c.name}: ${c.detail}`);

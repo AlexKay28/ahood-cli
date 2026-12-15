@@ -31,6 +31,7 @@ Installed alice/pdf-tools@1.4.0 to .claude/skills/alice@pdf-tools
   - [Token](#token)
 - [Usage examples](#usage-examples)
 - [Kinds: skills, agents, and MCP servers](#kinds-skills-agents-and-mcp-servers)
+- [Local activity tracking](#local-activity-tracking)
 - [Commands](#commands)
 - [Exit codes](#exit-codes)
 - [JSON output](#json-output)
@@ -383,6 +384,27 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 - **`ahood review`** lists your pending self-evolution proposals with their evidence and, in a terminal, asks approve/reject/skip for each; `ahood review approve <id> [--version <v>]` and `ahood review reject <id>` decide one from a script. Listing needs the token's `read` scope and deciding its `publish` scope; a token without one gets exit `4` and a hint to `ahood login` again.
 - **`ahood snap create`** takes an optional structured header -- `--failed`, `--worked`, `--fix`, `--lesson`, `--artifact <owner/slug>` -- that your artifacts' self-evolution reads. A snap is private to you until you share it.
 
+## Local activity tracking
+
+`ahood track` keeps a metadata-only record of what your coding agents do in one project, on your machine, and `ahood activity` reads it back. It is **off until you turn it on**, per project and per device, and in this release it is local only: nothing is uploaded, no background process runs, and no harness setting is touched. (`ahood track connect`, which would send it somewhere, is not available yet and exits `2` with "coming soon".)
+
+```
+ahood track enable --local     # consent (a terminal asks you to type yes)
+ahood track preview            # the exact fields one event carries, from a synthetic sample
+ahood track                    # status: mode, project, consent, paused, queue size, dropped counts
+ahood activity                 # sessions in this project's queue: state, tools, failed checks, plan progress
+ahood activity show <event_id> # one recorded event with its session
+ahood track pause              # stop recording; `resume` restarts it
+ahood track disable            # withdraw consent for this project, keep the queued events
+ahood track disable --delete-data   # ...and delete this project's queued events too
+```
+
+- **Consent.** A project is the git toplevel of the current directory (the directory itself when there is no repository) and gets a random opaque id that is not derived from its path. `enable --local` prints what is recorded and asks you to type `yes`. With `--json` or no terminal it needs an explicit `--consent`; a generic `--yes` / `-y` **never** enables tracking (exit `2`), because consent to being recorded is its own decision, not a confirmation to skip.
+- **What is recorded.** Session, turn, tool, model-request and plan *structure*: timestamps, identifiers, the kind of tool (`test`, `lint`, `build`, `file_change`, `other`), exit code and a failure class, durations, token and cost counters, and a keyed hash (`check_key`) that lets the same check be recognised across runs. The event schema is a closed allowlist; an event with any other field is dropped and counted, never written. **Never recorded:** prompts and replies, commands, file paths and contents, command output, error text, environment values. A credential-shaped string in any field also drops the event.
+- **Where.** `~/.config/ahood/tracker/` (`$XDG_CONFIG_HOME/ahood/tracker/`; `AHOOD_TRACKER_HOME` replaces the folder): folders `0700`, files `0600`. `consent.json`, a device secret `device.key` (created on first enable, keys the check hashes, never leaves the machine) and `queue/<project id>/` with append-only JSONL segments (each line under 4 KB), a cursor and a dropped-events log. The queue is capped (8 MiB, 14 days); what the caps delete is counted in `ahood track status`.
+- **Check classification.** `test` (`npm|pnpm|yarn|bun test`, `vitest`, `jest`, `pytest`, `go test`, `cargo test`, `make test`, ...), `lint` (`eslint`, `ruff`, `mypy`, `tsc --noEmit`, `npm run lint`, ...), `build` (`tsc`, `next build`, `go build`, `cargo build`, `make`, `npm run build`, ...), `file_change`, otherwise `other`. A type check without output (`tsc --noEmit`) counts as lint, not build.
+- **Upgrading.** With tracking never enabled, no command creates the tracker folder or any file in it, and `ahood doctor` says nothing about tracking. Once a consent file exists, `doctor` adds one `local tracking` row.
+
 ## Commands
 
 <!-- Generated from src/help.ts's COMMANDS_HELP by scripts/sync-readme.mjs --
@@ -404,6 +426,8 @@ alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood s
 | `ahood unpin <owner>/<slug> [--json]` | Remove a pin so `ahood sync` offers the latest version again. |
 | `ahood review [show <id> \| approve <id> [--version <semver>] \| reject <id>] [--limit <n>] [--json]` | List the self-evolution proposals waiting for your review with their diffs, and approve or reject them. |
 | `ahood evolution [enable <owner/slug> [--give-consent] \| disable <owner/slug> \| mode <owner/slug> [--promotion review\|automatic] [--probes off\|shadow\|gate] [--yes\|-y] \| auto-enroll on\|off [--give-consent]] [--json]` | Enrol your artifacts in self-evolution, set their modes, and see where each one stands. |
+| `ahood track [status \| enable --local [--consent] \| preview \| pause \| resume \| disable [--delete-data]] [--json]` | Opt in to local-only activity tracking for this project: status, consent, preview, pause and removal. |
+| `ahood activity [show <event_id>] [--json]` | Show what local tracking recorded for this project: sessions, checks, failures, plan progress. |
 | `ahood find [<query>] [--kind <kind>] [--sort rank\|downloads\|stars\|recent\|updated] [--limit <n>] [--json]` | Find skills, agents, MCP servers, docs, project guides, loops and prompts in the registry. |
 | `ahood try <owner>/<slug> [--json]` | Print an artifact's root document (SKILL.md, AGENT.md, LOOP.md, ...) without installing it. |
 | `ahood stats [--json]` | Show your own artifacts with their views, reads, downloads, stars and votes, the totals, recent activity and self-evolution counts. |
@@ -675,6 +699,12 @@ What the write commands print:
 | `token revoke --yes` | `{id, revoked}` |
 | `feedback` | `{id, kind, sent}` |
 | `logout` | `{logged_out}` |
+| `track` / `track status` | `{mode, enabled, paused, project, consent, queue, dropped, capabilities, state_home, consent_file_unreadable}` |
+| `track enable --local --consent` | `{enabled, already_enabled, mode, project_id, root, paused, fields, consent_version, consented_at, state_home}` |
+| `track preview` | `{synthetic, enabled, would_write_to, enabled_fields, never_recorded, fields, sample_event}` |
+| `track pause` / `resume` | `{project_id, paused, mode}` |
+| `track disable` | `{disabled, was_enabled, project_id, data_deleted, data_kept}` |
+| `activity` | `{project_id, tracking, events, corrupt_lines, sessions, totals}`; `activity show <event_id>` is `{event, session}` and exits `5` when the event is not in the queue |
 
 ## Compatibility
 

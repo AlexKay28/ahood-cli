@@ -14,3 +14,9 @@ process.env.AHOOD_INSTALLED_FILE = join(mkdtempSync(join(tmpdir(), "ahood-instal
 // "exists" unless a test swaps in another answer (setReleaseProbeForTests).
 import { setReleaseProbeForTests } from "../src/setup/release-channel.js";
 setReleaseProbeForTests(async () => true);
+
+// ahood#2139: the local tracker keeps consent, a device secret and a queue under
+// its own state home. Each worker gets a folder that does not exist yet, so a
+// test that expects "nothing was created" is checking the real default, and a
+// test that enables tracking never touches the developer's ~/.config/ahood.
+process.env.AHOOD_TRACKER_HOME = join(mkdtempSync(join(tmpdir(), "ahood-tracker-")), "tracker");
