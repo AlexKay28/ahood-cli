@@ -409,6 +409,73 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
       expect(readCursor(projectId)).not.toBeNull(); // moved on regardless
     });
 
+    it("a record the server permanently refuses is tombstoned: the cursor moves past it, the connection is kept, and nothing is resent (web #2152)", async () => {
+      const { projectId } = syncedProject(repo, server);
+      const c = clockFor(projectId);
+      for (let i = 0; i < 3; i++) append(projectId, tev(projectId, "turn.started", c.t + i), c.t + i);
+      server.forceReject.push({ index: 1, code: "expired" });
+      expect((await c.tick()).status).toBe("sent");
+      const first = server.requests[0];
+      expect(server.connections.get(first.connection_id)!.seqs.size).toBe(2);
+      expect(server.connections.get(first.connection_id)!.tombstones.get(2)).toBe("expired");
+      let status = syncStatus(consentFor(repo)!, c.now())!;
+      // The server's cursor is 3 even though seq 2 was never stored; the refusal is counted by reason.
+      expect(status.cursor.server).toEqual({ "claude-code": 3 });
+      expect(status.rejected).toEqual({ expired: 1 });
+      expect(status.state).toBe("syncing");
+      expect(readInflight(projectId)).toBeNull();
+      expect(readSyncState(projectId).batches_refused).toBe(0);
+
+      // Later events go out on the SAME connection, continuing at seq 4, and the cursor keeps moving.
+      c.advance(15_000);
+      for (let i = 0; i < 2; i++) append(projectId, tev(projectId, "turn.started", c.t + 20 + i), c.t + 20 + i);
+      expect((await c.tick()).status).toBe("sent");
+      expect(server.requests).toHaveLength(2);
+      expect(server.requests[1].connection_id).toBe(first.connection_id);
+      expect(server.requests[1].events.map((e) => e.seq)).toEqual([4, 5]);
+      status = syncStatus(consentFor(repo)!, c.now())!;
+      expect(status.cursor.server).toEqual({ "claude-code": 5 });
+      expect(status.rejected).toEqual({ expired: 1 });
+      // The refused record was never sent again.
+      const sent = server.requests.flatMap((r) => r.events.map((e) => e.event_id));
+      expect(new Set(sent).size).toBe(sent.length);
+    });
+
+    it("counts each permanent reason separately and keeps every reason on one connection", async () => {
+      const { projectId } = syncedProject(repo, server);
+      const c = clockFor(projectId);
+      for (let i = 0; i < 4; i++) append(projectId, tev(projectId, "turn.started", c.t + i), c.t + i);
+      server.forceReject.push({ index: 0, code: "session_event_cap" }, { index: 2, code: "timestamp_in_future" }, { index: 3, code: "scope_mismatch" });
+      await c.tick();
+      const status = syncStatus(consentFor(repo)!, c.now())!;
+      expect(status.rejected).toEqual({ session_event_cap: 1, timestamp_in_future: 1, scope_mismatch: 1 });
+      expect(status.cursor.server).toEqual({ "claude-code": 4 });
+      expect(Object.keys(status.connections)).toEqual(["claude-code"]);
+      expect(readSyncState(projectId).batches_refused).toBe(0);
+    });
+
+    it("a seq the server already tombstoned is counted as seq_already_committed and is not retried", async () => {
+      const { projectId } = syncedProject(repo, server);
+      const c = clockFor(projectId);
+      for (let i = 0; i < 2; i++) append(projectId, tev(projectId, "turn.started", c.t + i), c.t + i);
+      server.forceReject.push({ index: 1, code: "expired" });
+      await c.tick();
+      // A server that tombstoned seq 3 before this client used it (a state the client never creates on purpose).
+      server.connections.get(server.requests[0].connection_id)!.tombstones.set(3, "invalid_event");
+      c.advance(15_000);
+      append(projectId, tev(projectId, "turn.started", c.t + 30), c.t + 30);
+      expect((await c.tick()).status).toBe("sent");
+      const status = syncStatus(consentFor(repo)!, c.now())!;
+      expect(status.rejected).toEqual({ expired: 1, seq_already_committed: 1 });
+      expect(readInflight(projectId)).toBeNull();
+      c.advance(15_000);
+      await c.tick();
+      // Only a heartbeat may follow: the refused records are not in any later batch.
+      const sent = server.requests.flatMap((r) => r.events.filter((e) => e.event !== "tracker.heartbeat").map((e) => e.event_id));
+      expect(sent).toHaveLength(3);
+      expect(new Set(sent).size).toBe(3);
+    });
+
     it("a batch the server refuses for good (400) is counted and skipped, not retried forever", async () => {
       const { projectId } = syncedProject(repo, server);
       const c = clockFor(projectId);

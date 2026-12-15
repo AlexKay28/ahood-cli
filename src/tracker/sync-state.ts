@@ -48,7 +48,7 @@ export type SyncState = {
   last_contact_at: string | null;
   last_batch: LastBatch | null;
   uploaded_events: number;
-  /** Per-record reasons the server refused, summed. */
+  /** Per-record reasons the server refused, summed. The server commits each permanent refusal as a tombstone, so none of these holds its cursor back. */
   rejected: Record<string, number>;
   /** Whole batches the server refused for good (400/413/409). */
   batches_refused: number;
