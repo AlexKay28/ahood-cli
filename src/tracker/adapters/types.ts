@@ -7,12 +7,15 @@ import type { AgentActivityEvent, Harness } from "../agent-activity/schema.js";
 /**
  * What `status`, `doctor` and the consent text say about a harness's capture:
  *   installed      capture is configured and events from this harness have been recorded for this project;
- *   not_firing     capture is configured but no event from it has reached this project's queue yet (a session has
- *                  not run since, the harness did not load the plugin or hooks, or it is paused);
+ *   installed_not_trusted
+ *                  capture is configured but the harness has not been told to trust it, so it silently skips it
+ *                  (Codex: a hook that is new or changed does nothing until the user reviews it);
+ *   not_firing     capture is configured (and trusted, where that is a thing) but no event from it has reached this
+ *                  project's queue yet (a session has not run since, the harness did not load the plugin or hooks, or it is paused);
  *   not_installed  capture is not configured for this project (or the harness is not on this machine);
  *   unavailable    the harness's config cannot be read or edited safely (the detail says why).
  */
-export type CaptureState = "installed" | "not_firing" | "not_installed" | "unavailable";
+export type CaptureState = "installed" | "installed_not_trusted" | "not_firing" | "not_installed" | "unavailable";
 
 export type Detected = { detected: boolean; detail: string };
 

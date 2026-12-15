@@ -99,7 +99,7 @@ function printStatus(s: TrackStatus): void {
   console.log(`Queue:    ${s.queue.events} event(s) in ${s.queue.segments} segment(s), ${s.queue.bytes} bytes${s.queue.corrupt_lines ? `, ${s.queue.corrupt_lines} unreadable line(s)` : ""}`);
   const reasons = Object.entries(s.dropped).filter(([k, n]) => k !== "total" && n > 0);
   console.log(`Dropped:  ${s.dropped.total}${reasons.length ? ` (${reasons.map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
-  for (const c of s.capture) console.log(`Capture:  ${c.label}: ${c.state.replace("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
+  for (const c of s.capture) console.log(`Capture:  ${c.label}: ${c.state.replaceAll("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
   if (!s.sync) {
     console.log("Upload:   none (local-only; `ahood track connect` sends activity to your account)");
     return;
@@ -207,7 +207,7 @@ function printCapture(changes: CaptureChange[], inspected: CaptureInspection[]):
     if (c.error) console.log(`Capture:  ${c.harness}: not set up -- ${sanitizeForTerminal(c.error, 300)}`);
     else if (c.note) console.log(`Capture:  ${c.harness}: ${sanitizeForTerminal(c.note, 300)}${c.backup ? ` (backup: ${sanitizeForTerminal(c.backup, 200)})` : ""}`);
   }
-  if (changes.length === 0) for (const c of inspected) console.log(`Capture:  ${c.label}: ${c.state.replace("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
+  if (changes.length === 0) for (const c of inspected) console.log(`Capture:  ${c.label}: ${c.state.replaceAll("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
 }
 
 function preview(args: string[]): void {
@@ -295,7 +295,7 @@ function disable(args: string[]): void {
 }
 
 export async function track(args: string[]): Promise<void> {
-  // After an upgrade, adapters repoint what their capture runs from (ahood#2141); a no-op where nothing was installed.
+  // After an upgrade, adapters repoint what their capture runs from (ahood#2141, #2146); a no-op where nothing was installed.
   refreshCaptures();
   const [first, ...rest] = args;
   // Bare `ahood track` (or only its own flags) is the status read.
