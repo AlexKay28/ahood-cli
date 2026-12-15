@@ -94,7 +94,7 @@ function removeCapture(projectRoot: string): CaptureChange {
       changed: true,
       config_path: plan.path,
       backup: applied.backup ?? null,
-      note: `The Codex hooks were removed from ${displayPath(plan.path)}. Codex keeps its own record that you trusted them in ${displayPath(codexHome())}/config.toml; it is harmless and was left alone.`,
+      note: `The Codex hooks were removed from ${displayPath(plan.path)}. Codex keeps its own record that you trusted them in ${displayPath(codexHome())}/config.toml; it is harmless and was left alone. If you added hooks to hooks.json after ahood's, Codex may ask you to re-trust those: its trust record includes each hook group's position, and removing ours moves yours up. ahood never reorders your groups.`,
     });
   } catch (error) {
     return failure(error);

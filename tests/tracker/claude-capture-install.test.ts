@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, appendFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -104,6 +105,26 @@ describe.skipIf(!existsSync(DIST_HOOK))("installCapture / removeCapture", () => 
     expect(claudeAdapter.removeCapture(repo).changed).toBe(false);
   });
 
+  it("a compact, comment-bearing, user-formatted file: our entries leave the user's text byte-identical, and removal restores it exactly (ahood#2153)", () => {
+    mkdirSync(join(repo, ".claude"), { recursive: true });
+    const original =
+      '{"permissions":{"allow":["Bash(npm test)"]}, // mine\n' +
+      '  "hooks":{"Stop":[{"hooks":[{"type":"command","command":"node ~/snap.mjs"}]}],\n' +
+      '\t"PreToolUse":[ {"matcher":"Bash","hooks":[{"type":"command","command":"lint-guard"}]} ]},\n' +
+      '  /* trailing */ "model":"x"}';
+    writeFileSync(settingsPath(repo), original);
+    claudeAdapter.installCapture(repo);
+    const after = settings();
+    // The user's own groups are still there as the exact bytes they wrote.
+    expect(after).toContain('"Stop":[{"hooks":[{"type":"command","command":"node ~/snap.mjs"}]}');
+    expect(after).toContain('"PreToolUse":[ {"matcher":"Bash","hooks":[{"type":"command","command":"lint-guard"}]}');
+    expect(after).toContain('{"permissions":{"allow":["Bash(npm test)"]}, // mine\n');
+    expect(after).toContain('/* trailing */ "model":"x"');
+    expect(handlersOf(after, "Stop").map((h) => h.command)).toEqual(["node ~/snap.mjs", `node "${hookShimPath()}"`]);
+    expect(claudeAdapter.removeCapture(repo).changed).toBe(true);
+    expect(settings()).toBe(original);
+  });
+
   it("removing from a file that held only our hooks deletes the file, after backing it up", () => {
     claudeAdapter.installCapture(repo);
     const removal = claudeAdapter.removeCapture(repo);
@@ -185,6 +206,8 @@ describe.skipIf(!existsSync(DIST_HOOK))("the stable hook path survives an upgrad
     const pointer = readFileSync(hookPointerPath(), "utf-8");
     const settingsBefore = settings();
     expect(shim).toBe(HOOK_SHIM_SOURCE);
+    // The shim is what Claude's settings name: its bytes are pinned (hash taken from the release before ahood#2153).
+    expect(createHash("sha256").update(shim).digest("hex")).toBe("26b0ffc32e5eb4f6a1541a60b764ccd222c978927a2e7a91a6cba3f111c17247");
     expect(shim).not.toMatch(/\d+\.\d+\.\d+/); // no version, no hash: byte-identical in every release
 
     // a "new release": the same dist with different hook code

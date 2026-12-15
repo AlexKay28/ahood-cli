@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -162,6 +163,7 @@ describe("codex capture", () => {
       codexAdapter.installCapture(repoA);
       const removed = codexAdapter.removeCapture(repoA);
       expect(removed).toMatchObject({ changed: true, error: null });
+      expect(removed.note).toMatch(/may ask you to re-trust/); // ahood#2153: the trust index of hooks the user added later
       expect(readFileSync(hooksFile(), "utf-8")).toBe(FLEET);
       expect(backups()).toHaveLength(2);
       expect(readInstalls()).toEqual([]);
@@ -257,6 +259,8 @@ describe("codex capture", () => {
       codexAdapter.installCapture(repoA);
       const before = { file: readFileSync(hooksFile(), "utf-8"), shim: readFileSync(codexShimPath(), "utf-8"), pointer: readFileSync(codexPointerPath(), "utf-8") };
       expect(before.shim).toBe(CODEX_SHIM_SOURCE);
+      // Codex's trust hash covers the command, so the shim it names must stay byte-identical (hash from before ahood#2153).
+      expect(createHash("sha256").update(before.shim).digest("hex")).toBe("0448018ff8db924583fe5eea5654e659f7d440c50e6e5bc46462879049f8be3c");
       expect(before.pointer.trim()).toMatch(/codex-hook-[^/]+\/dist\/tracker\/adapters\/codex-hook-main\.js$/);
       writeFileSync(codexPointerPath(), "/stale/old/copy.js\n");
       refreshCaptures(); // what `ahood track` runs first
