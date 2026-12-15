@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@3bef2182 (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@aeb6f774 (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
 /**
  * Pure, deterministic projection: events -> sessions, graph, totals.
  *
@@ -90,10 +90,11 @@ export interface UsageTotals {
 }
 
 export interface CostTotals {
-  billed_usd: number;
-  estimated_usd: number;
-  /** billed + estimated of the known portion. */
-  usd: number;
+  /** null when no request carries a cost at all (never a guessed 0); a number once any request is known. */
+  billed_usd: number | null;
+  estimated_usd: number | null;
+  /** billed + estimated of the known portion; null when every request's cost is unknown. */
+  usd: number | null;
   /** Requests with neither billed nor estimated cost. */
   unknown_requests: number;
 }
@@ -282,6 +283,7 @@ function totalsOf(entries: readonly RequestEntry[]): UsageAndCost {
     else costUnknown += 1;
   }
   const n = entries.length;
+  const costKnown = n - costUnknown > 0;
   const field = (f: (typeof USAGE_FIELDS)[number]): number | null => (known[f] > 0 ? sums[f] : null);
   return {
     usage: {
@@ -300,9 +302,9 @@ function totalsOf(entries: readonly RequestEntry[]): UsageAndCost {
       },
     },
     cost: {
-      billed_usd: round9(billed),
-      estimated_usd: round9(estimated),
-      usd: round9(billed + estimated),
+      billed_usd: costKnown ? round9(billed) : null,
+      estimated_usd: costKnown ? round9(estimated) : null,
+      usd: costKnown ? round9(billed + estimated) : null,
       unknown_requests: costUnknown,
     },
   };

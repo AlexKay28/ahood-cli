@@ -5,7 +5,7 @@ import { parseEventsJsonl, type AgentActivityEvent } from "../../src/tracker/age
 const FIXTURE_DIR = join(__dirname, "..", "..", "src", "tracker", "agent-activity", "fixtures");
 const raw = (name: string) => readFileSync(join(FIXTURE_DIR, `${name}.jsonl`), "utf8");
 
-export const FIXTURES = ["f1-no-plan", "f2-failed-check", "reconciliation", "completion"] as const;
+export const FIXTURES = ["f1-no-plan", "f2-failed-check", "reconciliation", "completion", "cost-unknown"] as const;
 
 export function loadFixture(name: (typeof FIXTURES)[number]): AgentActivityEvent[] {
   return parseEventsJsonl(raw(name));
