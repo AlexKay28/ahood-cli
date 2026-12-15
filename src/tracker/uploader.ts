@@ -28,6 +28,11 @@ import {
 //     The queue holds events with a placeholder seq and connection id, so BOTH are assigned here, at batch
 //     build time, from sync.json's counters. One connection is one project AND one harness (the server refuses
 //     an event for another harness as scope_mismatch), so each harness gets its own connection id and counter.
+//   - a record the server refuses for a reason a resend can never fix (invalid_event, scope_mismatch, expired,
+//     timestamp_in_future, session_event_cap) is committed server-side as a tombstone (web #2152), so the cursor
+//     moves past it. The client therefore treats a 200 as final for every record in it: rejections are counted by
+//     reason in sync.json (`track status`), the queue cursor moves on, nothing is resent, and the connection is
+//     NOT retired. Only a whole batch that is refused or in conflict (400/413/409) retires the connection.
 //   - a batch id is unique per connection and a resend of the same id with other content is a 409: the built
 //     batch is persisted (inflight.json) before the first send and every retry sends those exact events.
 //   - 512 KB body, 500 events, 120 requests a minute.

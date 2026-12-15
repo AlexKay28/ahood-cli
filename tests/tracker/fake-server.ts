@@ -6,7 +6,11 @@ import { validateEvent } from "../../src/tracker/agent-activity/schema.js";
 // A stand-in for the web repo's activity ingest (POST /api/v1/activity/batches, lib/agent-activity in
 // AlexKay28/ahood) and the device flow routes the tracker uses, speaking the contract the CLI depends on:
 //
-//   - per-connection seq: the cursor is the highest N with 1..N all stored (a hole holds it back);
+//   - per-connection seq: the cursor is the highest N with 1..N all committed. Stored events commit a seq, and
+//     so does a tombstone (web #2152): a record refused for a reason a resend can never fix (invalid_event,
+//     scope_mismatch, expired, timestamp_in_future, session_event_cap) leaves one, reason only, so a refused
+//     record no longer holds the cursor back. A later valid event at a tombstoned seq is
+//     seq_already_committed. A seq that was never sent still holds the cursor back;
 //   - a batch id is unique per connection; the same id with other content is 409 batch_conflict;
 //   - one connection is one project and one harness (scope_mismatch otherwise);
 //   - 512 KB body, 500 events, per-record reason codes, 401 without a token, 403 for a revoked one,
@@ -34,7 +38,7 @@ export class FakeServer {
   conflicts = 0;
 
   // connection key -> state
-  connections = new Map<string, { project_id: string; harness: string; seqs: Map<number, StoredEvent>; ids: Set<string> }>();
+  connections = new Map<string, { project_id: string; harness: string; seqs: Map<number, StoredEvent>; ids: Set<string>; tombstones: Map<number, string> }>();
   batches = new Map<string, { hash: string; result: Record<string, unknown> }>();
 
   // knobs
@@ -45,6 +49,8 @@ export class FakeServer {
   ingestDisabled = false;
   /** Statuses (with optional headers) returned, once each, before real handling. */
   failQueue: { status: number; headers?: Record<string, string>; body?: Record<string, unknown> }[] = [];
+  /** Refuse the record at this index of the next batch with this code, once each (the way a server clock or a cap would). */
+  forceReject: { index: number; code: string }[] = [];
   /** Store the batch but never answer (the response is lost on the way back), this many times. */
   loseResponses = 0;
 
@@ -68,7 +74,7 @@ export class FakeServer {
     const c = this.connections.get(connectionId);
     if (!c) return 0;
     let n = 0;
-    while (c.seqs.has(n + 1)) n++;
+    while (c.seqs.has(n + 1) || c.tombstones.has(n + 1)) n++;
     return n;
   }
 
@@ -167,17 +173,29 @@ export class FakeServer {
       const rejected: { index: number; event_id: string | null; code: string }[] = [];
       let accepted = 0;
       let duplicates = 0;
+      const forced = this.forceReject.splice(0);
+      const PERMANENT = new Set(["invalid_event", "scope_mismatch", "expired", "timestamp_in_future", "session_event_cap"]);
+      const refuse = (index: number, raw: Record<string, unknown>, code: string) => {
+        rejected.push({ index, event_id: typeof raw.event_id === "string" ? raw.event_id : null, code });
+        // A permanent refusal commits its seq as a tombstone, but only once the connection exists (the first
+        // valid event creates it) and only for this connection's own seq.
+        if (PERMANENT.has(code) && connection && raw.connection_id === payload.connection_id && Number.isSafeInteger(raw.seq)) {
+          if (!connection.seqs.has(raw.seq as number)) connection.tombstones.set(raw.seq as number, code);
+        }
+      };
       events.forEach((raw, index) => {
         const checked = validateEvent(raw);
-        const id = typeof raw.event_id === "string" ? raw.event_id : null;
-        if (!checked.ok) return void rejected.push({ index, event_id: id, code: "invalid_event" });
+        if (!checked.ok) return void refuse(index, raw, "invalid_event");
         const e = checked.event;
-        if (e.connection_id !== payload.connection_id) return void rejected.push({ index, event_id: id, code: "connection_mismatch" });
+        if (e.connection_id !== payload.connection_id) return void refuse(index, raw, "connection_mismatch");
         if (!connection) {
-          connection = { project_id: e.project_id, harness: e.harness, seqs: new Map(), ids: new Set() };
+          connection = { project_id: e.project_id, harness: e.harness, seqs: new Map(), ids: new Set(), tombstones: new Map() };
           this.connections.set(payload.connection_id!, connection);
         }
-        if (e.project_id !== connection.project_id || e.harness !== connection.harness) return void rejected.push({ index, event_id: id, code: "scope_mismatch" });
+        const force = forced.find((f) => f.index === index);
+        if (force) return void refuse(index, raw, force.code);
+        if (e.project_id !== connection.project_id || e.harness !== connection.harness) return void refuse(index, raw, "scope_mismatch");
+        if (connection.tombstones.has(e.seq)) return void refuse(index, raw, "seq_already_committed");
         if (connection.ids.has(e.event_id)) return void (duplicates++);
         connection.ids.add(e.event_id);
         connection.seqs.set(e.seq, { event: raw, batch_id: payload.batch_id!, received_at: Date.now() });
