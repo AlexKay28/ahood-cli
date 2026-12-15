@@ -32,9 +32,21 @@ Evaluated at `now` (default: newest event timestamp; pass a real clock in the ap
 
 Per (task, `check_key`). The 3rd failure of the same `check_key` in the same task with no `file_change` completed in that task between failures raises it. A file change resets the failure streak. It is cleared only by a pass (`tool.completed`) of the same `check_key` after a file change made since it was raised; a pass of another check, or a pass with no change, does not clear it. The alert is kept on the check node (`active: false`, `cleared_by`) and every failed attempt stays a node.
 
+## Attempt results
+
+Each check attempt is `passed`, `failed` or `unknown` (added after the R0 spike, #2137):
+
+- `tool.failed` is `failed`. So is `tool.completed` with a non-zero `exit_code` (OpenCode reports failing shell commands that way).
+- `tool.completed` with `exit_code: null` is `unknown`, labelled "result not reported" (Codex shell hooks carry no exit code; see #2151). It never counts as a pass, and it neither raises nor clears `likely_blocked`.
+- Otherwise `passed`.
+
+Check node labels use `check_label` (closed `CHECK_LABELS` vocabulary, never free text) when sent, else the category.
+
 ## Graph
 
 Nodes: `session`, `agent`, `task`, `check` (one per task and `check_key`), `attempt` (one per tool event). Ids are structural and stable: session `S`, task `S:<task_ref>`, agent `S@<agent_id>`, check `S:<task_ref|_>:<check_key>`, attempt `<check id>#<event_id>`. Connections, compactions and late events never change an id. Edges, and only these: `contains`, `delegated_to`, `retry_of` (attempt n to n-1), `verifies` (check to task). No dependency edges. Tasks seen only on tool events appear with state `observed`; tasks dropped from a later plan stay as `superseded`.
+
+**Attempt order.** `graph.nodes` is sorted by node id, so the attempts of one check are in id order, not time order. A consumer orders them by the check node's `evidence` array (event ids, oldest first) and looks each attempt up as `<check id>#<event id>`; `components/agent-activity/view-model.ts` `attemptNodes()` is the one place that does it. Never rely on node order or on `attempt` numbers in the event.
 
 ## Completion
 
@@ -56,3 +68,20 @@ Reconciliation fixture: parent 0 to 10 min, child 3 to 7, requests of $0.20 and 
 ## Ordering and idempotency
 
 Events are sorted by (timestamp, seq, connection_id, event_id) and deduplicated by (`connection_id`, `event_id`) before anything is computed, so delivery order, duplicates and late arrival cannot change the result. `seq` restarts per connection.
+
+## The read side (#2144, #2145)
+
+Stored rows are the source: `agent_sessions.summary` is the projection's `SessionSummary` as of the last upload, `agent_session_graphs.graph` its nodes and edges, `agent_overlays` the user's marks (kept apart, never read by `project()`). The routes, all session-only, 404 outside the cohort or with `AGENT_ACTIVITY_UI_ENABLED` off, and limited per instance (`gate.ts`):
+
+| Route | Answers |
+|---|---|
+| `GET /api/v1/activity/live[?after=]` | The caller's sessions (state evaluated at the server's `now`), freshness per connection, `ids` still in the window and a cursor. With `after`, only sessions written since (5 s overlap, see `DELTA_OVERLAP_MS`). |
+| `GET /api/v1/activity/sessions/[id]/graph` | Snapshot: summary, nodes, edges, evidence records, overlays, `revision`. `[id]` is the session's own uuid. |
+| `GET .../changes?after=<revision>` | `{ revision, changed, reload }`. Any movement is `reload: true`: the server holds snapshots, not deltas. |
+| `PATCH .../labels` | `{ node_id, label?, intentional?, expected_version }`. Stale `expected_version` (the overlay's own `version`, null for none) is a 409 with the current overlay. |
+
+`live-state.ts` is the client-safe half: `stateAt()` moves a stored state down by silence (running, quiet, stale, ended_inferred; never up), poll cadence (2.5 s while any session is live, 20 s idle, 60 s cap on backoff) and `describeLiveStatus()`, which tells nothing attached, paused, quiet, tracker silent and updates delayed apart.
+
+## Web-only files (not part of the copied contract)
+
+`schema.ts`, `project.ts` and `fixtures/` are the contract the CLI copies. Everything else in this folder is the web side of the pipeline (#2142) and is never copied: `index.ts` (client-safe barrel), `server.ts` (server-only barrel), `validation.ts` (batch envelope, per-record reason codes), `mutations.ts` (the ingest, `POST /api/v1/activity/batches`), `queries.ts` (database reads and the purge helper), `cohort.ts` (who sees Live), `retention.ts` (the 30-day window), `live-state.ts` (client-safe Live logic and wire types), `read.ts` / `overlays.ts` / `gate.ts` (the Live read API, overlay writes, switch + cohort + per-instance limit), `paths.ts`. `seq` starts at 1 per connection; the upload response's `cursor` is the highest N with seq 1..N all stored.
