@@ -49,22 +49,44 @@ export async function login(args: string[] = []): Promise<void> {
     );
   }
   parseArgs(args, { usage: "Usage: ahood login", max: 0 });
+  const token = await deviceFlow({});
+  writeCredentials({ token });
+  console.log("Logged in.");
+}
+
+export type DeviceFlowOptions = {
+  /** "tracker" asks the server for an `activity:write`-only token (ahood#2143); omitted is the ordinary CLI login. */
+  purpose?: "tracker";
+  /** Where the code and the verification URL are printed. `ahood login` uses stdout; `track connect --json` needs stderr. */
+  log?: (line: string) => void;
+  /** Named in the "run it again" messages. */
+  retryCommand?: string;
+};
+
+/**
+ * The device-code flow: start, show the code, poll until the browser approves. Returns the minted token and
+ * persists nothing; the caller decides where it lives (credentials.json for a login, the tracker home for a
+ * tracker connection).
+ */
+export async function deviceFlow(options: DeviceFlowOptions): Promise<string> {
+  const log = options.log ?? ((line: string) => console.log(line));
+  const retry = options.retryCommand ?? "ahood login";
   // device_code is destructured here and ONLY ever passed to
   // apiFetchWithTimeout below, which turns it into a poll header -- per
   // contract §1 it must never be printed or persisted, unlike `code`, which
   // is deliberately echoed to the terminal a few lines down.
-  const { code, verification_url, expires_in, device_code } = await apiJson<DeviceCodeResponse>(
-    "/api/v1/auth/cli/device",
-    { method: "POST" },
-  );
+  const start: RequestInit = options.purpose
+    ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ purpose: options.purpose }) }
+    : { method: "POST" };
+  const { code, verification_url, expires_in, device_code } = await apiJson<DeviceCodeResponse>("/api/v1/auth/cli/device", start);
 
   // Printed VERBATIM, deliberately not through sanitizeForTerminal the way
   // `add` treats server-supplied text: this line exists so the user can
   // compare it against the code on the /cli-auth page, and a tidied-up
   // rendering would make that comparison meaningless. Pinned by
   // tests/login-device-code-verbatim.test.ts (ahood#357).
-  console.log(`First, confirm this code matches what you see in your browser: ${code}`);
-  console.log(`Open ${verification_url} to approve.`);
+  log(`First, confirm this code matches what you see in your browser: ${code}`);
+  log(`Open ${verification_url} to approve.`);
 
   // expires_in is server-supplied; a missing/non-finite value previously
   // produced `Date.now() + undefined * 1000` = NaN, so `Date.now() < NaN` is
@@ -130,7 +152,7 @@ export async function login(args: string[] = []): Promise<void> {
     // must fail fast here instead of throwing inside the try below and being
     // swallowed as "transient, retry" for up to ten minutes (ahood-cli#104).
     if (res.status === 410 || res.status === 404) {
-      throw new Error("This login was cancelled or expired. Run `ahood login` again.");
+      throw new Error(`This login was cancelled or expired. Run \`${retry}\` again.`);
     }
     if (res.status === 429) {
       // ahood-cli#159: the registry has said stop. Back off by Retry-After
@@ -177,16 +199,14 @@ export async function login(args: string[] = []): Promise<void> {
     }
     const poll = body as PollResponse;
     if (res.status === 200 && poll.status === "approved" && poll.token) {
-      writeCredentials({ token: poll.token });
-      console.log("Logged in.");
-      return;
+      return poll.token;
     }
     // status === "pending" -- keep polling.
   }
   throw new Error(
     wasRateLimited
-      ? "Login timed out -- the registry kept rate limiting the poll. Wait a bit and run `ahood login` again."
-      : "Login timed out. Run `ahood login` again.",
+      ? `Login timed out -- the registry kept rate limiting the poll. Wait a bit and run \`${retry}\` again.`
+      : `Login timed out. Run \`${retry}\` again.`,
   );
 }
 

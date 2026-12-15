@@ -258,8 +258,8 @@ describe("ahood track / ahood activity", () => {
   });
 
   describe("verbs", () => {
-    it("`connect` is coming soon (exit 2) and an unknown verb is a usage error", async () => {
-      await expect(track(["connect"])).rejects.toThrow(/coming soon/);
+    it("`connect` needs consent of its own (exit 2) and an unknown verb is a usage error", async () => {
+      await expect(track(["connect"])).rejects.toThrow(/explicit consent/);
       await expect(track(["connect"])).rejects.toBeInstanceOf(UsageError);
       await expect(track(["frobnicate"])).rejects.toThrow(/Unknown track command: frobnicate/);
       expect(existsSync(trackerHome())).toBe(false);

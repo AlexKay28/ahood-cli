@@ -48,6 +48,7 @@ const TRACK_FORMS = {
   pause: "pause",
   resume: "resume",
   disable: "disable [--delete-data]",
+  connect: "connect [--consent] [--discard-queued]",
 } as const;
 
 export function trackUsage(verb?: keyof typeof TRACK_FORMS): string {
@@ -203,7 +204,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
   },
   {
     usage: `ahood track [${Object.values(TRACK_FORMS).join(" | ")}] [--json]`,
-    summary: "Opt in to local-only activity tracking for this project: status, consent, preview, pause and removal.",
+    summary: "Opt in to activity tracking for this project, local or synced to your account: status, consent, preview, connect, pause and removal.",
     desc:
       "Local activity tracking keeps a metadata-only record of what your coding agents do in one project -- sessions, " +
       "turns, which kind of tool ran (test, lint, build, file change, other), whether it failed, durations, token and " +
@@ -215,14 +216,23 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "terminal it needs an explicit --consent, and a generic --yes or -y never enables tracking). `preview` prints the " +
       "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
       "recording. `disable` withdraws consent for this project only and keeps what was queued; add --delete-data to " +
-      "remove this project's queued events too. `connect` is coming soon.",
+      "remove this project's queued events too. `connect` turns local tracking into syncing: it shows the destination " +
+      "account, this device, the project and the exact fields that will be sent, asks for consent of its own (a terminal " +
+      "asks you to type yes; with --json or no terminal it needs --consent, and --yes never suffices), runs a browser " +
+      "device flow for a credential that can only upload activity, and stores it separately from your CLI login (mode " +
+      "0600 under the tracker folder). A background worker, started by the first recorded event and stopped when idle, " +
+      "uploads in batches: failures, questions to you and session ends at once, the rest every 10 seconds, with a " +
+      "heartbeat every 30 seconds while a session is active. What was recorded before `connect` stays on this machine. " +
+      "`pause` stops recording and uploading immediately and drops what had not been uploaded; `disable` also deletes the " +
+      "credential. A server without the upload route is reported as unavailable and nothing is lost.",
     flags: [
       "--local         (enable) Local-only mode: nothing leaves this machine. The only mode so far.",
-      "--consent       (enable) Give the consent explicitly, without a prompt; required with --json or when there is no terminal.",
+      "--consent       (enable, connect) Give the consent explicitly, without a prompt; required with --json or when there is no terminal.",
       "--delete-data   (disable) Also delete this project's queued events.",
+      "--discard-queued (connect) Drop unsent activity bound to a different account instead of refusing to connect.",
       "--json          Emit the result as one JSON document.",
     ],
-    examples: ["ahood track", "ahood track preview", "ahood track enable --local", "ahood track enable --local --consent --json", "ahood track disable --delete-data"],
+    examples: ["ahood track", "ahood track preview", "ahood track enable --local", "ahood track enable --local --consent --json", "ahood track connect", "ahood track connect --consent --json", "ahood track disable --delete-data"],
   },
   {
     usage: `ahood activity [${ACTIVITY_FORMS.show}] [--json]`,

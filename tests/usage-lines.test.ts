@@ -139,6 +139,7 @@ describe("usage lines name the right command and placeholder (ahood-cli#250)", (
       [["resume", "extra"], "resume"],
       [["disable", "extra"], "disable [--delete-data]"],
       [["status", "extra"], "status"],
+      [["connect", "extra"], "connect [--consent] [--discard-queued]"],
     ];
     for (const [args, form] of cases) {
       const err = await track(args).catch((e) => e as Error);

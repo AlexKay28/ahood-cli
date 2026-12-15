@@ -17,7 +17,10 @@ import { consentFile, ensureDir, FILE_MODE, secretFile, trackerHome } from "./pa
 
 export const CONSENT_VERSION = 1;
 
-export type TrackerMode = "local";
+export type TrackerMode = "local" | "sync";
+
+/** Version of the words the user agrees to for `ahood track connect` (SYNC_CONSENT_TEXT). Sent with every upload. */
+export const SYNC_CONSENT_VERSION = 1;
 
 /** What may be recorded. Metadata is always on and is the whole of the default; names are an opt-in that nothing in this release can turn on. */
 export type EnabledFields = { metadata: true; sanitized_names: boolean };
@@ -36,6 +39,8 @@ export type ProjectConsent = {
   updated_at: string;
   paused_at: string | null;
   disabled_at: string | null;
+  /** Present once the user agreed to upload (mode "sync"): which words, and when. */
+  sync?: { consent_version: number; consented_at: string };
 };
 
 type ConsentFile = { version: 1; projects: ProjectConsent[] };
@@ -50,6 +55,14 @@ export const CONSENT_TEXT = [
   "It never records prompts, replies, commands, file paths or contents, command output, error text or environment values.",
   "In this mode everything stays on this machine under the ahood config folder; nothing is uploaded.",
   "You can pause it, or turn it off and delete what it kept, at any time.",
+];
+
+/** What `ahood track connect` asks agreement to; printed with the destination, device, project and field list. Change only together with SYNC_CONSENT_VERSION. */
+export const SYNC_CONSENT_TEXT = [
+  "Syncing sends the metadata-only activity events listed above from this project to your ahood account, so your sessions show up in the Live view.",
+  "It never sends prompts, replies, commands, file paths or contents, command output, error text or environment values.",
+  "Pausing stops recording and uploading at once and drops what was waiting; nothing recorded around a pause is sent later.",
+  "`ahood track disable` stops syncing and deletes the upload credential from this machine; you can also revoke it in your ahood account.",
 ];
 
 // --- project root ---------------------------------------------------------
@@ -85,7 +98,7 @@ function isProject(v: unknown): v is ProjectConsent {
   return (
     typeof p.project_id === "string" &&
     typeof p.root === "string" &&
-    p.mode === "local" &&
+    (p.mode === "local" || p.mode === "sync") &&
     typeof p.enabled === "boolean" &&
     typeof p.paused === "boolean" &&
     typeof p.fields === "object" &&
@@ -130,6 +143,10 @@ function mutate(change: (projects: ProjectConsent[]) => ProjectConsent[]): void 
 }
 
 const now = () => new Date().toISOString();
+const withoutSync = (p: ProjectConsent): ProjectConsent => {
+  const { sync: _dropped, ...rest } = p;
+  return rest;
+};
 const newProjectId = () => `prj_${randomBytes(12).toString("hex")}`;
 
 export type EnableResult = { consent: ProjectConsent; created: boolean };
@@ -181,6 +198,37 @@ export function setPaused(root: string, paused: boolean): ProjectConsent | null 
 }
 
 /**
+ * Records the agreement to upload for `root` and switches it to mode "sync". Needs an enabled project;
+ * returns null otherwise. A project that is paused stays paused.
+ */
+export function setSyncMode(root: string): ProjectConsent | null {
+  const current = consentFor(root);
+  if (!current || !current.enabled) return null;
+  let out: ProjectConsent | null = null;
+  mutate((projects) =>
+    projects.map((p) => {
+      if (p.root !== root || !p.enabled) return p;
+      const t = now();
+      out = { ...p, mode: "sync", sync: { consent_version: SYNC_CONSENT_VERSION, consented_at: t }, updated_at: t };
+      return out;
+    }),
+  );
+  return out;
+}
+
+/** Back to local-only: what `track disable` does to a record it keeps, and what a re-enable starts from. */
+export function setLocalMode(root: string): void {
+  if (!consentFor(root)) return;
+  mutate((projects) =>
+    projects.map((p) => {
+      if (p.root !== root) return p;
+      const { sync: _dropped, ...rest } = p;
+      return { ...rest, mode: "local" as const, updated_at: now() };
+    }),
+  );
+}
+
+/**
  * Withdraws consent for `root`. With `keepRecord` the record stays as disabled
  * (same id, so queued data stays reachable and a later enable reuses it);
  * without it the record is removed. Only this project's record is touched.
@@ -191,7 +239,7 @@ export function disableProject(root: string, keepRecord: boolean): ProjectConsen
   if (!before) return null;
   mutate((projects) =>
     keepRecord
-      ? projects.map((p) => (p.root === root ? { ...p, enabled: false, paused: false, paused_at: null, disabled_at: now(), updated_at: now() } : p))
+      ? projects.map((p) => (p.root === root ? { ...withoutSync(p), mode: "local" as const, enabled: false, paused: false, paused_at: null, disabled_at: now(), updated_at: now() } : p))
       : projects.filter((p) => p.root !== root),
   );
   return before;
