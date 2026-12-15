@@ -90,7 +90,7 @@ const TOP_VALID: Record<string, string[][]> = {
   unpin: [["alice/foo"]],
   review: [[], ["show", "p_1"], ["approve", "p_1"], ["reject", "p_1"]],
   evolution: [[], ["enable", "alice/foo"], ["disable", "alice/foo"], ["mode", "alice/foo", "--probes", "gate"], ["auto-enroll", "on"]],
-  track: [[], ["status"], ["enable", "--local", "--consent"], ["preview"], ["pause"], ["resume"], ["disable"], ["disable", "--delete-data"]],
+  track: [[], ["status"], ["enable", "--local", "--consent"], ["enable", "--local", "--consent", "--no-capture"], ["preview"], ["pause"], ["resume"], ["disable"], ["disable", "--delete-data"]],
   activity: [[], ["show", "evt_1"]],
   find: [["pdf"]],
   try: [["alice/foo"]],

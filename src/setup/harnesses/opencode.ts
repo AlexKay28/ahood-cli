@@ -218,6 +218,65 @@ function planConfig(remove: boolean, token: string | null = null): FileChange | 
   };
 }
 
+// --- plugin-only edits, for activity capture (ahood#2140) --------------------------------------------------
+//
+// `ahood track enable` needs @ahood/opencode-plugin in the plugins list and nothing else: the plugin registers the
+// ahood MCP entry itself when the user has none, so capture does not write one (and does not need `ahood setup`).
+// It goes through the same text edits and the same writer (applyChanges: backup before an edit, atomic write,
+// nothing for an unchanged file) as setup, so the two cannot disagree about what "listed" means.
+
+export type PluginCapturePlan = {
+  path: string;
+  /** The edit, or null when there is nothing to change. */
+  change: FileChange | null;
+  /** The plugin is in the plugins list (before the edit, for an install; after it, for a removal). */
+  listed: boolean;
+  /** The ahood MCP entry setup writes is in the file: then `ahood setup` owns the plugin entry too. */
+  setupManaged: boolean;
+};
+
+/** Adds our package to `plugins` and touches nothing else. Throws SetupRefusedError for a config it cannot edit safely. */
+export function planPluginCaptureInstall(): PluginCapturePlan {
+  refuseOldOpencode();
+  const path = configPath();
+  const before = readIfExists(path);
+  const value = before === null ? {} : parseOrRefuse(before, path);
+  const listed = hasOurPlugin(value, path);
+  const setupManaged = isOurs(entryAt(value));
+  if (listed) return { path, change: null, listed, setupManaged };
+  let after = addPlugin(before ?? "{}\n", path);
+  if (!after.endsWith("\n")) after += "\n";
+  if (!hasOurPlugin(parseOrRefuse(after, path), path)) {
+    throw new SetupRefusedError(`Adding ${OPENCODE_PLUGIN_PACKAGE} to ${displayPath(path)} would not yield a working config; nothing was changed.`);
+  }
+  return { path, change: { path, before, after, what: `plugin ${OPENCODE_PLUGIN_PACKAGE} (activity capture)` }, listed, setupManaged };
+}
+
+/** Takes our package out of `plugins` and touches nothing else (the MCP entry, if setup wrote one, stays). */
+export function planPluginCaptureRemove(): PluginCapturePlan {
+  const path = configPath();
+  const before = readIfExists(path);
+  if (before === null) return { path, change: null, listed: false, setupManaged: false };
+  const value = parseOrRefuse(before, path);
+  const listed = hasOurPlugin(value, path);
+  const setupManaged = isOurs(entryAt(value));
+  if (!listed) return { path, change: null, listed, setupManaged };
+  const after = removePlugin(before, path);
+  return { path, change: after === before ? null : { path, before, after, what: `plugin ${OPENCODE_PLUGIN_PACKAGE} (activity capture) removed` }, listed, setupManaged };
+}
+
+/** Whether our package is in the plugins list of the file opencode reads, without raising on a config we cannot parse. */
+export function pluginCaptureState(): { path: string; listed: boolean; error: string | null } {
+  const path = configPath();
+  const text = readIfExists(path);
+  if (text === null) return { path, listed: false, error: null };
+  try {
+    return { path, listed: hasOurPlugin(parseOrRefuse(text, path), path), error: null };
+  } catch (error) {
+    return { path, listed: false, error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
 function planSetup(opts: SetupOptions): SetupPlan {
   refuseOldOpencode();
   const plan = emptyPlan();

@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import type { ToolCategory, ToolInfo } from "./agent-activity/schema.js";
+import { CHECK_LABELS, type CheckLabel, type ToolCategory, type ToolInfo } from "./agent-activity/schema.js";
 
 // Turns what a harness reports about a shell command into the closed, metadata
 // -only ToolInfo the event schema allows (ahood#2139). The command text is read
@@ -10,7 +10,7 @@ import type { ToolCategory, ToolInfo } from "./agent-activity/schema.js";
 // CLASSIFIER RULES (first matching segment wins; segments are split on && || ; |):
 //   test       npm|pnpm|yarn|bun test / t, `run test*`; vitest, jest, mocha, pytest, py.test,
 //              python -m pytest|unittest, go test, cargo test|nextest, deno test, playwright test,
-//              rspec, phpunit, tox, dotnet test, mvn|gradle test, make test.
+//              rspec, phpunit, tox, dotnet test, mvn|gradle test, make test, `node --test`, and `node <script>` whose file name is a test (test.js, add.test.mjs).
 //   lint       eslint, ruff, flake8, pylint, mypy, pyright, prettier, biome, shellcheck, golangci-lint,
 //              go vet, cargo clippy|fmt, next lint, `tsc --noEmit` (a type check is static analysis,
 //              not a build: nothing is produced), npm/pnpm/yarn/bun `run lint*|typecheck*|type-check*|check-types`,
@@ -209,6 +209,11 @@ function categoryOfSegment(raw: Segment): ToolCategory {
     case "oxlint":
     case "stylelint":
       return "lint";
+    case "node": {
+      if (t.slice(1).includes("--test")) return "test";
+      const script = t.slice(1).find((a) => !a.startsWith("-"));
+      return script !== undefined && /(^|[._-])tests?([._-]|$)/.test(baseName(script).replace(/\.[a-z0-9]+$/, "")) ? "test" : "other";
+    }
     case "tsc":
       return FLAG(t, "--noEmit") ? "lint" : "build";
     case "next":
@@ -337,6 +342,47 @@ export function normalizedCheck(command: string): string {
   return [...out, ...[...flags].sort()].join(" ");
 }
 
+// --- check label ---------------------------------------------------------------
+
+const LABELS: ReadonlySet<string> = new Set(CHECK_LABELS);
+const FALLBACK_LABEL: CheckLabel = "shell check";
+
+/** Executables whose wrapper script names the same tool (`./gradlew test`, `mvnw test`). */
+const LABEL_ALIASES: Record<string, string> = { gradlew: "gradle", mvnw: "mvn", gmake: "make", "py.test": "pytest" };
+
+/**
+ * The human label of a check, from the closed CHECK_LABELS vocabulary (owner decision on ahood#2132): the
+ * executable plus its sub-command, never arguments, paths or script names that are not on the list. A command that
+ * matches nothing on the list is "shell check". Only the segment that decided the category is looked at (the same
+ * one the check key uses), so `cd app && npm test` is "npm test".
+ *
+ * A package-manager script keeps the form the list has: `npm test`, `npm t` and `npm test:unit` are "npm test", `npm run test` and
+ * `npm run test:unit` are "npm run test"; pnpm, yarn and bun only have the short form, so `pnpm run test` is "pnpm test".
+ */
+export function checkLabel(command: string): CheckLabel {
+  const { segment } = classify(command);
+  if (!segment || segment.length === 0) return FALLBACK_LABEL;
+  const exeRaw = baseName(segment[0]);
+  const exe = LABEL_ALIASES[exeRaw] ?? exeRaw;
+  const pick = (candidate: string): CheckLabel | null => (LABELS.has(candidate) ? (candidate as CheckLabel) : null);
+  const script = scriptOf(segment);
+  if (script !== null) {
+    const base = script.toLowerCase().split(":")[0];
+    const runForm = /^(run|run-script)$/.test(segment.slice(1).find((a) => !a.startsWith("-") && !PM_VALUE_FLAGS.has(a)) ?? "");
+    if (base === "test") return (exe === "npm" && runForm ? pick("npm run test") : pick(`${exe} test`)) ?? FALLBACK_LABEL;
+    return (exe === "npm" ? pick(`npm run ${base}`) : null) ?? FALLBACK_LABEL;
+  }
+  const rest = segment.slice(1);
+  const sub = rest.find((a) => !a.startsWith("-") && !a.includes("="))?.toLowerCase();
+  if (exe === "mvn" || exe === "gradle") {
+    const goal = ["test", "verify"].find((g) => rest.includes(g)) ?? (rest.includes("build") ? "build" : undefined);
+    return (goal === "verify" ? pick("mvn test") : goal ? pick(`${exe} ${goal}`) : null) ?? FALLBACK_LABEL;
+  }
+  if (exe === "make") return (sub ? pick(`make ${sub}`) : null) ?? (sub === undefined || sub === "all" ? pick("make") : null) ?? FALLBACK_LABEL;
+  if (exe === "tsc") return pick("tsc") ?? FALLBACK_LABEL;
+  return (sub ? pick(`${exe} ${sub}`) : null) ?? pick(exe) ?? FALLBACK_LABEL;
+}
+
 export function checkKey(secret: Buffer, command: string): string | null {
   const normalized = normalizedCheck(command);
   if (normalized === "") return null;
@@ -358,12 +404,14 @@ export type ShellObservation = {
 };
 
 /** The only way a shell command becomes event data. `output` and `command` do not appear in the result. */
-export function toolInfoFromShell(obs: ShellObservation, secret: Buffer): ToolInfo {
+export function toolInfoFromShell(obs: ShellObservation, secret: Buffer | null): ToolInfo {
   const exit = obs.exitCode ?? null;
   const info: ToolInfo = {
     kind: "shell",
     category: classifyCommand(obs.command),
-    check_key: checkKey(secret, obs.command),
+    // No device secret (consent was never recorded on this device) means no key at all, never an unkeyed hash.
+    check_key: secret ? checkKey(secret, obs.command) : null,
+    check_label: checkLabel(obs.command),
     exit_code: exit !== null && Number.isInteger(exit) && exit >= 0 ? exit : null,
     failure_class: failureClassFromExit(exit),
   };

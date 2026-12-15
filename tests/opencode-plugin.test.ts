@@ -28,7 +28,7 @@ describe("the committed opencode plugin files", () => {
   });
 
   it("the package holds only those, its hand-written code, tsconfig and README (dist/ is build output)", () => {
-    const handWritten = ["README.md", "tsconfig.json", "src/server.ts", "src/opencode-api.ts"].map((f) => `${OPENCODE_PLUGIN_DIR}/${f}`);
+    const handWritten = ["README.md", "tsconfig.json", "src/server.ts", "src/opencode-api.ts", "src/capture.ts"].map((f) => `${OPENCODE_PLUGIN_DIR}/${f}`);
     const owned = [...opencodePluginFiles().map((f) => f.file), ...handWritten];
     const onDisk = readdirSync(PLUGIN, { recursive: true, encoding: "utf-8" })
       .filter((f) => !f.startsWith("dist") && !f.startsWith("node_modules"))
@@ -215,12 +215,16 @@ describe("the plugin in opencode's context", () => {
     expect(fake.mcp.get("ahood")).toBe(mine);
   });
 
-  it("snap hook off and the session notice opted out: does not even listen", async () => {
+  it("snap hook off and the session notice opted out: listens only for activity capture, which does nothing with no consent (ahood#2140)", async () => {
     for (const value of [undefined, "0", "true"]) {
       const fake = fakeContext();
       const cleanup = await createPlugin({ env: { AHOOD_SNAP_HOOK: value, [NOTICE_OPT_OUT_ENV]: "1" }, markerDir }).setup(fake.context);
-      expect(fake.subscribed()).toBe(false);
-      expect(cleanup).toBeUndefined();
+      expect(fake.subscribed()).toBe(true);
+      expect(typeof cleanup).toBe("function");
+      await fake.emit(ended("ses_1"));
+      await fake.emit(created("ses_1"));
+      expect(fake.synthetic).toEqual([]);
+      await (cleanup as () => Promise<void> | void)();
     }
   });
 

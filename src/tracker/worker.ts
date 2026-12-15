@@ -37,8 +37,7 @@ import { syncProjects, tuning, uploadTick, type Tuning, type UploadOptions } fro
 //   packages (a test enforces it), because no node_modules is copied. A CLI upgrade does not restart a running
 //   worker: the old one idles out and the next start uses the new copy.
 
-/** The hidden subcommand spelling of the worker entry. */
-export const WORKER_COMMAND = "__tracker-worker";
+export { WORKER_COMMAND } from "./paths.js";
 
 const PID_STALE_SPAWN_MS = 10_000;
 

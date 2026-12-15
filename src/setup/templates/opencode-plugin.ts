@@ -58,7 +58,10 @@
 // types (`npm pack` + dist/promise/generated/types.d.ts, not a guess); its
 // handler is exercised by the fake-context unit tests below, not a live
 // model run.
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { CLI_NAME, CLI_VERSION } from "../../version.js";
+import { WORKER_COMMAND } from "../../tracker/paths.js";
 import { NO_UPDATE_NOTIFIER_ENV } from "../../update-notifier.js";
 import {
   AHOOD_CLIENT_HEADER,
@@ -127,11 +130,40 @@ function generatedModule(): string {
     constant("STATUS_ARGV", ["npx", "-y", `${CLI_NAME}@${CLI_VERSION}`, "status", "--json"]),
     constant("STATUS_BUDGET_MS", 3000),
     constant("NOTICE_OPT_OUT_ENV", NO_UPDATE_NOTIFIER_ENV),
+    // ahood#2140: how capture starts the upload worker for a project in sync mode when no stable copy exists yet.
+    constant("TRACKER_WORKER_ARGV", ["npx", "-y", `${CLI_NAME}@${CLI_VERSION}`, WORKER_COMMAND]),
     "",
     "/** The /ahood commands; `template` is the prompt, with $ARGUMENTS standing for what the user typed after the name. */",
     `export const COMMANDS: ReadonlyArray<{ name: string; description: string; template: string }> = ${JSON.stringify(commands, null, 2)};`,
     "",
   ].join("\n");
+}
+
+/**
+ * The CLI sources the plugin ships verbatim copies of (ahood#2140), as paths under src/tracker/. The plugin cannot
+ * import CLI code, and capture must map, validate and queue events exactly as the CLI does, so these are copied,
+ * never rewritten. They import each other with the same relative paths, which the copy keeps by mirroring the folder.
+ * Add a file here only if it imports nothing outside this list and nothing but node: built-ins.
+ */
+export const OPENCODE_PLUGIN_VENDORED = [
+  "agent-activity/schema.ts",
+  "classify.ts",
+  "redact.ts",
+  "paths.ts",
+  "queue-append.ts",
+  "consent-read.ts",
+  "adapters/opencode-map.ts",
+] as const;
+
+/** Where the copies live in the plugin package. */
+export const OPENCODE_PLUGIN_VENDOR_DIR = `${OPENCODE_PLUGIN_DIR}/src/tracker`;
+
+/**
+ * src/tracker/<rel> in the CLI's repo, found from this module whether it runs as src/ (tests) or dist/ (sync-plugin):
+ * both sit three folders below the repo root. Read only when the plugin files are rendered, never in a published CLI.
+ */
+function trackerSource(rel: string): string {
+  return readFileSync(fileURLToPath(new URL(`../../../src/tracker/${rel}`, import.meta.url)), "utf-8");
 }
 
 /**
@@ -142,5 +174,6 @@ export function opencodePluginFiles(): Array<{ file: string; content: string }> 
   return [
     { file: `${OPENCODE_PLUGIN_DIR}/package.json`, content: packageJson() },
     { file: `${OPENCODE_PLUGIN_DIR}/src/generated.ts`, content: generatedModule() },
+    ...OPENCODE_PLUGIN_VENDORED.map((rel) => ({ file: `${OPENCODE_PLUGIN_VENDOR_DIR}/${rel}`, content: trackerSource(rel) })),
   ];
 }

@@ -159,7 +159,7 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
     });
 
     it("what was recorded while local-only is never uploaded after connect", async () => {
-      await track(["enable", "--local", "--consent"]);
+      await track(["enable", "--local", "--consent", "--no-capture"]);
       const pid = consentFor(repo)!.project_id;
       append(pid, tev(pid, "tool.failed", T0), T0);
       await track(["connect", "--consent", "--json"]);
@@ -593,7 +593,7 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
     });
 
     it("local-only tracking queues but starts no worker", async () => {
-      await track(["enable", "--local", "--consent"]);
+      await track(["enable", "--local", "--consent", "--no-capture"]);
       const pid = consentFor(repo)!.project_id;
       expect(recordEvent(repo, tev(pid, "tool.failed", T0))).toMatchObject({ status: "queued" });
       expect(worker.ensure).not.toHaveBeenCalled();

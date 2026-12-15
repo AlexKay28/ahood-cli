@@ -14,6 +14,9 @@ import { join } from "node:path";
 
 export const TRACKER_HOME_ENV = "AHOOD_TRACKER_HOME";
 
+/** The hidden subcommand spelling of the worker entry (`ahood __tracker-worker`). Here, not in worker.ts, so the opencode plugin's copy of this file has it. */
+export const WORKER_COMMAND = "__tracker-worker";
+
 export const DIR_MODE = 0o700;
 export const FILE_MODE = 0o600;
 
