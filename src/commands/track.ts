@@ -24,7 +24,7 @@ import { stopWorker } from "../tracker/worker.js";
 import { syncProjects } from "../tracker/uploader.js";
 import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
-import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
+import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, refreshCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
 
 // `ahood track` (ahood#2139): consent and control for LOCAL-ONLY activity
 // tracking. One command that dispatches its own verbs, like `evolution`.
@@ -295,6 +295,8 @@ function disable(args: string[]): void {
 }
 
 export async function track(args: string[]): Promise<void> {
+  // After an upgrade, adapters repoint what their capture runs from (ahood#2141); a no-op where nothing was installed.
+  refreshCaptures();
   const [first, ...rest] = args;
   // Bare `ahood track` (or only its own flags) is the status read.
   if (first === undefined || first.startsWith("-")) {
