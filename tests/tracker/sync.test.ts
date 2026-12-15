@@ -231,11 +231,11 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
       expect((await c.tick()).status).toBe("sent"); // 10 s
       expect(server.requests).toHaveLength(2);
 
-      for (const kind of ["tool.failed", "input.requested", "turn.failed", "session.ended"]) {
-        c.advance(100);
+      for (const kind of ["tool.failed", "input.requested", "input.resolved", "session.started", "turn.failed", "session.ended"]) {
+        c.advance(300);
         append(projectId, tev(projectId, kind, c.t), c.t);
         const before = server.requests.length;
-        expect((await c.tick()).status, kind).toBe("sent"); // 100 ms after the previous flush: priority ignores the timer
+        expect((await c.tick()).status, kind).toBe("sent"); // 300 ms after the previous flush: priority ignores the routine timer
         expect(server.requests.length, kind).toBe(before + 1);
       }
       // A routine event queued behind them still waits.
@@ -244,6 +244,24 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
       const n = server.requests.length;
       expect((await c.tick()).status).toBe("waiting");
       expect(server.requests.length).toBe(n);
+    });
+
+    it("coalesces priority events that arrive within 250 ms of the last flush into one batch (ahood#2158)", async () => {
+      const { projectId } = syncedProject(repo, server);
+      const c = clockFor(projectId);
+      append(projectId, tev(projectId, "turn.started", c.t), c.t);
+      expect((await c.tick()).status).toBe("sent");
+      c.advance(100);
+      append(projectId, tev(projectId, "input.resolved", c.t), c.t);
+      const n = server.requests.length;
+      expect((await c.tick()).status).toBe("waiting"); // inside the window
+      c.advance(50);
+      append(projectId, tev(projectId, "tool.failed", c.t), c.t);
+      expect((await c.tick()).status).toBe("waiting");
+      expect(server.requests.length).toBe(n);
+      c.advance(150); // 300 ms after the flush
+      expect((await c.tick()).status).toBe("sent");
+      expect(server.requests.length).toBe(n + 1); // both events in one request
     });
 
     it("sends a heartbeat every 30 seconds while a session is active, and none after it ends", async () => {
@@ -530,7 +548,8 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
       const c = clockFor(projectId);
       append(projectId, tev(projectId, "tool.failed", c.t), c.t);
       await c.tick();
-      append(projectId, tev(projectId, "tool.failed", c.t + 1), c.t + 1);
+      c.advance(300); // past the priority coalescing window
+      append(projectId, tev(projectId, "tool.failed", c.t), c.t);
       server.offline = true;
       await c.tick(); // builds and attempts seq 2, fails
       await track(["pause"]);
