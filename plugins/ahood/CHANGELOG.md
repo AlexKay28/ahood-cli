@@ -9,6 +9,37 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## 1.0.0 (2026-12-16)
+
+AHOOD 2.0: watch your coding agents live (AlexKay28/ahood#2132). Tracking is **off by default**:
+nothing changes for existing installs until you run `ahood track enable` in a project.
+
+### Added
+
+- `ahood track enable | preview | connect | status | pause | resume | disable`: opt-in, per project
+  and per device. `enable --local` records only on this machine; `connect` links the device to your
+  ahood account with a tracker-only token (it cannot read or publish anything). `--yes` never turns
+  tracking on.
+- Capture for three agents, installed by `track enable` for the agents it detects:
+  - Claude Code: asynchronous hooks in the project's `.claude/settings.local.json`.
+  - Codex CLI: hooks in `$CODEX_HOME/hooks.json`; trust them once in Codex (Review, then Trust all).
+  - OpenCode: the `@ahood/opencode-plugin` plugin in the global config, recording only enabled
+    projects.
+- Only metadata leaves the device: opaque ids, states, timestamps, model, token counts, the check
+  category with a fixed-list label (e.g. `npm test`), exit code and failure class. Prompts,
+  commands, file paths and output stay local; `track preview` shows exactly what would be sent.
+- A background worker uploads in batches, retries safely, stops on revoke, and never sends what was
+  recorded while paused.
+- `ahood activity` and `ahood activity show <event id>`: the local view, including the detail that
+  never leaves the device.
+- `ahood doctor` reports capture per agent (installed, not trusted, not firing).
+
+### Notes
+
+- Codex shell hooks report no exit code, so Codex check results show as "not reported"
+  (AlexKay28/ahood#2151).
+- Existing commands, flags, exit codes and JSON output are unchanged.
+
 ## 0.28.0 (2026-12-06)
 
 Items marked **Breaking** change a flag, an exit code or output a script may rely on.
