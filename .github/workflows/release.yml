@@ -13,6 +13,9 @@ jobs:
     permissions:
       # write: the last step moves the `release` branch (ahood#1018 step B).
       contents: write
+      # npm Trusted Publishing (OIDC): npm no longer lets a 2FA-bypass token
+      # publish; each package trusts this workflow instead (ahood#2160).
+      id-token: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -90,17 +93,18 @@ jobs:
             echo "already-published=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # Trusted Publishing needs npm >= 11.5.1; no token, npm uses the job's OIDC identity.
+      - run: npm install -g npm@^11.5.1
+
       - if: steps.registry.outputs.already-published != 'true'
-        run: npm publish
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance
 
       # The opencode plugin (ahood#1009), published after the CLI from the same
       # tag at the same version, with the same idempotent check: a re-run after
       # a partial release publishes whichever of the two is still missing.
       # --access public because a scoped package's first publish defaults to
-      # restricted. NPM_TOKEN must be allowed to publish @ahood/opencode-plugin
-      # (a granular token limited to @ahood/cli gets a 403 here).
+      # restricted. Both packages must list this workflow as a Trusted Publisher
+      # on npmjs.com (Settings -> Trusted Publisher -> GitHub Actions).
       - name: Build @ahood/opencode-plugin
         run: npm run build:opencode-plugin
 
@@ -120,9 +124,7 @@ jobs:
 
       - if: steps.plugin-registry.outputs.already-published != 'true'
         working-directory: packages/opencode-plugin
-        run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --access public --provenance
 
       # The stable channel (ahood#1018 step B): Claude Code and Codex install
       # and auto-update the plugin from the `release` branch, never from
