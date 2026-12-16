@@ -207,11 +207,11 @@ describe("release.yml", () => {
     expect(at("run: node scripts/check-plugin-version.mjs")).toBeLessThan(at("uses: ./.github/actions/verify"));
   });
 
-  it("builds and publishes packages/opencode-plugin after the CLI, idempotently, with the same token", () => {
-    const cliPublish = at("run: npm publish\n");
+  it("builds and publishes packages/opencode-plugin after the CLI, idempotently, through Trusted Publishing", () => {
+    const cliPublish = at("run: npm publish --provenance\n");
     const build = at("run: npm run build:opencode-plugin");
     const check = at("id: plugin-registry");
-    const publish = at("run: npm publish --access public");
+    const publish = at("run: npm publish --access public --provenance");
     expect(cliPublish).toBeLessThan(build);
     expect(build).toBeLessThan(check);
     expect(check).toBeLessThan(publish);
@@ -220,6 +220,9 @@ describe("release.yml", () => {
     expect(pluginSteps).toContain('npm view "${PKG_NAME}@${PKG_VERSION}" version');
     expect(pluginSteps).toContain("if: steps.plugin-registry.outputs.already-published != 'true'");
     expect(pluginSteps.match(/working-directory: packages\/opencode-plugin/g)).toHaveLength(2);
-    expect(releaseYml.slice(publish)).toContain("NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}");
+    // npm Trusted Publishing (OIDC): no token on either publish, id-token granted, npm new enough.
+    expect(releaseYml).not.toContain("secrets.NPM_TOKEN");
+    expect(releaseYml).toContain("id-token: write");
+    expect(releaseYml).toContain("npm install -g npm@^11.5.1");
   });
 });
