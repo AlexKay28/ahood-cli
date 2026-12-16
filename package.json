@@ -1,6 +1,6 @@
 {
   "name": "@ahood/cli",
-  "version": "0.28.0",
+  "version": "1.0.0",
   "description": "Install and publish AI agent skills, agents and MCP servers from the ahood registry, for Claude Code, Codex and opencode.",
   "license": "MIT",
   "homepage": "https://github.com/AlexKay28/ahood-cli",
