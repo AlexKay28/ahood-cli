@@ -1,6 +1,6 @@
 // `ahood find` (ahood#1019): discovery across every kind, the front door the
 // /ahood-find command calls. Not a second search: the
-// request is search.ts's searchSkillsDetailed (via searchSkillsWithWebFallback;
+// request is search.ts's searchSkillsDetailed
 // GET /api/v1/skills), with the kind and
 // sort the browse route already honours; this file only parses flags and
 // prints one line per result with the fields a chooser needs.
@@ -8,7 +8,7 @@ import { flagValue, unrecognizedArgs } from "../flags.js";
 import { CLI_KINDS, isCliKind, KINDS, type CliKind } from "../kinds.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
-import { noStrongMatchHeader, SEARCH_SORTS, searchSkillsWithWebFallback, type SearchRow, type SearchSort } from "./search.js";
+import { noStrongMatchHeader, SEARCH_SORTS, searchSkillsDetailed, type SearchRow, type SearchSort } from "./search.js";
 
 const USAGE = `Usage: ahood find [<query>] [--kind ${CLI_KINDS.join("|")}] [--sort ${SEARCH_SORTS.join("|")}] [--limit <n>] [--json]`;
 
@@ -72,7 +72,7 @@ export async function find(args: string[]): Promise<void> {
   // relevance order -- allowed, but only when asked for by a sort or a kind.
   if (query === "" && kind === undefined && sort === undefined) throw new UsageError(USAGE);
 
-  const outcome = await searchSkillsWithWebFallback(query, args.includes("--json"), limit, kind, sort);
+  const outcome = await searchSkillsDetailed(query, limit, kind, sort);
   const results = outcome.skills.map(toFindResult);
 
   if (args.includes("--json")) {

@@ -81,7 +81,7 @@ export async function view(args: string[], scope?: KindScope): Promise<void> {
   if (!spec) throw new UsageError(USAGE);
   const { owner, skill } = parseOwnerSkill(spec, USAGE);
 
-  const url = `${getApiUrl()}/${owner}/${skill}`;
+  const url = `${getApiUrl()}/workspace/skills/${owner}/${skill}`;
   if (web) {
     await ensureRemoteKind(scope, owner, skill, "view", "open");
     if (jsonOutput) console.log(JSON.stringify({ url }));

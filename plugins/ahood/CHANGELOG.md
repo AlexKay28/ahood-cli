@@ -16,6 +16,11 @@ skill pool plus your personal skill library, next to live session monitoring (`a
 `ahood activity`). The social surface is gone from the CLI and the plugins
 (AlexKay28/ahood#2172).
 
+### Changed
+
+- `<kind> view --web` opens `/workspace/skills/<owner>/<skill>`: your own skills and those shared
+  with your groups (public skill pages now redirect to the home page).
+
 ### Removed
 
 - Commands: `ahood <kind> star`, `unstar` and `vote` for every kind (`skill`, `agent`, `mcp`,
@@ -33,6 +38,8 @@ skill pool plus your personal skill library, next to live session monitoring (`a
   `downvotes`, `net_score` and `visibility` (totals and per artifact); `view`, `search` and `list`
   `--json` drop `stars_count`, `visibility`, `is_starred`, `my_vote` and `stats`. The
   "views / reads / installs / stars" line of `view` is gone.
+- The web-search fallback link (`/browse/search`) on `find` and `search` without an account, and the
+  "Browse the registry" help link: the public pages are gone, so the original error shows.
 - `using-ahood` skill: the voting section, the stars and trending mentions.
 
 ## 1.0.0 (2026-12-16)

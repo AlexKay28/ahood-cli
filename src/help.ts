@@ -387,7 +387,7 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
     desc: "Show a single skill's details (tags, license, homepage, repository, dates, etc.) without installing it. Alias: ahood skill show.",
     flags: [
       "--json   Emit the raw skill object instead of formatted lines.",
-      "--web    Open the skill's page in your browser instead of printing; the URL is always printed too (with --json, emits {\"url\"} and opens nothing).",
+      "--web    Open the skill in your workspace (your own or group-shared skills) in your browser instead of printing; the URL is always printed too (with --json, emits {\"url\"} and opens nothing).",
     ],
   },
   {
@@ -578,7 +578,7 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
       usage: `${p} view <owner>/${n} [--json] [--web]`,
       summary: `Show a single ${label}'s details without installing it (alias: ${p} show).`,
       desc: `Show a single ${label}'s details without installing it. Alias: ${p} show. ${kindRefusal}`,
-      flags: ["--json   Emit the raw object instead of formatted lines.", "--web    Open its page in your browser instead of printing; the URL is always printed too (with --json, emits {\"url\"} and opens nothing)."],
+      flags: ["--json   Emit the raw object instead of formatted lines.", "--web    Open it in your workspace (your own or group-shared) in your browser instead of printing; the URL is always printed too (with --json, emits {\"url\"} and opens nothing)."],
     },
     {
       usage: `${p} read <owner>/${n} [--json]`,
@@ -1505,7 +1505,6 @@ export function formatLinks(version: string = CLI_VERSION): string[] {
     "  Docs, full text      https://www.ahood.dev/docs/llms-full.txt",
     "  REST API             https://www.ahood.dev/docs/api",
     "  MCP server           https://www.ahood.dev/docs/mcp",
-    "  Browse the registry  https://www.ahood.dev/browse",
     '  Send feedback        ahood feedback "<message>" (or https://www.ahood.dev/feedback)',
   ];
 }

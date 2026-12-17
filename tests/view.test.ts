@@ -31,7 +31,7 @@ describe("view", () => {
       try {
         await expect(view(["alice/pdf", "--web"])).resolves.toBeUndefined();
         await new Promise((r) => setTimeout(r, 5));
-        expect(log).toHaveBeenCalledWith(`Open this URL in your browser: ${API_URL}/alice/pdf`);
+        expect(log).toHaveBeenCalledWith(`Open this URL in your browser: ${API_URL}/workspace/skills/alice/pdf`);
         expect(child.unref).toHaveBeenCalled();
       } finally {
         log.mockRestore();
@@ -43,7 +43,7 @@ describe("view", () => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       try {
         await view(["alice/pdf", "--web", "--json"]);
-        expect(log).toHaveBeenCalledWith(JSON.stringify({ url: `${API_URL}/alice/pdf` }));
+        expect(log).toHaveBeenCalledWith(JSON.stringify({ url: `${API_URL}/workspace/skills/alice/pdf` }));
         expect(cp.spawn).not.toHaveBeenCalled();
       } finally {
         log.mockRestore();
@@ -294,7 +294,7 @@ describe("view", () => {
         "  downloads:   3",
         "  created:     2026-01-01T00:00:00Z",
         "  updated:     2026-01-02T00:00:00Z",
-        "http://ahood.test/alice/demo",
+        "http://ahood.test/workspace/skills/alice/demo",
       ].join("\n"),
     );
   });

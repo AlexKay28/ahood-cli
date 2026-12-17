@@ -42,23 +42,23 @@ describe("search without an account (ahood#1612)", () => {
     restore();
   });
 
-  it("find prints the account message plus the web search URL, exit 4", async () => {
+  it("find surfaces the account message, exit 4, with no web search link", async () => {
     const err = await find(["postgres tips"]).catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.message).toMatch(/needs a free ahood account/);
-    expect(err.message).toContain(`${API_URL}/browse/search?q=postgres%20tips`);
+    expect(err.message).not.toContain("/browse");
     expect(exitCodeFor(err)).toBe(4);
   });
 
-  it("skill search gets the same link", async () => {
+  it("skill search surfaces the same plain error", async () => {
     const err = await search(["postgres"]).catch((e) => e);
-    expect(err.message).toContain(`${API_URL}/browse/search?q=postgres`);
+    expect(err.message).toMatch(/needs a free ahood account/);
+    expect(err.message).not.toContain("/browse");
   });
 
-  it("--json keeps the plain error: no web URL, still exit 4", async () => {
+  it("--json keeps the plain error, still exit 4", async () => {
     const err = await find(["postgres", "--json"]).catch((e) => e);
     expect(err.message).toMatch(/needs a free ahood account/);
-    expect(err.message).not.toContain("/browse/search");
     expect(exitCodeFor(err)).toBe(4);
   });
 
