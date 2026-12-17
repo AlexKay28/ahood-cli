@@ -54,7 +54,7 @@ function frontMatter(name, description) {
 }
 
 export const PLUGIN_SKILL_DESCRIPTION =
-  "Use ahood (ahood.dev), the registry of AI agent skills, agents, MCP servers and docs, from inside a session -- " +
+  "Use ahood (ahood.dev), a search provider over a shared pool of AI agent skills, agents, MCP servers and docs plus your own personal skill library, from inside a session -- " +
   "search and install artifacts through the ahood MCP tools, capture private snaps of what a session learned, and " +
   'keep installed skills current. Use when the user mentions ahood, asks to find or install a skill, agent or MCP ' +
   'server, says "snap this" or "remember this lesson", after you hand over a deliverable, or right after the user ' +

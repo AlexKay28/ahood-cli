@@ -3,7 +3,7 @@
   "name": "ahood",
   "displayName": "ahood",
   "version": "1.0.0",
-  "description": "ahood in Claude Code: the registry's MCP tools (search, fetch, publish skills, agents, MCP servers, docs), plus /ahood commands to find, try and install artifacts, use prompts and loops, publish, star, see your stats, sync updates, review evolution proposals and capture private snaps.",
+  "description": "ahood in Claude Code: live monitoring of your agent sessions, and MCP tools to search a shared skill pool and manage your personal skill library, plus /ahood commands to find, try and install artifacts, use prompts and loops, publish, see your stats, sync updates, review evolution proposals and capture private snaps.",
   "author": {
     "name": "ahood",
     "url": "https://github.com/AlexKay28/ahood-cli"

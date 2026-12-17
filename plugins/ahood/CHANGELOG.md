@@ -9,6 +9,32 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## Unreleased
+
+**BREAKING.** ahood is no longer a public skills registry: it is a search provider over a shared
+skill pool plus your personal skill library, next to live session monitoring (`ahood track`,
+`ahood activity`). The social surface is gone from the CLI and the plugins
+(AlexKay28/ahood#2172).
+
+### Removed
+
+- Commands: `ahood <kind> star`, `unstar` and `vote` for every kind (`skill`, `agent`, `mcp`,
+  `doc`, `project`, `loop`, `prompt`), and the plugin commands `/ahood-star` and `/ahood-trending`.
+- The "Rate it after use" hint that `add` and `read` printed on a terminal.
+- `AHOOD_AGENT=1` and the `X-Ahood-Agent` header it sent (it only marked votes).
+- Flags: `ahood <kind> publish --visibility` and `ahood <kind> edit --visibility`. Publishing
+  uploads to your personal space; it no longer asks "Make X public?", never sends a follow-up
+  visibility PATCH and prints no visibility hint. `ahood skill share --group` is unchanged.
+- `ahood find --sort` values `rank`, `downloads` and `stars`: only `recent` and `updated` remain;
+  without `--sort`, results come in relevance order.
+- Output: stars, upvotes, downvotes, net score and visibility are no longer printed, in text or
+  `--json`, by `find`, `<kind> search`, `<kind> view`, `<kind> list`, `ahood stats` and
+  `ahood project`. `find --json` drops `stars`; `stats --json` drops `stars`, `upvotes`,
+  `downvotes`, `net_score` and `visibility` (totals and per artifact); `view`, `search` and `list`
+  `--json` drop `stars_count`, `visibility`, `is_starred`, `my_vote` and `stats`. The
+  "views / reads / installs / stars" line of `view` is gone.
+- `using-ahood` skill: the voting section, the stars and trending mentions.
+
 ## 1.0.0 (2026-12-16)
 
 AHOOD 2.0: watch your coding agents live (AlexKay28/ahood#2132). Tracking is **off by default**:

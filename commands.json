@@ -163,18 +163,18 @@
           ]
         },
         {
-          "usage": "ahood find [<query>] [--kind <kind>] [--sort rank|downloads|stars|recent|updated] [--limit <n>] [--json]",
+          "usage": "ahood find [<query>] [--kind <kind>] [--sort recent|updated] [--limit <n>] [--json]",
           "summary": "Find skills, agents, MCP servers, docs, project guides, loops and prompts in the registry.",
-          "desc": "Searches the registry across every kind (GET /api/v1/skills, the same request as `ahood skill search`) and prints one line per result: owner/slug, kind, its one-line purpose, stars and downloads. --kind narrows to one kind (skill, agent, mcp, doc, project, loop, prompt); --sort picks the order (default: rank, the registry's recommended order; downloads for the most installed). The query may be left out when --kind or --sort is given, which browses instead of searching. Needs a login.",
+          "desc": "Searches the registry across every kind (GET /api/v1/skills, the same request as `ahood skill search`) and prints one line per result: owner/slug, kind, its one-line purpose and downloads. --kind narrows to one kind (skill, agent, mcp, doc, project, loop, prompt); --sort picks the order (default: relevance; recent for newly added, updated for last changed). The query may be left out when --kind or --sort is given, which browses instead of searching. Needs a login.",
           "flags": [
             "--kind <kind>   Only this kind: skill, agent, mcp, doc, project, loop or prompt.",
-            "--sort <sort>   rank (default), downloads, stars, recent (newly added) or updated.",
+            "--sort <sort>   recent (newly added) or updated. Without it, results are ordered by relevance.",
             "--limit <n>     At most n results (1-50; the registry's default is 20).",
-            "--json          Emit [{ref, owner, slug, kind, name, tagline, stars, downloads, updated_at}]."
+            "--json          Emit [{ref, owner, slug, kind, name, tagline, downloads, updated_at}]."
           ],
           "examples": [
             "ahood find \"paddle webhooks\" --kind skill",
-            "ahood find --sort downloads --kind mcp --limit 5",
+            "ahood find --sort recent --kind mcp --limit 5",
             "ahood find pdf --json"
           ]
         },
@@ -192,10 +192,10 @@
         },
         {
           "usage": "ahood stats [--json]",
-          "summary": "Show your own artifacts with their views, reads, downloads, stars and votes, the totals, recent activity and self-evolution counts.",
-          "desc": "Lists every artifact you have published (public and private) with views, reads, downloads, stars, upvotes, downvotes and net score, sums them, prints your recent activity (GET /api/v1/users/<you>/activity) and how many of your artifacts are evolving and how many proposals wait for review (GET /api/v1/enhancements/summary). The evolution dashboard's yield numbers need a browser session, so they are not shown here: see https://www.ahood.dev/workspace/my-evolution. Needs a login.",
+          "summary": "Show your own artifacts with their views, reads and downloads, the totals, recent activity and self-evolution counts.",
+          "desc": "Lists every artifact you have published with views, reads and downloads, sums them, prints your recent activity (GET /api/v1/users/<you>/activity) and how many of your artifacts are evolving and how many proposals wait for review (GET /api/v1/enhancements/summary). The evolution dashboard's yield numbers need a browser session, so they are not shown here: see https://www.ahood.dev/workspace/my-evolution. Needs a login.",
           "flags": [
-            "--json    Emit {owner, totals, artifacts, activity, evolution}; totals and each artifact also carry views, reads, upvotes, downvotes and net_score."
+            "--json    Emit {owner, totals, artifacts, activity, evolution}; totals and each artifact carry downloads, views and reads."
           ],
           "examples": [
             "ahood stats",
@@ -321,8 +321,8 @@
         },
         {
           "usage": "ahood skill list [--json]",
-          "summary": "List your own skills, public and private.",
-          "desc": "List your own skills, public and private.",
+          "summary": "List your own skills.",
+          "desc": "List your own skills.",
           "flags": [
             "--json    Emit the raw skill objects instead of formatted lines."
           ]
@@ -350,17 +350,16 @@
           ]
         },
         {
-          "usage": "ahood skill edit <owner>/<skill> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
+          "usage": "ahood skill edit <owner>/<skill> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]",
           "summary": "Update a skill you own, changing only the flags you pass.",
           "desc": "Update a skill you own. Only the flags you pass are changed. Every flag also accepts the --flag=value form (e.g. --tagline=--fast and cheap), needed when a value itself starts with --.",
           "flags": [
             "--tagline <text>              Short one-line description.",
             "--tags <comma,separated>      Replaces the skill's tag list.",
             "--license <id>                An SPDX license identifier, e.g. MIT.",
-            "--visibility public|private   Who can see and install the skill.",
             "--homepage <url>              The skill's homepage URL.",
             "--repository <url>            The skill's source repository URL.",
-            "--json                        Emit the updated skill: {owner, skill, slug, tagline, license, visibility, tags, ...}."
+            "--json                        Emit the updated skill: {owner, skill, slug, tagline, license, tags, ...}."
           ],
           "examples": [
             "ahood skill edit alice/pdf-tools --tagline \"Merge and split PDFs\""
@@ -376,40 +375,9 @@
           ]
         },
         {
-          "usage": "ahood skill star <owner>/<skill> [--json]",
-          "summary": "Star a skill.",
-          "desc": "Star a skill.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood skill unstar <owner>/<skill> [--json]",
-          "summary": "Remove your star from a skill.",
-          "desc": "Remove your star from a skill.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood skill vote <owner>/<skill> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
-          "summary": "Vote a skill up or down after using it, or clear your vote with --clear.",
-          "desc": "Rate a skill you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. You can vote only after installing or reading it (or starring it), and not on your own artifacts. One vote per account; voting again changes it. `ahood skill vote <owner>/<skill> --clear` removes your vote. Needs a token with the publish scope. Set AHOOD_AGENT=1 when an agent runs the CLI so the vote is recorded as an agent's.",
-          "flags": [
-            "--note <text>       Why (max 500 characters); only the artifact's owner sees it.",
-            "--version <x.y.z>   The version you evaluated (default: the latest).",
-            "--clear             Remove your vote instead of casting one.",
-            "--json              Emit {value, upvotes, downvotes}."
-          ],
-          "examples": [
-            "ahood skill vote alice/pdf-tools up --note \"merged 40 PDFs without errors\"",
-            "ahood skill vote alice/pdf-tools --clear"
-          ]
-        },
-        {
           "usage": "ahood skill share <owner>/<skill> --group <group> [--json]",
-          "summary": "Share a skill you own with a group, without changing its public/private visibility.",
-          "desc": "Share a skill you own with a group. Sharing is additive -- it doesn't change the skill's own public/private visibility, it just makes it visible to everyone in the group too. You must own the skill and already be a member of the target group.",
+          "summary": "Share a skill you own with a group.",
+          "desc": "Share a skill you own with a group. Sharing is additive: it makes the skill visible to everyone in the group too. You must own the skill and already be a member of the target group.",
           "flags": [
             "--group <group>   The group's slug (from `ahood group list`).",
             "--json            Emit {owner, skill, group, shared} instead of prose."
@@ -421,7 +389,7 @@
         {
           "usage": "ahood skill unshare <owner>/<skill> --group <group> [--json]",
           "summary": "Stop sharing a skill you own with a group.",
-          "desc": "Stop sharing a skill you own with a group. Does not affect the skill's own visibility.",
+          "desc": "Stop sharing a skill you own with a group.",
           "flags": [
             "--group <group>   The group's slug.",
             "--json            Emit {owner, skill, group, shared} instead of prose."
@@ -443,9 +411,9 @@
           ]
         },
         {
-          "usage": "ahood skill publish <owner>/<skill>@<version> [--path <dir>] [--kind skill|agent|mcp|doc|project|loop|prompt] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]",
+          "usage": "ahood skill publish <owner>/<skill>@<version> [--path <dir>] [--kind skill|agent|mcp|doc|project|loop|prompt] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]",
           "summary": "Publish a new version of a skill, agent, mcp server manifest, doc, project guide, loop, or prompt from a folder containing SKILL.md, AGENT.md, server.json, DOC.md, PROJECT.md, LOOP.md, or PROMPT.md, creating the skill first if it doesn't already exist.",
-          "desc": "Publish a new version of a skill, agent, mcp server manifest, doc, project guide, loop, or prompt from a folder containing SKILL.md, AGENT.md, server.json, DOC.md, PROJECT.md, LOOP.md, or PROMPT.md. If the artifact doesn't exist yet, this creates it first -- pass --name to set its display name, and --kind agent, --kind mcp, --kind doc, --kind project, --kind loop, or --kind prompt if publishing an AGENT.md, server.json, DOC.md, PROJECT.md, LOOP.md, or PROMPT.md (auto-detected from the folder contents when only one of SKILL.md/AGENT.md/server.json/DOC.md/PROJECT.md/LOOP.md/PROMPT.md is present). A PROMPT.md is checked locally before anything is uploaded: an undeclared {{key}}, or a declared input the body never uses, is refused with an error naming the key. --name is required when creating (it has no update path -- use a new publish with the right --name once, or rename isn't supported); --tagline/--tags/--license/--homepage/--repository apply whether this creates the artifact or publishes a new version of one that already exists. Processing happens server-side after upload; this command polls and reports the final published/failed status. A new artifact is private until made public: in a terminal publish asks, otherwise it stays private and prints the `ahood skill edit <owner>/<skill> --visibility public` command. Every flag also accepts the --flag=value form, needed when a value itself starts with --.",
+          "desc": "Publish a new version of a skill, agent, mcp server manifest, doc, project guide, loop, or prompt from a folder containing SKILL.md, AGENT.md, server.json, DOC.md, PROJECT.md, LOOP.md, or PROMPT.md. If the artifact doesn't exist yet, this creates it first -- pass --name to set its display name, and --kind agent, --kind mcp, --kind doc, --kind project, --kind loop, or --kind prompt if publishing an AGENT.md, server.json, DOC.md, PROJECT.md, LOOP.md, or PROMPT.md (auto-detected from the folder contents when only one of SKILL.md/AGENT.md/server.json/DOC.md/PROJECT.md/LOOP.md/PROMPT.md is present). A PROMPT.md is checked locally before anything is uploaded: an undeclared {{key}}, or a declared input the body never uses, is refused with an error naming the key. --name is required when creating (it has no update path -- use a new publish with the right --name once, or rename isn't supported); --tagline/--tags/--license/--homepage/--repository apply whether this creates the artifact or publishes a new version of one that already exists. Processing happens server-side after upload; this command polls and reports the final published/failed status. The artifact goes into your personal space; use `ahood skill share <owner>/<skill> --group <group>` to share it with a group. Every flag also accepts the --flag=value form, needed when a value itself starts with --.",
           "flags": [
             "--kind <kind>                 skill, agent, mcp, doc, project, loop, or prompt. Auto-detected from the folder's root doc when omitted.",
             "--name <text>                 Required only when creating the artifact on this publish.",
@@ -455,7 +423,6 @@
             "--homepage <url>              The artifact's homepage URL. Updated even on a re-publish of an existing artifact.",
             "--repository <url>            The artifact's source repository URL. Updated even on a re-publish of an existing artifact.",
             "--changelog <text>            What changed in this version, shown by `ahood skill versions`.",
-            "--visibility public|private   Who can find it. New artifacts are created private; on a terminal, publish asks whether to make a new one public (default no). Pass this to skip the question (scripts, CI). On a re-publish it changes visibility only when given.",
             "--json                        Suppress human progress lines; print one {version,status,...} JSON object on completion (or {error, exit_code} on failure)."
           ],
           "examples": [
@@ -522,8 +489,8 @@
         },
         {
           "usage": "ahood agent list [--json]",
-          "summary": "List your own agents, public and private.",
-          "desc": "List your own agents, public and private. The registry returns every entry you own; this keeps only the agent ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
+          "summary": "List your own agents.",
+          "desc": "List your own agents. The registry returns every entry you own; this keeps only the agent ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
           "flags": [
             "--json    Emit the raw objects instead of formatted lines."
           ]
@@ -567,17 +534,16 @@
           ]
         },
         {
-          "usage": "ahood agent edit <owner>/<agent> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
+          "usage": "ahood agent edit <owner>/<agent> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]",
           "summary": "Update an agent you own, changing only the flags you pass.",
           "desc": "Update an agent you own; same flags as `ahood skill edit`. Refused, before anything else happens, when the target is not an agent.",
           "flags": [
             "--tagline <text>              Short one-line description.",
             "--tags <comma,separated>      Replaces the tag list.",
             "--license <id>                An SPDX license identifier, e.g. MIT.",
-            "--visibility public|private   Who can see and install it.",
             "--homepage <url>              Homepage URL.",
             "--repository <url>            Source repository URL.",
-            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, visibility, tags, ...}."
+            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, tags, ...}."
           ]
         },
         {
@@ -590,35 +556,8 @@
           ]
         },
         {
-          "usage": "ahood agent star <owner>/<agent> [--json]",
-          "summary": "Star an agent.",
-          "desc": "Star an agent. Refused, before anything else happens, when the target is not an agent.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood agent unstar <owner>/<agent> [--json]",
-          "summary": "Remove your star from an agent.",
-          "desc": "Remove your star from an agent. Refused, before anything else happens, when the target is not an agent.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood agent vote <owner>/<agent> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
-          "summary": "Vote an agent up or down after using it, or clear your vote with --clear.",
-          "desc": "Rate an agent you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. Only after installing or reading it, and never on your own. `ahood agent vote <owner>/<agent> --clear` removes your vote. Refused, before anything else happens, when the target is not an agent.",
-          "flags": [
-            "--note <text>       Why (max 500 characters); only the owner sees it.",
-            "--version <x.y.z>   The version you evaluated (default: the latest).",
-            "--clear             Remove your vote instead of casting one.",
-            "--json              Emit {value, upvotes, downvotes}."
-          ]
-        },
-        {
           "usage": "ahood agent share <owner>/<agent> --group <group> [--json]",
-          "summary": "Share an agent you own with a group, without changing its visibility.",
+          "summary": "Share an agent you own with a group.",
           "desc": "Share an agent you own with a group you belong to. Refused, before anything else happens, when the target is not an agent.",
           "flags": [
             "--group <group>   The group's slug (from `ahood group list`).",
@@ -647,14 +586,13 @@
           ]
         },
         {
-          "usage": "ahood agent publish <owner>/<agent>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]",
+          "usage": "ahood agent publish <owner>/<agent>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]",
           "summary": "Publish a new version of an agent from a folder containing AGENT.md, creating it first if it doesn't exist yet.",
           "desc": "Publish a new version from a folder containing AGENT.md; the kind is implied, and a contradictory --kind is refused. If the entry already exists as another kind, this stops before anything is packed or uploaded. If it doesn't exist yet, it is created first -- pass --name for that. Otherwise the same flags and --json output as `ahood skill publish`.",
           "flags": [
             "--path <dir>                  Folder to publish (default: the current directory).",
             "--name <text>                 Required only when creating the entry on this publish.",
             "--changelog <text>            What changed in this version.",
-            "--visibility public|private   New entries are private; on a terminal publish asks whether to make a new one public. Pass this to skip the question.",
             "--json                        Print one {version,status,...} JSON object on completion (or {error, exit_code} on failure)."
           ],
           "examples": [
@@ -719,8 +657,8 @@
         },
         {
           "usage": "ahood mcp list [--json]",
-          "summary": "List your own MCP server manifests, public and private.",
-          "desc": "List your own MCP server manifests, public and private. The registry returns every entry you own; this keeps only the mcp ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
+          "summary": "List your own MCP server manifests.",
+          "desc": "List your own MCP server manifests. The registry returns every entry you own; this keeps only the mcp ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
           "flags": [
             "--json    Emit the raw objects instead of formatted lines."
           ]
@@ -764,17 +702,16 @@
           ]
         },
         {
-          "usage": "ahood mcp edit <owner>/<server> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
+          "usage": "ahood mcp edit <owner>/<server> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]",
           "summary": "Update an MCP server manifest you own, changing only the flags you pass.",
           "desc": "Update an MCP server manifest you own; same flags as `ahood skill edit`. Refused, before anything else happens, when the target is not an MCP server manifest.",
           "flags": [
             "--tagline <text>              Short one-line description.",
             "--tags <comma,separated>      Replaces the tag list.",
             "--license <id>                An SPDX license identifier, e.g. MIT.",
-            "--visibility public|private   Who can see and install it.",
             "--homepage <url>              Homepage URL.",
             "--repository <url>            Source repository URL.",
-            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, visibility, tags, ...}."
+            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, tags, ...}."
           ]
         },
         {
@@ -787,35 +724,8 @@
           ]
         },
         {
-          "usage": "ahood mcp star <owner>/<server> [--json]",
-          "summary": "Star an MCP server manifest.",
-          "desc": "Star an MCP server manifest. Refused, before anything else happens, when the target is not an MCP server manifest.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood mcp unstar <owner>/<server> [--json]",
-          "summary": "Remove your star from an MCP server manifest.",
-          "desc": "Remove your star from an MCP server manifest. Refused, before anything else happens, when the target is not an MCP server manifest.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood mcp vote <owner>/<server> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
-          "summary": "Vote an MCP server manifest up or down after using it, or clear your vote with --clear.",
-          "desc": "Rate an MCP server manifest you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. Only after installing or reading it, and never on your own. `ahood mcp vote <owner>/<server> --clear` removes your vote. Refused, before anything else happens, when the target is not an MCP server manifest.",
-          "flags": [
-            "--note <text>       Why (max 500 characters); only the owner sees it.",
-            "--version <x.y.z>   The version you evaluated (default: the latest).",
-            "--clear             Remove your vote instead of casting one.",
-            "--json              Emit {value, upvotes, downvotes}."
-          ]
-        },
-        {
           "usage": "ahood mcp share <owner>/<server> --group <group> [--json]",
-          "summary": "Share an MCP server manifest you own with a group, without changing its visibility.",
+          "summary": "Share an MCP server manifest you own with a group.",
           "desc": "Share an MCP server manifest you own with a group you belong to. Refused, before anything else happens, when the target is not an MCP server manifest.",
           "flags": [
             "--group <group>   The group's slug (from `ahood group list`).",
@@ -844,14 +754,13 @@
           ]
         },
         {
-          "usage": "ahood mcp publish <owner>/<server>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]",
+          "usage": "ahood mcp publish <owner>/<server>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]",
           "summary": "Publish a new version of an MCP server manifest from a folder containing server.json, creating it first if it doesn't exist yet.",
           "desc": "Publish a new version from a folder containing server.json; the kind is implied, and a contradictory --kind is refused. If the entry already exists as another kind, this stops before anything is packed or uploaded. If it doesn't exist yet, it is created first -- pass --name for that. Otherwise the same flags and --json output as `ahood skill publish`.",
           "flags": [
             "--path <dir>                  Folder to publish (default: the current directory).",
             "--name <text>                 Required only when creating the entry on this publish.",
             "--changelog <text>            What changed in this version.",
-            "--visibility public|private   New entries are private; on a terminal publish asks whether to make a new one public. Pass this to skip the question.",
             "--json                        Print one {version,status,...} JSON object on completion (or {error, exit_code} on failure)."
           ],
           "examples": [
@@ -916,8 +825,8 @@
         },
         {
           "usage": "ahood doc list [--json]",
-          "summary": "List your own docs, public and private.",
-          "desc": "List your own docs, public and private. The registry returns every entry you own; this keeps only the doc ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
+          "summary": "List your own docs.",
+          "desc": "List your own docs. The registry returns every entry you own; this keeps only the doc ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
           "flags": [
             "--json    Emit the raw objects instead of formatted lines."
           ]
@@ -961,17 +870,16 @@
           ]
         },
         {
-          "usage": "ahood doc edit <owner>/<doc> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
+          "usage": "ahood doc edit <owner>/<doc> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]",
           "summary": "Update a doc you own, changing only the flags you pass.",
           "desc": "Update a doc you own; same flags as `ahood skill edit`. Refused, before anything else happens, when the target is not a doc.",
           "flags": [
             "--tagline <text>              Short one-line description.",
             "--tags <comma,separated>      Replaces the tag list.",
             "--license <id>                An SPDX license identifier, e.g. MIT.",
-            "--visibility public|private   Who can see and install it.",
             "--homepage <url>              Homepage URL.",
             "--repository <url>            Source repository URL.",
-            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, visibility, tags, ...}."
+            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, tags, ...}."
           ]
         },
         {
@@ -984,35 +892,8 @@
           ]
         },
         {
-          "usage": "ahood doc star <owner>/<doc> [--json]",
-          "summary": "Star a doc.",
-          "desc": "Star a doc. Refused, before anything else happens, when the target is not a doc.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood doc unstar <owner>/<doc> [--json]",
-          "summary": "Remove your star from a doc.",
-          "desc": "Remove your star from a doc. Refused, before anything else happens, when the target is not a doc.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood doc vote <owner>/<doc> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
-          "summary": "Vote a doc up or down after using it, or clear your vote with --clear.",
-          "desc": "Rate a doc you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. Only after installing or reading it, and never on your own. `ahood doc vote <owner>/<doc> --clear` removes your vote. Refused, before anything else happens, when the target is not a doc.",
-          "flags": [
-            "--note <text>       Why (max 500 characters); only the owner sees it.",
-            "--version <x.y.z>   The version you evaluated (default: the latest).",
-            "--clear             Remove your vote instead of casting one.",
-            "--json              Emit {value, upvotes, downvotes}."
-          ]
-        },
-        {
           "usage": "ahood doc share <owner>/<doc> --group <group> [--json]",
-          "summary": "Share a doc you own with a group, without changing its visibility.",
+          "summary": "Share a doc you own with a group.",
           "desc": "Share a doc you own with a group you belong to. Refused, before anything else happens, when the target is not a doc.",
           "flags": [
             "--group <group>   The group's slug (from `ahood group list`).",
@@ -1041,14 +922,13 @@
           ]
         },
         {
-          "usage": "ahood doc publish <owner>/<doc>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]",
+          "usage": "ahood doc publish <owner>/<doc>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]",
           "summary": "Publish a new version of a doc from a folder containing DOC.md, creating it first if it doesn't exist yet.",
           "desc": "Publish a new version from a folder containing DOC.md; the kind is implied, and a contradictory --kind is refused. If the entry already exists as another kind, this stops before anything is packed or uploaded. If it doesn't exist yet, it is created first -- pass --name for that. Otherwise the same flags and --json output as `ahood skill publish`.",
           "flags": [
             "--path <dir>                  Folder to publish (default: the current directory).",
             "--name <text>                 Required only when creating the entry on this publish.",
             "--changelog <text>            What changed in this version.",
-            "--visibility public|private   New entries are private; on a terminal publish asks whether to make a new one public. Pass this to skip the question.",
             "--json                        Print one {version,status,...} JSON object on completion (or {error, exit_code} on failure)."
           ],
           "examples": [
@@ -1126,8 +1006,8 @@
         },
         {
           "usage": "ahood project list [--json]",
-          "summary": "List your own project guides, public and private.",
-          "desc": "List your own project guides, public and private. The registry returns every entry you own; this keeps only the project ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
+          "summary": "List your own project guides.",
+          "desc": "List your own project guides. The registry returns every entry you own; this keeps only the project ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
           "flags": [
             "--json    Emit the raw objects instead of formatted lines."
           ]
@@ -1171,17 +1051,16 @@
           ]
         },
         {
-          "usage": "ahood project edit <owner>/<slug> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
+          "usage": "ahood project edit <owner>/<slug> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]",
           "summary": "Update a project guide you own, changing only the flags you pass.",
           "desc": "Update a project guide you own; same flags as `ahood skill edit`. Refused, before anything else happens, when the target is not a project guide.",
           "flags": [
             "--tagline <text>              Short one-line description.",
             "--tags <comma,separated>      Replaces the tag list.",
             "--license <id>                An SPDX license identifier, e.g. MIT.",
-            "--visibility public|private   Who can see and install it.",
             "--homepage <url>              Homepage URL.",
             "--repository <url>            Source repository URL.",
-            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, visibility, tags, ...}."
+            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, tags, ...}."
           ]
         },
         {
@@ -1194,35 +1073,8 @@
           ]
         },
         {
-          "usage": "ahood project star <owner>/<slug> [--json]",
-          "summary": "Star a project guide.",
-          "desc": "Star a project guide. Refused, before anything else happens, when the target is not a project guide.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood project unstar <owner>/<slug> [--json]",
-          "summary": "Remove your star from a project guide.",
-          "desc": "Remove your star from a project guide. Refused, before anything else happens, when the target is not a project guide.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood project vote <owner>/<slug> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
-          "summary": "Vote a project guide up or down after using it, or clear your vote with --clear.",
-          "desc": "Rate a project guide you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. Only after installing or reading it, and never on your own. `ahood project vote <owner>/<slug> --clear` removes your vote. Refused, before anything else happens, when the target is not a project guide.",
-          "flags": [
-            "--note <text>       Why (max 500 characters); only the owner sees it.",
-            "--version <x.y.z>   The version you evaluated (default: the latest).",
-            "--clear             Remove your vote instead of casting one.",
-            "--json              Emit {value, upvotes, downvotes}."
-          ]
-        },
-        {
           "usage": "ahood project share <owner>/<slug> --group <group> [--json]",
-          "summary": "Share a project guide you own with a group, without changing its visibility.",
+          "summary": "Share a project guide you own with a group.",
           "desc": "Share a project guide you own with a group you belong to. Refused, before anything else happens, when the target is not a project guide.",
           "flags": [
             "--group <group>   The group's slug (from `ahood group list`).",
@@ -1252,14 +1104,13 @@
           ]
         },
         {
-          "usage": "ahood project publish <owner>/<slug>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]",
+          "usage": "ahood project publish <owner>/<slug>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]",
           "summary": "Publish a new version of a project guide from a folder containing PROJECT.md, creating it first if it doesn't exist yet.",
           "desc": "Publish a new version from a folder containing PROJECT.md; the kind is implied, and a contradictory --kind is refused. If the entry already exists as another kind, this stops before anything is packed or uploaded. If it doesn't exist yet, it is created first -- pass --name for that. Otherwise the same flags and --json output as `ahood skill publish`.",
           "flags": [
             "--path <dir>                  Folder to publish (default: the current directory).",
             "--name <text>                 Required only when creating the entry on this publish.",
             "--changelog <text>            What changed in this version.",
-            "--visibility public|private   New entries are private; on a terminal publish asks whether to make a new one public. Pass this to skip the question.",
             "--json                        Print one {version,status,...} JSON object on completion (or {error, exit_code} on failure)."
           ],
           "examples": [
@@ -1324,8 +1175,8 @@
         },
         {
           "usage": "ahood loop list [--json]",
-          "summary": "List your own loops, public and private.",
-          "desc": "List your own loops, public and private. The registry returns every entry you own; this keeps only the loop ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
+          "summary": "List your own loops.",
+          "desc": "List your own loops. The registry returns every entry you own; this keeps only the loop ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
           "flags": [
             "--json    Emit the raw objects instead of formatted lines."
           ]
@@ -1369,17 +1220,16 @@
           ]
         },
         {
-          "usage": "ahood loop edit <owner>/<loop> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
+          "usage": "ahood loop edit <owner>/<loop> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]",
           "summary": "Update a loop you own, changing only the flags you pass.",
           "desc": "Update a loop you own; same flags as `ahood skill edit`. Refused, before anything else happens, when the target is not a loop.",
           "flags": [
             "--tagline <text>              Short one-line description.",
             "--tags <comma,separated>      Replaces the tag list.",
             "--license <id>                An SPDX license identifier, e.g. MIT.",
-            "--visibility public|private   Who can see and install it.",
             "--homepage <url>              Homepage URL.",
             "--repository <url>            Source repository URL.",
-            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, visibility, tags, ...}."
+            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, tags, ...}."
           ]
         },
         {
@@ -1392,35 +1242,8 @@
           ]
         },
         {
-          "usage": "ahood loop star <owner>/<loop> [--json]",
-          "summary": "Star a loop.",
-          "desc": "Star a loop. Refused, before anything else happens, when the target is not a loop.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood loop unstar <owner>/<loop> [--json]",
-          "summary": "Remove your star from a loop.",
-          "desc": "Remove your star from a loop. Refused, before anything else happens, when the target is not a loop.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood loop vote <owner>/<loop> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
-          "summary": "Vote a loop up or down after using it, or clear your vote with --clear.",
-          "desc": "Rate a loop you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. Only after installing or reading it, and never on your own. `ahood loop vote <owner>/<loop> --clear` removes your vote. Refused, before anything else happens, when the target is not a loop.",
-          "flags": [
-            "--note <text>       Why (max 500 characters); only the owner sees it.",
-            "--version <x.y.z>   The version you evaluated (default: the latest).",
-            "--clear             Remove your vote instead of casting one.",
-            "--json              Emit {value, upvotes, downvotes}."
-          ]
-        },
-        {
           "usage": "ahood loop share <owner>/<loop> --group <group> [--json]",
-          "summary": "Share a loop you own with a group, without changing its visibility.",
+          "summary": "Share a loop you own with a group.",
           "desc": "Share a loop you own with a group you belong to. Refused, before anything else happens, when the target is not a loop.",
           "flags": [
             "--group <group>   The group's slug (from `ahood group list`).",
@@ -1449,14 +1272,13 @@
           ]
         },
         {
-          "usage": "ahood loop publish <owner>/<loop>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]",
+          "usage": "ahood loop publish <owner>/<loop>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]",
           "summary": "Publish a new version of a loop from a folder containing LOOP.md, creating it first if it doesn't exist yet.",
           "desc": "Publish a new version from a folder containing LOOP.md; the kind is implied, and a contradictory --kind is refused. If the entry already exists as another kind, this stops before anything is packed or uploaded. If it doesn't exist yet, it is created first -- pass --name for that. Otherwise the same flags and --json output as `ahood skill publish`.",
           "flags": [
             "--path <dir>                  Folder to publish (default: the current directory).",
             "--name <text>                 Required only when creating the entry on this publish.",
             "--changelog <text>            What changed in this version.",
-            "--visibility public|private   New entries are private; on a terminal publish asks whether to make a new one public. Pass this to skip the question.",
             "--json                        Print one {version,status,...} JSON object on completion (or {error, exit_code} on failure)."
           ],
           "examples": [
@@ -1538,24 +1360,23 @@
         },
         {
           "usage": "ahood prompt list [--json]",
-          "summary": "List your own prompts, public and private.",
-          "desc": "List your own prompts, public and private. The registry returns every entry you own; this keeps only the prompt ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
+          "summary": "List your own prompts.",
+          "desc": "List your own prompts. The registry returns every entry you own; this keeps only the prompt ones (an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
           "flags": [
             "--json    Emit the raw objects instead of formatted lines."
           ]
         },
         {
-          "usage": "ahood prompt edit <owner>/<prompt> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
+          "usage": "ahood prompt edit <owner>/<prompt> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]",
           "summary": "Update a prompt you own, changing only the flags you pass.",
           "desc": "Update a prompt you own; same flags as `ahood skill edit`. Refused, before anything else happens, when the target is not a prompt.",
           "flags": [
             "--tagline <text>              Short one-line description.",
             "--tags <comma,separated>      Replaces the tag list.",
             "--license <id>                An SPDX license identifier, e.g. MIT.",
-            "--visibility public|private   Who can see and install it.",
             "--homepage <url>              Homepage URL.",
             "--repository <url>            Source repository URL.",
-            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, visibility, tags, ...}."
+            "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, tags, ...}."
           ]
         },
         {
@@ -1568,35 +1389,8 @@
           ]
         },
         {
-          "usage": "ahood prompt star <owner>/<prompt> [--json]",
-          "summary": "Star a prompt.",
-          "desc": "Star a prompt. Refused, before anything else happens, when the target is not a prompt.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood prompt unstar <owner>/<prompt> [--json]",
-          "summary": "Remove your star from a prompt.",
-          "desc": "Remove your star from a prompt. Refused, before anything else happens, when the target is not a prompt.",
-          "flags": [
-            "--json    Emit {owner, skill, starred} instead of prose."
-          ]
-        },
-        {
-          "usage": "ahood prompt vote <owner>/<prompt> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
-          "summary": "Vote a prompt up or down after using it, or clear your vote with --clear.",
-          "desc": "Rate a prompt you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. Only after installing or reading it, and never on your own. `ahood prompt vote <owner>/<prompt> --clear` removes your vote. Refused, before anything else happens, when the target is not a prompt.",
-          "flags": [
-            "--note <text>       Why (max 500 characters); only the owner sees it.",
-            "--version <x.y.z>   The version you evaluated (default: the latest).",
-            "--clear             Remove your vote instead of casting one.",
-            "--json              Emit {value, upvotes, downvotes}."
-          ]
-        },
-        {
           "usage": "ahood prompt share <owner>/<prompt> --group <group> [--json]",
-          "summary": "Share a prompt you own with a group, without changing its visibility.",
+          "summary": "Share a prompt you own with a group.",
           "desc": "Share a prompt you own with a group you belong to. Refused, before anything else happens, when the target is not a prompt.",
           "flags": [
             "--group <group>   The group's slug (from `ahood group list`).",
@@ -1625,14 +1419,13 @@
           ]
         },
         {
-          "usage": "ahood prompt publish <owner>/<prompt>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]",
+          "usage": "ahood prompt publish <owner>/<prompt>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]",
           "summary": "Publish a new version of a prompt from a folder containing PROMPT.md, creating it first if it doesn't exist yet.",
           "desc": "Publish a new version from a folder containing PROMPT.md; the kind is implied, and a contradictory --kind is refused. If the entry already exists as another kind, this stops before anything is packed or uploaded. If it doesn't exist yet, it is created first -- pass --name for that. Otherwise the same flags and --json output as `ahood skill publish`. PROMPT.md is checked locally first: an undeclared {{key}}, a declared input the body never uses, or a body over 32 KB is refused before anything is uploaded, with an error naming the key.",
           "flags": [
             "--path <dir>                  Folder to publish (default: the current directory).",
             "--name <text>                 Required only when creating the entry on this publish.",
             "--changelog <text>            What changed in this version.",
-            "--visibility public|private   New entries are private; on a terminal publish asks whether to make a new one public. Pass this to skip the question.",
             "--json                        Print one {version,status,...} JSON object on completion (or {error, exit_code} on failure)."
           ],
           "examples": [
