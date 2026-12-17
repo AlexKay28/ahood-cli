@@ -2,7 +2,7 @@
   "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
   "name": "ahood",
   "displayName": "ahood",
-  "version": "2.0.0",
+  "version": "1.0.1",
   "description": "ahood in Claude Code: live monitoring of your agent sessions, and MCP tools to search a shared skill pool and manage your personal skill library, plus /ahood commands to find, try and install artifacts, use prompts and loops, publish, see your stats, sync updates, review evolution proposals and capture private snaps.",
   "author": {
     "name": "ahood",
