@@ -385,7 +385,7 @@ describe("publish", () => {
         if (url.endsWith("/api/v1/skills/alice/demo") && init.method === "PATCH") {
           patchBodies.push(init.body ? JSON.parse(init.body as string) : undefined);
           return new Response(
-            JSON.stringify({ slug: "demo", tagline: "Now merges PDFs too", license: null, visibility: "public", tags: [] }),
+            JSON.stringify({ slug: "demo", tagline: "Now merges PDFs too", license: null, tags: [] }),
             { status: 200, headers: { "Content-Type": "application/json" } },
           );
         }

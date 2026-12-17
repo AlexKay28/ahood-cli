@@ -14,7 +14,7 @@ const ROWS = [
     tagline: "Verify and replay Paddle webhooks\u001b[2J",
     kind: "skill",
     downloads_count: 120,
-    stars_count: 7,
+    stars_count: 7, // an older registry still sends it; find never shows it
     profiles: { username: "alice" },
   },
   { slug: "orphan", name: "Orphan", tagline: null, kind: "mcp", downloads_count: 3, profiles: null },
@@ -43,21 +43,21 @@ describe("ahood find", () => {
   const params = () => new URL(String(fetchMock.mock.calls[0][0])).searchParams;
 
   it("sends the query, kind, sort and limit to GET /api/v1/skills", async () => {
-    await find(["paddle", "webhooks", "--kind", "skill", "--sort", "stars", "--limit", "5"]);
+    await find(["paddle", "webhooks", "--kind", "skill", "--sort", "recent", "--limit", "5"]);
     expect(new URL(String(fetchMock.mock.calls[0][0])).pathname).toBe("/api/v1/skills");
-    expect(Object.fromEntries(params())).toEqual({ q: "paddle webhooks", kind: "skill", sort: "stars", per_page: "5" });
+    expect(Object.fromEntries(params())).toEqual({ q: "paddle webhooks", kind: "skill", sort: "recent", per_page: "5" });
   });
 
-  it("browses with no query when a sort or kind is given (trending), sending no q at all", async () => {
-    await find(["--sort", "downloads", "--kind", "mcp"]);
+  it("browses with no query when a sort or kind is given sending no q at all", async () => {
+    await find(["--sort", "updated", "--kind", "mcp"]);
     expect(params().has("q")).toBe(false);
-    expect(params().get("sort")).toBe("downloads");
+    expect(params().get("sort")).toBe("updated");
   });
 
-  it("prints owner/slug, kind, purpose, stars and downloads per result, sanitized", async () => {
+  it("prints owner/slug, kind, purpose and downloads per result, sanitized", async () => {
     await find(["paddle"]);
-    expect(out[0]).toBe("alice/paddle-webhooks  [skill]  Verify and replay Paddle webhooks [2J  (7 stars, 120 downloads)");
-    expect(out[1]).toBe("(unknown)/orphan  [mcp]  Orphan  (? stars, 3 downloads)");
+    expect(out[0]).toBe("alice/paddle-webhooks  [skill]  Verify and replay Paddle webhooks [2J  (120 downloads)");
+    expect(out[1]).toBe("(unknown)/orphan  [mcp]  Orphan  (3 downloads)");
     expect(out.join("\n")).toContain("ahood try <owner>/<slug>");
   });
 
@@ -71,11 +71,10 @@ describe("ahood find", () => {
         kind: "skill",
         name: "Paddle webhooks",
         tagline: ROWS[0].tagline,
-        stars: 7,
         downloads: 120,
         updated_at: null,
       },
-      { ref: "(unknown)/orphan", owner: null, slug: "orphan", kind: "mcp", name: "Orphan", tagline: null, stars: null, downloads: 3, updated_at: null },
+      { ref: "(unknown)/orphan", owner: null, slug: "orphan", kind: "mcp", name: "Orphan", tagline: null, downloads: 3, updated_at: null },
     ]);
   });
 
@@ -88,7 +87,8 @@ describe("ahood find", () => {
   it("validates its flags before any request", async () => {
     await expect(find([])).rejects.toThrow(/Usage: ahood find/);
     await expect(find(["x", "--kind", "plugin"])).rejects.toThrow(/--kind must be one of: skill, agent, mcp, doc, project, loop, prompt/);
-    await expect(find(["x", "--sort", "trending"])).rejects.toThrow(/--sort must be one of: rank, downloads, stars, recent, updated/);
+    await expect(find(["x", "--sort", "trending"])).rejects.toThrow(/--sort must be one of: recent, updated/);
+    await expect(find(["x", "--sort", "stars"])).rejects.toThrow(/--sort must be one of/);
     await expect(find(["x", "--limit", "0"])).rejects.toThrow(/--limit must be an integer from 1 to 50/);
     await expect(find(["x", "--bogus"])).rejects.toThrow(/Unknown flag: --bogus/);
     expect(fetchMock).not.toHaveBeenCalled();

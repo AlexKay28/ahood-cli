@@ -1,6 +1,6 @@
 # ahood
 
-**The command-line client for [ahood](https://www.ahood.dev) — install and publish AI agent skills, agents and MCP servers for [Claude Code](https://claude.com/claude-code), Codex and opencode.**
+**The command-line client for [ahood](https://www.ahood.dev) — live monitoring of your coding-agent sessions, a search provider over a shared skill pool, and your own personal skill library, for [Claude Code](https://claude.com/claude-code), Codex and opencode.**
 
 [![npm version](https://img.shields.io/npm/v/@ahood/cli.svg?color=blue)](https://www.npmjs.com/package/@ahood/cli)
 [![npm downloads](https://img.shields.io/npm/dm/@ahood/cli.svg)](https://www.npmjs.com/package/@ahood/cli)
@@ -8,7 +8,7 @@
 [![License: MIT](https://img.shields.io/npm/l/@ahood/cli.svg)](LICENSE)
 [![Node.js](https://img.shields.io/node/v/@ahood/cli.svg)](package.json)
 
-`ahood` is `npm` for Claude Code Skills: publish a skill folder to the registry with one command, install anyone else's with another, and pin exact versions in a lockfile so a team (or a fleet of agents) all run the same thing. It's built to be driven by humans and AI agents equally — every command has a `--json` mode, exit codes are stable and documented, and the whole thing works headlessly with a single environment variable.
+`ahood` watches your coding agents live (`ahood track`, `ahood activity`), searches a shared pool of skills, agents and MCP servers (`ahood find`), and keeps your own personal skill library: publish a skill folder to your space with one command, install what you find with another, and pin exact versions in a lockfile so a team (or a fleet of agents) all run the same thing. It's built to be driven by humans and AI agents equally — every command has a `--json` mode, exit codes are stable and documented, and the whole thing works headlessly with a single environment variable.
 
 ```
 $ ahood skill search pdf
@@ -118,16 +118,14 @@ The plugin brings two things:
 | Type | Does |
 | --- | --- |
 | `/ahood` | Hub: `ahood status --json` as a table (installed vs latest, pins, pending proposals, evolution on/off), a menu of every command below, and one suggested next action |
-| `/ahood-find <need> [--kind <kind>]` | `ahood find --json`: the top 5 matches with kind, purpose, stars and downloads, and why each fits; offers try or install |
-| `/ahood-trending [--kind <kind>]` | `ahood find --sort downloads`: the most installed artifacts |
+| `/ahood-find <need> [--kind <kind>]` | `ahood find --json`: the top 5 matches with kind, purpose and downloads, and why each fits; offers try or install |
 | `/ahood-try <owner/slug>` | `ahood try`: reads the artifact's root document into the session for this task, installs nothing |
 | `/ahood-install <owner/slug>` | Previews it (`ahood skill view`, `ahood try`: version, contents, risks, where it writes), then runs `ahood <kind> add` only after your yes |
 | `/ahood-prompt <owner/slug>` | Asks for each declared input, fills the prompt with `ahood prompt get`, shows it, and uses it once |
 | `/ahood-loop <owner/slug>` | Loads a loop's rules (`ahood try`) and, after your yes, follows them for this session |
 | `/ahood-project` | `ahood project --json`: this repository's project guide from ahood, or an offer to write and publish one |
-| `/ahood-star <owner/slug>` | Stars it with `ahood skill star` after your yes |
 | `/ahood-publish` | Finds the artifact in this directory by its root file, shows the diff against the published version, and runs `ahood skill publish` only after your yes |
-| `/ahood-stats` | `ahood stats --json`: your artifacts' downloads, stars, views, reads and votes, totals, recent activity and evolution counts |
+| `/ahood-stats` | `ahood stats --json`: your artifacts' downloads, views and reads, totals, recent activity and evolution counts |
 | `/ahood-sync` | `ahood sync --dry-run`, a diff per update, then `ahood sync <owner>/<slug> --yes` only for the updates you approve in chat |
 | `/ahood-review` | `ahood review --json`, each proposal with its unified diff and evidence, then `ahood review approve\|reject <id>` only on your decision |
 | `/ahood-snap` | Drafts a structured, private snap of the session, shows it, and runs `ahood snap create ...` only if you say yes |
@@ -192,10 +190,9 @@ checks `@ahood/opencode-plugin@<CLI version>` is published and warns if it is no
 
 ## Why ahood
 
-- **One command to publish, one to install.** `ahood skill publish owner/skill@1.0.0 --path ./my-skill` uploads a folder containing a `SKILL.md`; `ahood skill add owner/skill` installs it into `.claude/skills/`. No registry account setup beyond `ahood login`.
+- **One command to publish, one to install.** `ahood skill publish owner/skill@1.0.0 --path ./my-skill` uploads a folder containing a `SKILL.md`; `ahood skill add owner/skill` installs it into `.claude/skills/`. It goes into your personal space; no account setup beyond `ahood login`.
 - **Real versioning, not just a snapshot.** Every publish is a semver version with its own changelog (`ahood skill versions`), and installs are pinned by checksum in a lockfile (`.claude/skills.lock.json`) so `ahood sync` only ever moves forward on purpose, and only with your yes.
 - **Mistakes are recoverable.** Published the wrong version? `ahood skill unpublish owner/skill@1.2.3` yanks just that one — existing installs keep working, new ones are warned off it — without deleting the skill's whole history.
-- **Public or private, your call.** `ahood skill edit owner/skill --visibility private` scopes a skill to just you; `ahood skill list` shows both.
 - **Scriptable by design.** Every read command and every write command supports `--json` (the exceptions are the interactive `login` and `setup`): one JSON document on stdout, `{error, exit_code}` on failure (see [JSON output](#json-output)), and exit codes (below) stable enough to branch on in a script.
 - **Headless-first.** Set `AHOOD_TOKEN` and skip `login` entirely — every command checks it first, which is what CI pipelines and AI agents both actually want.
 
@@ -205,7 +202,6 @@ checks `@ahood/opencode-plugin@<CLI version>` is published and warns if it is no
 | --- | --- |
 | `AHOOD_TOKEN` | A personal API token (create one with `ahood token create <name>` after logging in once). When set, every command uses it instead of the stored browser-login credentials — the standard way to authenticate in CI or any non-interactive environment. The same name is what every harness's ahood MCP config reads. |
 | `AHOOD_API_URL` | Overrides the registry endpoint (default: `https://www.ahood.dev`). Must be `https://`, except for `localhost`/`127.0.0.1` or a `.test`/`.invalid`/`.example`/`.localhost` host, which may use plain `http://` for local development. |
-| `AHOOD_AGENT` | Set to `1` when an agent (not a person) runs the CLI. Every request then carries `X-Ahood-Agent: 1`, so the registry records your votes as an agent's. Opt-in only; the CLI never guesses. |
 | `AHOOD_INSTALLED_FILE` | Overrides where the user-level install record lives (default: `~/.ahood/installed.json`). |
 | `XDG_CONFIG_HOME` | If set, browser-login credentials are stored under `$XDG_CONFIG_HOME/ahood/credentials.json` instead of the default `~/.config/ahood/credentials.json`. |
 
@@ -327,12 +323,12 @@ $ ahood skill share alice/pdf-tools --group design-team
 Shared alice/pdf-tools with design-team.
 ```
 
-Sharing is additive -- it doesn't change `alice/pdf-tools`'s own public/private visibility, it just makes it visible to everyone in `design-team` too. On the other side, whoever received the link runs `ahood group join <the link>` to join.
+Sharing is additive: it makes `alice/pdf-tools` visible to everyone in `design-team` too. On the other side, whoever received the link runs `ahood group join <the link>` to join.
 </details>
 
 ## Kinds: skills, agents, MCP servers, docs, project guides, loops, and prompts
 
-The registry holds seven kinds of artifact, each with its own command group. All seven take the same verbs (`search`, `list`, `view`/`show`, `read`, `versions`, `diff`, `add`, `update`, `outdated`, `remove`, `edit`, `unpublish`, `star`, `unstar`, `vote`, `share`, `unshare`, `init`, `publish`), run by the same code -- except that a prompt is never installed, so `ahood prompt` has `get` in place of `add`/`update`/`outdated`/`remove`:
+The registry holds seven kinds of artifact, each with its own command group. All seven take the same verbs (`search`, `list`, `view`/`show`, `read`, `versions`, `diff`, `add`, `update`, `outdated`, `remove`, `edit`, `unpublish`, `share`, `unshare`, `init`, `publish`), run by the same code -- except that a prompt is never installed, so `ahood prompt` has `get` in place of `add`/`update`/`outdated`/`remove`:
 
 | Kind | Root file | `add` installs to | Group |
 | --- | --- | --- | --- |
@@ -362,7 +358,7 @@ $ ahood agent add alice/pdf-tools
 alice/pdf-tools is a skill, not an agent -- refusing to install it. Use `ahood skill add alice/pdf-tools` instead.
 ```
 
-- **`ahood agent`, `ahood mcp`, `ahood doc`, `ahood project`, `ahood loop` and `ahood prompt` are strict.** A target of another kind is refused -- exit code `2`, naming the kind it found -- before anything is downloaded, prompted for, written, or sent. That covers `add`, `update`, `remove`, `edit`, `unpublish`, `share`/`unshare`, `star`/`unstar`, and `publish` (an existing entry of another kind is refused before anything is packed or uploaded); the read-only verbs refuse too, rather than show the wrong kind. `search` asks the registry for that kind only, `list` keeps only that kind of your own entries, and `update`/`outdated` with no argument consider only installed pins of that kind. `agent publish`/`mcp publish`/`doc publish`/`project publish`/`loop publish`/`prompt publish` imply their kind and reject a contradictory `--kind`.
+- **`ahood agent`, `ahood mcp`, `ahood doc`, `ahood project`, `ahood loop` and `ahood prompt` are strict.** A target of another kind is refused -- exit code `2`, naming the kind it found -- before anything is downloaded, prompted for, written, or sent. That covers `add`, `update`, `remove`, `edit`, `unpublish`, `share`/`unshare`, and `publish` (an existing entry of another kind is refused before anything is packed or uploaded); the read-only verbs refuse too, rather than show the wrong kind. `search` asks the registry for that kind only, `list` keeps only that kind of your own entries, and `update`/`outdated` with no argument consider only installed pins of that kind. `agent publish`/`mcp publish`/`doc publish`/`project publish`/`loop publish`/`prompt publish` imply their kind and reject a contradictory `--kind`.
 - **Missing or unexpected kind metadata is refused, never guessed.** If the registry's answer carries no kind (or one this CLI doesn't handle), a kind-scoped command stops with exit `1` and points at the legacy form. `remove` reads the kind from the project's own files (the skill directory, the agent file, the mcp fingerprint in the lockfile, or a doc, project, or loop pin's recorded `kind`) and asks the registry only when those can't tell; if neither can, nothing is removed.
 - **`ahood skill` is legacy and cross-kind in this release.** `ahood skill search` and `ahood skill list` include every kind, and `ahood skill add`/`remove`/... act on whatever kind the target is. `ahood skill update` and `ahood skill outdated` were removed (use `ahood sync` / `ahood status`); the kind-scoped `ahood <kind> update`/`outdated` remain. The exceptions are a doc, a project guide, a loop, and a prompt: `ahood skill add` refuses them and points at `ahood doc add` / `ahood project add` / `ahood loop add` / `ahood prompt get`. Add `--kind skill|agent|mcp|doc|project|loop|prompt` to any `ahood skill` verb (except `publish`, whose `--kind` keeps its original meaning) to scope it, or `--kind all` to spell out the cross-kind behavior.
 - **Docs and loops install as one pinned file per owner/slug.** `ahood doc add` saves a doc's `DOC.md` to `.claude/docs/<owner>@<doc>.md` and pins it in `.claude/skills.lock.json` with `"kind": "doc"`; `ahood loop add` does the same for a loop's `LOOP.md`, to `.claude/loops/<owner>@<loop>.md` with `"kind": "loop"`. Both refuse to overwrite a file at that path that isn't pinned as that entry. `update`/`outdated`/`remove` manage those pins like any other kind. Kind dispatch is table-driven (`src/kind-info.ts`).
@@ -435,9 +431,9 @@ ahood track connect            # sync this project to your account (shows exactl
 | `ahood evolution [enable <owner/slug> [--give-consent] \| disable <owner/slug> \| mode <owner/slug> [--promotion review\|automatic] [--probes off\|shadow\|gate] [--yes\|-y] \| auto-enroll on\|off [--give-consent]] [--json]` | Enrol your artifacts in self-evolution, set their modes, and see where each one stands. |
 | `ahood track [status \| enable --local [--consent] [--no-capture] \| preview \| pause \| resume \| disable [--delete-data] \| connect [--consent] [--discard-queued]] [--json]` | Opt in to activity tracking for this project (OpenCode, Claude Code, Codex CLI), local or synced to your account: status, consent, preview, connect, pause and removal. |
 | `ahood activity [show <event_id>] [--json]` | Show what local tracking recorded for this project: sessions, checks, failures, plan progress. |
-| `ahood find [<query>] [--kind <kind>] [--sort rank\|downloads\|stars\|recent\|updated] [--limit <n>] [--json]` | Find skills, agents, MCP servers, docs, project guides, loops and prompts in the registry. |
+| `ahood find [<query>] [--kind <kind>] [--sort recent\|updated] [--limit <n>] [--json]` | Find skills, agents, MCP servers, docs, project guides, loops and prompts in the registry. |
 | `ahood try <owner>/<slug> [--json]` | Print an artifact's root document (SKILL.md, AGENT.md, LOOP.md, ...) without installing it. |
-| `ahood stats [--json]` | Show your own artifacts with their views, reads, downloads, stars and votes, the totals, recent activity and self-evolution counts. |
+| `ahood stats [--json]` | Show your own artifacts with their views, reads and downloads, the totals, recent activity and self-evolution counts. |
 | `ahood feedback "<message>" [--kind bug\|idea\|search_miss\|confusing\|praise] [--query <q>] [--artifact <owner/slug>] [--json]` | Send feedback (a bug, an idea, a search that found nothing, something confusing, praise) to the ahood team. |
 | `ahood setup [claude\|codex\|opencode] [--remove <harness>] [--yes] [--dry-run] [--store-token\|--no-store-token] [--no-auto-update]` | Add ahood (MCP server and /ahood commands) to Claude Code, Codex or opencode, or remove it again. |
 | `ahood doctor [--offline] [--json]` | Check each harness's ahood setup, the MCP server, your login and the CLI version. |
@@ -452,18 +448,15 @@ ahood track connect            # sync this project to your account (shows exactl
 | `ahood skill read <owner>/<skill> [--json]` | Print a skill's full SKILL.md content, without installing it. |
 | `ahood skill versions <owner>/<skill> [--json]` | List a skill's published-version history -- version, changelog, size, and publish date. |
 | `ahood skill diff <owner>/<skill> <versionA> <versionB> [--json]` | Show what changed between two published versions -- a SKILL.md diff plus an added/removed/changed file summary. |
-| `ahood skill list [--json]` | List your own skills, public and private. |
+| `ahood skill list [--json]` | List your own skills. |
 | `ahood skill add <owner>/<skill>[@version] [--json]` | Install a skill into .claude/skills/, pinned in the lockfile. |
 | `ahood skill remove <owner>/<skill> [--yes] [--json]` | Uninstall and unpin a skill (local only, prompts for confirmation unless --yes is passed). |
-| `ahood skill edit <owner>/<skill> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public\|private] [--homepage <url>] [--repository <url>] [--json]` | Update a skill you own, changing only the flags you pass. |
+| `ahood skill edit <owner>/<skill> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]` | Update a skill you own, changing only the flags you pass. |
 | `ahood skill unpublish <owner>/<skill>[@version] [--yes] [--json]` | Delete a skill from the registry for every consumer, or yank a single version, not just your local install (prompts for confirmation unless --yes is passed). |
-| `ahood skill star <owner>/<skill> [--json]` | Star a skill. |
-| `ahood skill unstar <owner>/<skill> [--json]` | Remove your star from a skill. |
-| `ahood skill vote <owner>/<skill> up\|down\|--clear [--note <text>] [--version <x.y.z>] [--json]` | Vote a skill up or down after using it, or clear your vote with --clear. |
-| `ahood skill share <owner>/<skill> --group <group> [--json]` | Share a skill you own with a group, without changing its public/private visibility. |
+| `ahood skill share <owner>/<skill> --group <group> [--json]` | Share a skill you own with a group. |
 | `ahood skill unshare <owner>/<skill> --group <group> [--json]` | Stop sharing a skill you own with a group. |
 | `ahood skill init [name] [--json]` | Scaffold a new skill folder with a minimal, valid SKILL.md. |
-| `ahood skill publish <owner>/<skill>@<version> [--path <dir>] [--kind skill\|agent\|mcp\|doc\|project\|loop\|prompt] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public\|private] [--json]` | Publish a new version of a skill, agent, mcp server manifest, doc, project guide, loop, or prompt from a folder containing SKILL.md, AGENT.md, server.json, DOC.md, PROJECT.md, LOOP.md, or PROMPT.md, creating the skill first if it doesn't already exist. |
+| `ahood skill publish <owner>/<skill>@<version> [--path <dir>] [--kind skill\|agent\|mcp\|doc\|project\|loop\|prompt] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]` | Publish a new version of a skill, agent, mcp server manifest, doc, project guide, loop, or prompt from a folder containing SKILL.md, AGENT.md, server.json, DOC.md, PROJECT.md, LOOP.md, or PROMPT.md, creating the skill first if it doesn't already exist. |
 
 ### Agent
 
@@ -474,20 +467,17 @@ ahood track connect            # sync this project to your account (shows exactl
 | `ahood agent read <owner>/<agent> [--json]` | Print a published agent's AGENT.md, without installing it. |
 | `ahood agent versions <owner>/<agent> [--json]` | List a agent's published-version history. |
 | `ahood agent diff <owner>/<agent> <versionA> <versionB> [--json]` | Show what changed between two published versions of an agent. |
-| `ahood agent list [--json]` | List your own agents, public and private. |
+| `ahood agent list [--json]` | List your own agents. |
 | `ahood agent add <owner>/<agent>[@version] [--json]` | Install an agent into .claude/agents/<owner>@<agent>.md, pinned in the lockfile. |
 | `ahood agent update [<owner>/<agent> ...] [--dry-run] [--json]` | Move agent pins forward to the latest version. |
 | `ahood agent outdated [<owner>/<agent> ...] [--json]` | Read-only staleness check for installed agents. |
 | `ahood agent remove <owner>/<agent> [--yes] [--json]` | Uninstall and unpin an agent (local only, prompts unless --yes is passed). |
-| `ahood agent edit <owner>/<agent> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public\|private] [--homepage <url>] [--repository <url>] [--json]` | Update an agent you own, changing only the flags you pass. |
+| `ahood agent edit <owner>/<agent> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]` | Update an agent you own, changing only the flags you pass. |
 | `ahood agent unpublish <owner>/<agent>[@version] [--yes] [--json]` | Delete an agent from the registry for every consumer, or yank one version (prompts unless --yes is passed). |
-| `ahood agent star <owner>/<agent> [--json]` | Star an agent. |
-| `ahood agent unstar <owner>/<agent> [--json]` | Remove your star from an agent. |
-| `ahood agent vote <owner>/<agent> up\|down\|--clear [--note <text>] [--version <x.y.z>] [--json]` | Vote an agent up or down after using it, or clear your vote with --clear. |
-| `ahood agent share <owner>/<agent> --group <group> [--json]` | Share an agent you own with a group, without changing its visibility. |
+| `ahood agent share <owner>/<agent> --group <group> [--json]` | Share an agent you own with a group. |
 | `ahood agent unshare <owner>/<agent> --group <group> [--json]` | Stop sharing an agent you own with a group. |
 | `ahood agent init [name] [--json]` | Scaffold a new agent folder with a minimal, valid AGENT.md. |
-| `ahood agent publish <owner>/<agent>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public\|private] [--json]` | Publish a new version of an agent from a folder containing AGENT.md, creating it first if it doesn't exist yet. |
+| `ahood agent publish <owner>/<agent>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]` | Publish a new version of an agent from a folder containing AGENT.md, creating it first if it doesn't exist yet. |
 
 ### MCP (server manifests)
 
@@ -498,20 +488,17 @@ ahood track connect            # sync this project to your account (shows exactl
 | `ahood mcp read <owner>/<server> [--json]` | Print a published MCP server manifest's server.json, without installing it. |
 | `ahood mcp versions <owner>/<server> [--json]` | List a MCP server manifest's published-version history. |
 | `ahood mcp diff <owner>/<server> <versionA> <versionB> [--json]` | Show what changed between two published versions of an MCP server manifest. |
-| `ahood mcp list [--json]` | List your own MCP server manifests, public and private. |
+| `ahood mcp list [--json]` | List your own MCP server manifests. |
 | `ahood mcp add <owner>/<server>[@version] [--json]` | Install an MCP server manifest into an entry in .mcp.json, pinned in the lockfile. |
 | `ahood mcp update [<owner>/<server> ...] [--dry-run] [--json]` | Move MCP server manifest pins forward to the latest version. |
 | `ahood mcp outdated [<owner>/<server> ...] [--json]` | Read-only staleness check for installed MCP server manifests. |
 | `ahood mcp remove <owner>/<server> [--yes] [--json]` | Uninstall and unpin an MCP server manifest (local only, prompts unless --yes is passed). |
-| `ahood mcp edit <owner>/<server> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public\|private] [--homepage <url>] [--repository <url>] [--json]` | Update an MCP server manifest you own, changing only the flags you pass. |
+| `ahood mcp edit <owner>/<server> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]` | Update an MCP server manifest you own, changing only the flags you pass. |
 | `ahood mcp unpublish <owner>/<server>[@version] [--yes] [--json]` | Delete an MCP server manifest from the registry for every consumer, or yank one version (prompts unless --yes is passed). |
-| `ahood mcp star <owner>/<server> [--json]` | Star an MCP server manifest. |
-| `ahood mcp unstar <owner>/<server> [--json]` | Remove your star from an MCP server manifest. |
-| `ahood mcp vote <owner>/<server> up\|down\|--clear [--note <text>] [--version <x.y.z>] [--json]` | Vote an MCP server manifest up or down after using it, or clear your vote with --clear. |
-| `ahood mcp share <owner>/<server> --group <group> [--json]` | Share an MCP server manifest you own with a group, without changing its visibility. |
+| `ahood mcp share <owner>/<server> --group <group> [--json]` | Share an MCP server manifest you own with a group. |
 | `ahood mcp unshare <owner>/<server> --group <group> [--json]` | Stop sharing an MCP server manifest you own with a group. |
 | `ahood mcp init [name] [--json]` | Scaffold a new MCP server manifest folder with a minimal, valid server.json. |
-| `ahood mcp publish <owner>/<server>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public\|private] [--json]` | Publish a new version of an MCP server manifest from a folder containing server.json, creating it first if it doesn't exist yet. |
+| `ahood mcp publish <owner>/<server>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]` | Publish a new version of an MCP server manifest from a folder containing server.json, creating it first if it doesn't exist yet. |
 
 ### Doc
 
@@ -522,20 +509,17 @@ ahood track connect            # sync this project to your account (shows exactl
 | `ahood doc read <owner>/<doc> [--json]` | Print a published doc's DOC.md, without installing it. |
 | `ahood doc versions <owner>/<doc> [--json]` | List a doc's published-version history. |
 | `ahood doc diff <owner>/<doc> <versionA> <versionB> [--json]` | Show what changed between two published versions of a doc. |
-| `ahood doc list [--json]` | List your own docs, public and private. |
+| `ahood doc list [--json]` | List your own docs. |
 | `ahood doc add <owner>/<doc>[@version] [--json]` | Install a doc into .claude/docs/<owner>@<doc>.md, pinned in the lockfile. |
 | `ahood doc update [<owner>/<doc> ...] [--dry-run] [--json]` | Move doc pins forward to the latest version. |
 | `ahood doc outdated [<owner>/<doc> ...] [--json]` | Read-only staleness check for installed docs. |
 | `ahood doc remove <owner>/<doc> [--yes] [--json]` | Uninstall and unpin a doc (local only, prompts unless --yes is passed). |
-| `ahood doc edit <owner>/<doc> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public\|private] [--homepage <url>] [--repository <url>] [--json]` | Update a doc you own, changing only the flags you pass. |
+| `ahood doc edit <owner>/<doc> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]` | Update a doc you own, changing only the flags you pass. |
 | `ahood doc unpublish <owner>/<doc>[@version] [--yes] [--json]` | Delete a doc from the registry for every consumer, or yank one version (prompts unless --yes is passed). |
-| `ahood doc star <owner>/<doc> [--json]` | Star a doc. |
-| `ahood doc unstar <owner>/<doc> [--json]` | Remove your star from a doc. |
-| `ahood doc vote <owner>/<doc> up\|down\|--clear [--note <text>] [--version <x.y.z>] [--json]` | Vote a doc up or down after using it, or clear your vote with --clear. |
-| `ahood doc share <owner>/<doc> --group <group> [--json]` | Share a doc you own with a group, without changing its visibility. |
+| `ahood doc share <owner>/<doc> --group <group> [--json]` | Share a doc you own with a group. |
 | `ahood doc unshare <owner>/<doc> --group <group> [--json]` | Stop sharing a doc you own with a group. |
 | `ahood doc init [name] [--json]` | Scaffold a new doc folder with a minimal, valid DOC.md. |
-| `ahood doc publish <owner>/<doc>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public\|private] [--json]` | Publish a new version of a doc from a folder containing DOC.md, creating it first if it doesn't exist yet. |
+| `ahood doc publish <owner>/<doc>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]` | Publish a new version of a doc from a folder containing DOC.md, creating it first if it doesn't exist yet. |
 
 ### Project
 
@@ -547,20 +531,17 @@ ahood track connect            # sync this project to your account (shows exactl
 | `ahood project read <owner>/<slug> [--json]` | Print a published project guide's PROJECT.md, without installing it. |
 | `ahood project versions <owner>/<slug> [--json]` | List a project guide's published-version history. |
 | `ahood project diff <owner>/<slug> <versionA> <versionB> [--json]` | Show what changed between two published versions of a project guide. |
-| `ahood project list [--json]` | List your own project guides, public and private. |
+| `ahood project list [--json]` | List your own project guides. |
 | `ahood project add <owner>/<slug>[@version] [--json]` | Install a project guide into .claude/project.md, pinned in the lockfile. |
 | `ahood project update [<owner>/<slug> ...] [--dry-run] [--json]` | Move project guide pins forward to the latest version. |
 | `ahood project outdated [<owner>/<slug> ...] [--json]` | Read-only staleness check for installed project guides. |
 | `ahood project remove <owner>/<slug> [--yes] [--json]` | Uninstall and unpin a project guide (local only, prompts unless --yes is passed). |
-| `ahood project edit <owner>/<slug> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public\|private] [--homepage <url>] [--repository <url>] [--json]` | Update a project guide you own, changing only the flags you pass. |
+| `ahood project edit <owner>/<slug> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]` | Update a project guide you own, changing only the flags you pass. |
 | `ahood project unpublish <owner>/<slug>[@version] [--yes] [--json]` | Delete a project guide from the registry for every consumer, or yank one version (prompts unless --yes is passed). |
-| `ahood project star <owner>/<slug> [--json]` | Star a project guide. |
-| `ahood project unstar <owner>/<slug> [--json]` | Remove your star from a project guide. |
-| `ahood project vote <owner>/<slug> up\|down\|--clear [--note <text>] [--version <x.y.z>] [--json]` | Vote a project guide up or down after using it, or clear your vote with --clear. |
-| `ahood project share <owner>/<slug> --group <group> [--json]` | Share a project guide you own with a group, without changing its visibility. |
+| `ahood project share <owner>/<slug> --group <group> [--json]` | Share a project guide you own with a group. |
 | `ahood project unshare <owner>/<slug> --group <group> [--json]` | Stop sharing a project guide you own with a group. |
 | `ahood project init [name] [--project <git-remote> \| --no-project] [--json]` | Scaffold a new project guide folder with a minimal, valid PROJECT.md. |
-| `ahood project publish <owner>/<slug>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public\|private] [--json]` | Publish a new version of a project guide from a folder containing PROJECT.md, creating it first if it doesn't exist yet. |
+| `ahood project publish <owner>/<slug>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]` | Publish a new version of a project guide from a folder containing PROJECT.md, creating it first if it doesn't exist yet. |
 
 ### Loop
 
@@ -571,20 +552,17 @@ ahood track connect            # sync this project to your account (shows exactl
 | `ahood loop read <owner>/<loop> [--json]` | Print a published loop's LOOP.md, without installing it. |
 | `ahood loop versions <owner>/<loop> [--json]` | List a loop's published-version history. |
 | `ahood loop diff <owner>/<loop> <versionA> <versionB> [--json]` | Show what changed between two published versions of a loop. |
-| `ahood loop list [--json]` | List your own loops, public and private. |
+| `ahood loop list [--json]` | List your own loops. |
 | `ahood loop add <owner>/<loop>[@version] [--json]` | Install a loop into .claude/loops/<owner>@<loop>.md, pinned in the lockfile. |
 | `ahood loop update [<owner>/<loop> ...] [--dry-run] [--json]` | Move loop pins forward to the latest version. |
 | `ahood loop outdated [<owner>/<loop> ...] [--json]` | Read-only staleness check for installed loops. |
 | `ahood loop remove <owner>/<loop> [--yes] [--json]` | Uninstall and unpin a loop (local only, prompts unless --yes is passed). |
-| `ahood loop edit <owner>/<loop> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public\|private] [--homepage <url>] [--repository <url>] [--json]` | Update a loop you own, changing only the flags you pass. |
+| `ahood loop edit <owner>/<loop> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]` | Update a loop you own, changing only the flags you pass. |
 | `ahood loop unpublish <owner>/<loop>[@version] [--yes] [--json]` | Delete a loop from the registry for every consumer, or yank one version (prompts unless --yes is passed). |
-| `ahood loop star <owner>/<loop> [--json]` | Star a loop. |
-| `ahood loop unstar <owner>/<loop> [--json]` | Remove your star from a loop. |
-| `ahood loop vote <owner>/<loop> up\|down\|--clear [--note <text>] [--version <x.y.z>] [--json]` | Vote a loop up or down after using it, or clear your vote with --clear. |
-| `ahood loop share <owner>/<loop> --group <group> [--json]` | Share a loop you own with a group, without changing its visibility. |
+| `ahood loop share <owner>/<loop> --group <group> [--json]` | Share a loop you own with a group. |
 | `ahood loop unshare <owner>/<loop> --group <group> [--json]` | Stop sharing a loop you own with a group. |
 | `ahood loop init [name] [--json]` | Scaffold a new loop folder with a minimal, valid LOOP.md. |
-| `ahood loop publish <owner>/<loop>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public\|private] [--json]` | Publish a new version of a loop from a folder containing LOOP.md, creating it first if it doesn't exist yet. |
+| `ahood loop publish <owner>/<loop>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]` | Publish a new version of a loop from a folder containing LOOP.md, creating it first if it doesn't exist yet. |
 
 ### Prompt
 
@@ -596,16 +574,13 @@ ahood track connect            # sync this project to your account (shows exactl
 | `ahood prompt read <owner>/<prompt> [--json]` | Print a published prompt's PROMPT.md, without installing it. |
 | `ahood prompt versions <owner>/<prompt> [--json]` | List a prompt's published-version history. |
 | `ahood prompt diff <owner>/<prompt> <versionA> <versionB> [--json]` | Show what changed between two published versions of a prompt. |
-| `ahood prompt list [--json]` | List your own prompts, public and private. |
-| `ahood prompt edit <owner>/<prompt> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public\|private] [--homepage <url>] [--repository <url>] [--json]` | Update a prompt you own, changing only the flags you pass. |
+| `ahood prompt list [--json]` | List your own prompts. |
+| `ahood prompt edit <owner>/<prompt> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]` | Update a prompt you own, changing only the flags you pass. |
 | `ahood prompt unpublish <owner>/<prompt>[@version] [--yes] [--json]` | Delete a prompt from the registry for every consumer, or yank one version (prompts unless --yes is passed). |
-| `ahood prompt star <owner>/<prompt> [--json]` | Star a prompt. |
-| `ahood prompt unstar <owner>/<prompt> [--json]` | Remove your star from a prompt. |
-| `ahood prompt vote <owner>/<prompt> up\|down\|--clear [--note <text>] [--version <x.y.z>] [--json]` | Vote a prompt up or down after using it, or clear your vote with --clear. |
-| `ahood prompt share <owner>/<prompt> --group <group> [--json]` | Share a prompt you own with a group, without changing its visibility. |
+| `ahood prompt share <owner>/<prompt> --group <group> [--json]` | Share a prompt you own with a group. |
 | `ahood prompt unshare <owner>/<prompt> --group <group> [--json]` | Stop sharing a prompt you own with a group. |
 | `ahood prompt init [name] [--json]` | Scaffold a new prompt folder with a minimal, valid PROMPT.md. |
-| `ahood prompt publish <owner>/<prompt>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public\|private] [--json]` | Publish a new version of a prompt from a folder containing PROMPT.md, creating it first if it doesn't exist yet. |
+| `ahood prompt publish <owner>/<prompt>@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]` | Publish a new version of a prompt from a folder containing PROMPT.md, creating it first if it doesn't exist yet. |
 
 ### Group
 
@@ -689,12 +664,10 @@ What the write commands print:
 | --- | --- |
 | `<kind> add` | `{owner, skill, version, kind, installed_path}` |
 | `<kind> remove --yes` | `{owner, skill, removed, mcp_entry}`; `mcp_entry` is `none`, `removed`, `left` (still in `.mcp.json`, remove it by hand) or `unchecked` (`.mcp.json` could not be read) |
-| `<kind> edit` | the updated entry: `{owner, skill, slug, tagline, license, visibility, tags, ...}` |
+| `<kind> edit` | the updated entry: `{owner, skill, slug, tagline, license, tags, ...}` |
 | `<kind> publish` | `{version, status}`, plus `created` when this publish created the entry |
 | `<kind> unpublish --yes` | `{owner, skill, unpublished}`, or `{owner, skill, version, yanked}` for a single version |
-| `<kind> star` / `unstar` | `{owner, skill, starred}` |
 | `<kind> share` / `unshare` | `{owner, skill, group, shared}` |
-| `<kind> vote` | `{value, upvotes, downvotes}` |
 | `<kind> init` | `{kind, name, path}` |
 | `group create` | the new group: `{id, slug, name, ...}` |
 | `group join` | `{joined, slug, name}` |

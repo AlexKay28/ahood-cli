@@ -71,7 +71,7 @@ export function assertKind(
 }
 
 // Resolves an existing registry entry's kind and asserts it, for verbs whose
-// own request carries no kind (star, share, edit, versions, ...). A no-op --
+// own request carries no kind (share, edit, versions, ...). A no-op --
 // and, importantly, no extra request -- for the legacy scope, so
 // `ahood skill <verb>` sends exactly what it always has.
 export async function ensureRemoteKind(

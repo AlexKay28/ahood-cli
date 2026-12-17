@@ -31,7 +31,7 @@ describe("view", () => {
       try {
         await expect(view(["alice/pdf", "--web"])).resolves.toBeUndefined();
         await new Promise((r) => setTimeout(r, 5));
-        expect(log).toHaveBeenCalledWith(`Open this URL in your browser: ${API_URL}/alice/pdf`);
+        expect(log).toHaveBeenCalledWith(`Open this URL in your browser: ${API_URL}/workspace/skills/alice/pdf`);
         expect(child.unref).toHaveBeenCalled();
       } finally {
         log.mockRestore();
@@ -43,7 +43,7 @@ describe("view", () => {
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
       try {
         await view(["alice/pdf", "--web", "--json"]);
-        expect(log).toHaveBeenCalledWith(JSON.stringify({ url: `${API_URL}/alice/pdf` }));
+        expect(log).toHaveBeenCalledWith(JSON.stringify({ url: `${API_URL}/workspace/skills/alice/pdf` }));
         expect(cp.spawn).not.toHaveBeenCalled();
       } finally {
         log.mockRestore();
@@ -79,7 +79,10 @@ describe("view", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("--json prints the raw skill object", async () => {
+  // ahood#2172: popularity and visibility fields an older registry still sends are not printed.
+  const withoutDropped = ({ visibility: _v, stars_count: _s, ...rest }: Record<string, unknown>) => rest;
+
+  it("--json prints the skill object without popularity or visibility fields", async () => {
     const detail = {
       slug: "demo",
       name: "Demo",
@@ -94,7 +97,7 @@ describe("view", () => {
 
     await view(["alice/demo", "--json"]);
 
-    expect(logSpy).toHaveBeenCalledWith(JSON.stringify(detail));
+    expect(logSpy).toHaveBeenCalledWith(JSON.stringify(withoutDropped(detail)));
   });
 
   it("prints tags, license, homepage, repository, and dates in the default (non-JSON) output", async () => {
@@ -128,7 +131,7 @@ describe("view", () => {
     expect(output).toContain("https://github.com/alice/demo");
     expect(output).toContain("2026-01-01T00:00:00Z");
     expect(output).toContain("2026-01-02T00:00:00Z");
-    expect(output).toContain("yes");
+    expect(output).not.toMatch(/stars|starred|visibility|public|yes/);
   });
 
   it("falls back to '-' for absent optional fields instead of printing null/undefined", async () => {
@@ -249,7 +252,7 @@ describe("view", () => {
 
     await view(["alice/demo", "--json"]);
 
-    expect(logSpy).toHaveBeenCalledWith(JSON.stringify(detail));
+    expect(logSpy).toHaveBeenCalledWith(JSON.stringify(withoutDropped(detail)));
   });
 
   it("does not warn, and prints byte-identical output, for a non-yanked version (#66 no-regression)", async () => {
@@ -285,16 +288,13 @@ describe("view", () => {
         "  tagline:     a demo",
         "  tags:        cli, productivity",
         "  license:     MIT",
-        "  visibility:  public",
         "  homepage:    https://example.com",
         "  repository:  https://github.com/alice/demo",
         "  version:     1.0.0",
         "  downloads:   3",
-        "  stars:       1",
         "  created:     2026-01-01T00:00:00Z",
         "  updated:     2026-01-02T00:00:00Z",
-        "  starred:     yes",
-        "http://ahood.test/alice/demo",
+        "http://ahood.test/workspace/skills/alice/demo",
       ].join("\n"),
     );
   });

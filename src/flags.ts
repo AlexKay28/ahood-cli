@@ -1,8 +1,8 @@
 import { UsageError } from "./usage-error.js";
 
 // Shared flag-value parsing. Throws instead of silently treating the next flag
-// as this flag's value (e.g. `--tagline --visibility public` used to send
-// "--visibility" as the tagline and drop --visibility entirely).
+// as this flag's value (e.g. `--tagline --license mit` used to send
+// "--license" as the tagline and drop --license entirely).
 //
 // Two forms are accepted:
 //   --flag value    Space-separated. If `value` itself looks like a flag
@@ -196,8 +196,8 @@ export type ParsedArgs = {
 // network or the filesystem (ahood-cli#260). Half the commands used to read
 // `args.includes("--yes")` plus "the first token not starting with --" and
 // never looked at what was left, so `unpublish a/b --dry-run --yes` deleted the
-// skill, `edit a/b --tagline x --visiblity public` silently dropped the
-// visibility change, and `add a/b c/d` installed only the first. Anything a
+// skill, `edit a/b --tagline x --licence mit` silently dropped the
+// license change, and `add a/b c/d` installed only the first. Anything a
 // command does not declare -- an unknown flag, a surplus positional -- is a
 // UsageError here, and since this runs first, nothing has happened yet.
 //

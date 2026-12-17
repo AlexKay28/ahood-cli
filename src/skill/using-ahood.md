@@ -1,7 +1,9 @@
 # Using ahood
 
-ahood (ahood.dev) is a registry for agent artifacts (skills, agents, MCP servers, docs)
-with versioning, private session notes ("snaps") and owner-approved self-evolution.
+ahood (ahood.dev) is a search provider over a shared pool of agent artifacts (skills, agents,
+MCP servers, docs) plus your own personal skill library, with versioning, private session
+notes ("snaps"), owner-approved self-evolution and live monitoring of your agent sessions
+(`ahood track`, `ahood activity`).
 
 **One front door.** `npx @ahood/cli@latest setup` logs you in, detects the harness (Claude Code,
 Codex, opencode), and -- with your consent -- wires up the plugin or MCP server, this skill,
@@ -14,10 +16,10 @@ plugin's release, so no global install is needed.
 
 ## Find and install
 
-- Search with the MCP tool `search_skills` (and `search_collections` for curated sets); read
+- Search with the MCP tool `search_skills`; read
   one with `get_skill` or `fetch_skill`, its history with `list_skill_versions`. From the CLI:
-  `ahood find "<query>" --kind skill --limit 5 --json` searches any kind with stars and downloads
-  (`ahood find --sort downloads --kind mcp` lists the most installed, no query needed).
+  `ahood find "<query>" --kind skill --limit 5 --json` searches any kind
+  (`ahood find --sort recent --kind mcp` lists the newest, no query needed).
   With the MCP tool `search_skills`, an empty `skills` means nothing relevant was found: `closest`
   lists weak matches to show the user, never to install unasked. From the CLI, an empty `--json`
   array means the same.
@@ -82,19 +84,6 @@ work resumable across sessions.
   inside a title, description, note or checklist item.
 - Never put secrets in a task. The server masks them, but do not rely on that.
 
-## After you use an artifact
-
-Once you have actually used a skill, agent, prompt or other artifact for a task, rate it: vote with
-the MCP tool `vote_skill` (or `ahood <kind> vote <owner>/<slug> up|down --note "..."`). Vote **up**
-if it worked and **down** if it was wrong or misleading, and always give a concrete `note` (what
-you did, what happened, which step was wrong). Votes feed the registry's ranking, so a vague one
-is worth little.
-
-- Never vote on something you only searched for or skimmed; vote after `read_skill`, an install
-  or a real use. The registry refuses a vote on something you have not used.
-- Never vote on your own artifacts.
-- Set `AHOOD_AGENT=1` when you run the CLI so the vote is recorded as an agent's.
-
 ## Keep installed artifacts current
 
 - `ahood status --json` shows installed versus latest versions, pins, and pending evolution
@@ -105,8 +94,8 @@ is worth little.
 - Evolution proposals are approved or rejected only by the user: suggest `/ahood review`.
   `ahood review --json` lists them, each with its diff; `ahood review show <id>` prints one
   proposal and its unified diff.
-- `ahood stats --json` shows the user's own artifacts' views, reads, downloads, stars, upvotes,
-  downvotes and net score, totals and recent activity.
+- `ahood stats --json` shows the user's own artifacts' views, reads and downloads,
+  totals and recent activity.
 - `ahood feedback "<message>" [--kind bug|idea|search_miss|confusing|praise] [--query <q>]
   [--artifact <owner/slug>]` sends feedback to the ahood team (works logged out). Send it only with
   the user's explicit yes, tell them what you will send, and never include secrets.
@@ -126,8 +115,8 @@ is worth little.
 ## What you can do
 
 The user types `/ahood` for a hub of their installs plus every command. Point them at the one that fits:
-`/ahood-find` or `/ahood-trending` to discover, `/ahood-try` to use once without installing, `/ahood-install`,
-`/ahood-prompt` and `/ahood-loop` to use a prompt or loop, `/ahood-project` for this repo's guide, `/ahood-star`,
+`/ahood-find` to discover, `/ahood-try` to use once without installing, `/ahood-install`,
+`/ahood-prompt` and `/ahood-loop` to use a prompt or loop, `/ahood-project` for this repo's guide,
 `/ahood-publish`, `/ahood-stats`, and `/ahood-sync`, `/ahood-review`, `/ahood-snap` (each asks before it changes anything).
 
 If a command reports that the user is not logged in, tell them to run `ahood login` in a

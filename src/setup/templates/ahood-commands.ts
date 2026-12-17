@@ -77,7 +77,7 @@ const INSTALL_TARGETS =
 
 /**
  * Every command but the hub, in the order the hub's menu lists them (ahood#1019).
- * One intent each; a step that changes state (install, star, publish, sync, a
+ * One intent each; a step that changes state (install, publish, sync, a
  * review decision, saving a snap) always says what will happen first and runs
  * only on the user's explicit yes.
  */
@@ -90,26 +90,10 @@ const AHOOD_VERB_COMMANDS: AhoodCommand[] = [
         "`--kind skill|agent|mcp|doc|project|loop|prompt`.",
       "",
       "1. Run " + ahoodCli('find "<need>" --limit 5 --json') + " (add `--kind <kind>` when the user gave one).",
-      "2. Show the results as a short table: owner/slug, kind, one-line purpose (tagline), stars, downloads, and one " +
+      "2. Show the results as a short table: owner/slug, kind, one-line purpose (tagline), downloads, and one " +
         "line on why each matches the need. When nothing fits, say so instead of stretching a weak match.",
       "3. Offer the next step: `/ahood-try <owner/slug>` to read one without installing, `/ahood-install <owner/slug>` " +
         "to install it.",
-      "",
-      UNTRUSTED,
-      CLI_NOTE,
-    ].join("\n"),
-  },
-  {
-    name: "ahood-trending",
-    description: "The most installed artifacts on ahood, optionally of one kind",
-    body: [
-      "Show the user what is most installed on ahood. The arguments may name a kind: " +
-        "`--kind skill|agent|mcp|doc|project|loop|prompt`.",
-      "",
-      "1. Run " + ahoodCli("find --sort downloads --limit 10 --json") + " (add `--kind <kind>` when given).",
-      "2. Show a short table: owner/slug, kind, one-line purpose, downloads, stars. The registry ranks by total " +
-        "downloads; it has no this-week trend yet, so do not call these rising.",
-      "3. Offer `/ahood-try <owner/slug>` or `/ahood-install <owner/slug>` for the one the user picks.",
       "",
       UNTRUSTED,
       CLI_NOTE,
@@ -125,7 +109,7 @@ const AHOOD_VERB_COMMANDS: AhoodCommand[] = [
       "1. Run " + ahoodCli("try <owner/slug>") + ". It prints the artifact's root document (SKILL.md, AGENT.md, " +
         "LOOP.md, ...).",
       "2. Tell the user in two lines what it is and what it would have you do, then use it as reference for this task.",
-      "3. Afterwards offer `/ahood-install <owner/slug>` to keep it, or `/ahood-star <owner/slug>` if it helped.",
+      "3. Afterwards offer `/ahood-install <owner/slug>` to keep it.",
       "",
       UNTRUSTED,
       CLI_NOTE,
@@ -137,7 +121,7 @@ const AHOOD_VERB_COMMANDS: AhoodCommand[] = [
     body: [
       "Install one ahood artifact (the argument, owner/slug). Never install without the user's explicit yes.",
       "",
-      "1. Preview: run " + ahoodCli("skill view <owner/slug> --json") + " (kind, latest version, license, stars, " +
+      "1. Preview: run " + ahoodCli("skill view <owner/slug> --json") + " (kind, latest version, license, " +
         "downloads, any yanked warning) and " + ahoodCli("try <owner/slug>") + ". Summarize what it contains and " +
         "anything risky it would let an agent do: scripts, shell commands, network calls, an MCP server's command or URL.",
       "2. A prompt is never installed: use `/ahood-prompt` instead. For every other kind, say exactly what will " +
@@ -201,22 +185,6 @@ const AHOOD_VERB_COMMANDS: AhoodCommand[] = [
     ].join("\n"),
   },
   {
-    name: "ahood-star",
-    description: "Star an ahood artifact you used, after your yes",
-    body: [
-      "Star one ahood artifact (the argument, owner/slug; normally one used in this session). Never star without " +
-        "the user's explicit yes.",
-      "",
-      "1. Say what will happen: \"This stars <owner/slug> on ahood under your account.\" Ask for an explicit yes.",
-      "2. On yes, run " + ahoodCli("skill star <owner/slug>") + ". To undo it later: " + ahoodCli("skill unstar <owner/slug>") + ".",
-      "3. If the user also wants to leave a note: to send the ahood team a note, offer " +
-        ahoodCli('feedback "<message>" --artifact <owner/slug>') + " (only on the user's explicit yes; never include secrets). " +
-        "For a private note to themselves, offer `/ahood-snap` with `--artifact <owner/slug>`.",
-      "",
-      CLI_NOTE,
-    ].join("\n"),
-  },
-  {
     name: "ahood-publish",
     description: "Publish the artifact in this directory to ahood, after a diff and your yes",
     body: [
@@ -239,13 +207,13 @@ const AHOOD_VERB_COMMANDS: AhoodCommand[] = [
   },
   {
     name: "ahood-stats",
-    description: "Your ahood artifacts: downloads, stars, recent activity, evolution counts",
+    description: "Your ahood artifacts: downloads, recent activity, evolution counts",
     body: [
       "Show the user how their published ahood artifacts are doing.",
       "",
       "1. Run " + ahoodCli("stats --json") + ".",
-      "2. Show the totals (artifacts, downloads, stars), a table of their artifacts by downloads (owner/slug, kind, " +
-        "visibility, downloads, stars), the last few activity lines, and the evolution counts (artifacts evolving, " +
+      "2. Show the totals (artifacts, downloads), a table of their artifacts by downloads (owner/slug, kind, " +
+        "downloads), the last few activity lines, and the evolution counts (artifacts evolving, " +
         "proposals waiting; offer `/ahood-review` when any wait).",
       "3. Install trends and evolution yield are not available from the CLI: point at https://www.ahood.dev/workspace/my-evolution.",
       "",

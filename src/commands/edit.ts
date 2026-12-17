@@ -11,7 +11,6 @@ type UpdateResponse = {
   slug: string;
   tagline: string | null;
   license: string | null;
-  visibility: string;
   tags: string[];
   homepage?: string | null;
   repository?: string | null;
@@ -31,13 +30,12 @@ type UpdateResponse = {
 // that are present on the body at all).
 export async function edit(args: string[], scope?: KindScope): Promise<void> {
   const USAGE = usageLine(scope?.noun ?? "skill", "edit");
-  // An undeclared flag is refused rather than dropped: `--visiblity public`
-  // next to a valid --tagline used to PATCH the tagline alone and exit 0, so
-  // the skill stayed private with nothing to say so (ahood-cli#260).
+  // An undeclared flag is refused rather than dropped: `--tagline` next to a
+  // misspelled flag used to PATCH the tagline alone and exit 0 (ahood-cli#260).
   const parsed = parseArgs(args, {
     usage: USAGE,
     booleans: ["--json"],
-    values: ["--tagline", "--tags", "--license", "--visibility", "--homepage", "--repository"],
+    values: ["--tagline", "--tags", "--license", "--homepage", "--repository"],
     min: 1,
     max: 1,
   });
@@ -50,13 +48,6 @@ export async function edit(args: string[], scope?: KindScope): Promise<void> {
   if (tags !== undefined) body.tags = tags.split(",").map((t) => t.trim()).filter(Boolean);
   const license = parsed.value("--license");
   if (license !== undefined) body.license = license;
-  const visibility = parsed.value("--visibility");
-  if (visibility !== undefined) {
-    if (visibility !== "public" && visibility !== "private") {
-      throw new UsageError(`--visibility must be "public" or "private" (got "${visibility}").`);
-    }
-    body.visibility = visibility;
-  }
   const homepage = parsed.value("--homepage");
   if (homepage !== undefined) {
     validateExternalUrl(homepage, "--homepage");
@@ -70,7 +61,7 @@ export async function edit(args: string[], scope?: KindScope): Promise<void> {
 
   if (Object.keys(body).length === 0) {
     throw new UsageError(
-      "Nothing to update -- pass at least one of --tagline, --tags, --license, --visibility, --homepage, --repository.",
+      "Nothing to update -- pass at least one of --tagline, --tags, --license, --homepage, --repository.",
     );
   }
 
@@ -95,5 +86,5 @@ export async function edit(args: string[], scope?: KindScope): Promise<void> {
     printJson({ owner, skill, ...updated });
     return;
   }
-  console.log(`Updated ${owner}/${sanitizeForTerminal(updated.slug)}: tagline=${JSON.stringify(updated.tagline)}, license=${JSON.stringify(updated.license)}, visibility=${sanitizeForTerminal(updated.visibility)}, tags=[${updated.tags.map((t) => sanitizeForTerminal(t)).join(", ")}]`);
+  console.log(`Updated ${owner}/${sanitizeForTerminal(updated.slug)}: tagline=${JSON.stringify(updated.tagline)}, license=${JSON.stringify(updated.license)}, tags=[${updated.tags.map((t) => sanitizeForTerminal(t)).join(", ")}]`);
 }

@@ -93,9 +93,7 @@ function detail(slug: string): Record<string, unknown> {
     tagline: "A demo",
     tags: [],
     license: null,
-    visibility: "public",
     downloads_count: 1,
-    stars_count: 0,
     profiles: { username: "alice" },
     created_at: "2026-01-01T00:00:00Z",
     updated_at: "2026-01-01T00:00:00Z",
@@ -138,7 +136,7 @@ function reply(method: string, path: string, auth: string): Reply {
   if (is("GET", /^\/api\/v1\/skills$/)) return { body: { skills: [detail("foo")], closest: [] } };
   if (is("GET", new RegExp(`^${skill}$`))) return { body: detail(slug) };
   if (is("PATCH", new RegExp(`^${skill}$`))) {
-    return { body: { slug: "foo", tagline: "x", license: null, visibility: "private", tags: [], homepage: null, repository: null } };
+    return { body: { slug: "foo", tagline: "x", license: null, tags: [], homepage: null, repository: null } };
   }
   if (is("DELETE", new RegExp(`^${skill}$`))) return { body: { deleted: true } };
   if (is("GET", new RegExp(`^${skill}/versions$`))) {
@@ -160,10 +158,6 @@ function reply(method: string, path: string, auth: string): Reply {
   }
   if (is("DELETE", new RegExp(`^${skill}/versions/[0-9.]+$`))) return { body: { ok: true } };
   if (is("GET", new RegExp(`^${skill}/download$`))) return slug === "srv" ? mcpArchive : archive;
-  if (is("POST", new RegExp(`^${skill}/star$`))) return { body: { starred: true } };
-  if (is("DELETE", new RegExp(`^${skill}/star$`))) return { body: { starred: false } };
-  if (is("POST", new RegExp(`^${skill}/vote$`))) return { body: { value: 1, upvotes: 1, downvotes: 0 } };
-  if (is("DELETE", new RegExp(`^${skill}/vote$`))) return { body: { value: 0, upvotes: 0, downvotes: 0 } };
   if (is("POST", new RegExp(`^${skill}/share$`))) return { body: { shared: true } };
   if (is("DELETE", new RegExp(`^${skill}/share/team$`))) return { body: { shared: false } };
 
@@ -347,14 +341,11 @@ const SKILL: Record<string, Row[]> = {
   update: [{ args: ["agent", "update", "--dry-run"], before: [ADD] }],
   outdated: [{ args: ["agent", "outdated"], before: [ADD] }],
   remove: [{ args: ["skill", "remove", "alice/foo", "--yes"], before: [ADD], keys: ["owner", "skill", "removed", "mcp_entry"] }],
-  edit: [{ args: ["skill", "edit", "alice/foo", "--tagline", "x"], keys: ["owner", "skill", "slug", "tagline", "visibility", "tags"] }],
+  edit: [{ args: ["skill", "edit", "alice/foo", "--tagline", "x"], keys: ["owner", "skill", "slug", "tagline", "tags"] }],
   unpublish: [
     { args: ["skill", "unpublish", "alice/foo", "--yes"], keys: ["owner", "skill", "unpublished"] },
     { args: ["skill", "unpublish", "alice/foo@1.0.0", "--yes"], keys: ["owner", "skill", "version", "yanked"] },
   ],
-  star: [{ args: ["skill", "star", "alice/foo"], keys: ["owner", "skill", "starred"] }],
-  unstar: [{ args: ["skill", "unstar", "alice/foo"], keys: ["owner", "skill", "starred"] }],
-  vote: [{ args: ["skill", "vote", "alice/foo", "up"], keys: ["value", "upvotes", "downvotes"] }],
   share: [{ args: ["skill", "share", "alice/foo", "--group", "team"], keys: ["owner", "skill", "group", "shared"] }],
   unshare: [{ args: ["skill", "unshare", "alice/foo", "--group", "team"], keys: ["owner", "skill", "group", "shared"] }],
   init: [{ args: ["skill", "init", "scaffolded"], keys: ["kind", "name", "path"] }],
@@ -459,7 +450,7 @@ describe("--json: one error convention", () => {
   });
 
   it("a 404 on a write command", async () => {
-    const doc = await expectFailure(["skill", "star", "alice/missing", "--json"], 5, /not found/i);
+    const doc = await expectFailure(["skill", "unpublish", "alice/missing", "--yes", "--json"], 5, /not found/i);
     expect(Object.keys(doc).sort()).toEqual(["error", "exit_code"]);
   });
 
@@ -471,7 +462,7 @@ describe("--json: one error convention", () => {
   });
 
   it("a usage error, before any request", async () => {
-    await expectFailure(["skill", "star", "--json"], 2, /Usage: ahood skill star/);
+    await expectFailure(["skill", "share", "--json"], 2, /Usage: ahood skill share/);
   });
 
   it("an unknown command and an unknown verb", async () => {

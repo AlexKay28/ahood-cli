@@ -1,23 +1,20 @@
-import { getApiUrl } from "../config.js";
-import { resolveToken } from "../credentials.js";
-import { apiJson, ApiError, NO_ACCOUNT_MESSAGE } from "../http.js";
+import { apiJson } from "../http.js";
 import { flagValue, parseSearchQuery } from "../flags.js";
 import { UsageError } from "../usage-error.js";
 import { KINDS, strictKind, type CliKind, type KindScope } from "../kinds.js";
 import { usageLine } from "../help.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
+import { withoutDroppedFields } from "../registry-row-json.js";
 
 // GET /api/v1/skills's browse row (ahood app/api/v1/skills/route.ts select:
-// id, slug, name, tagline, tags, kind, downloads_count, stars_count, user_id,
-// profiles). kind and stars_count are additive (#657) and typed optional so an
-// older server's row still parses; updated_at is not selected by that route.
+// id, slug, name, tagline, tags, kind, downloads_count, user_id, profiles).
+// kind is additive (#657) and typed optional so an older server's row still parses; updated_at is not selected by that route.
 export type SearchRow = {
   slug: string;
   name: string;
   tagline: string | null;
   kind?: string;
   downloads_count: number;
-  stars_count?: number;
   updated_at?: string;
   profiles: { username: string } | null;
 };
@@ -26,10 +23,10 @@ export type SearchRow = {
 type SearchResult = { skills: SearchRow[]; closest?: SearchRow[] };
 export type SearchOutcome = { skills: SearchRow[]; closest: SearchRow[] };
 
-// The registry's browse sorts (ahood lib/skills/browse-sort.ts SORT_OPTIONS);
-// an unknown value falls back to downloads server-side, so it is refused here
+// The recency sorts the CLI offers (no --sort means relevance);
+// an unknown value falls back to the default server-side, so it is refused here
 // instead of silently sorting by something the user did not ask for.
-export const SEARCH_SORTS = ["rank", "downloads", "stars", "recent", "updated"] as const;
+export const SEARCH_SORTS = ["recent", "updated"] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 
 
@@ -58,30 +55,6 @@ export function noStrongMatchHeader(query: string): string {
   return `No strong match for "${query}" \u2014 closest:`;
 }
 
-// ahood#1612: a search that failed only because the caller has no account
-// still leaves the user wanting results -- point at the same search on the
-// web. Human output only: under --json the message stays the server's own, and
-// main()'s catch reports it as {error, exit_code: 4} like any other failure
-// (ahood-cli#251 -- this used to claim an "{error} shape" that only `publish`
-// ever printed; search left stdout empty). The ApiError status is kept.
-export async function searchSkillsWithWebFallback(
-  query: string,
-  json: boolean,
-  limit?: number,
-  kind?: CliKind,
-  sort?: SearchSort,
-): Promise<SearchOutcome> {
-  try {
-    return await searchSkillsDetailed(query, limit, kind, sort);
-  } catch (error) {
-    if (!json && error instanceof ApiError && error.status === 401 && error.message === NO_ACCOUNT_MESSAGE && !resolveToken()) {
-      const url = `${getApiUrl()}/browse/search?q=${encodeURIComponent(query)}`;
-      throw new ApiError(401, `${error.message}\nYou can still search on the web: ${url}`, error.body);
-    }
-    throw error;
-  }
-}
-
 function formatRow(skill: SearchRow): string {
   // profiles comes from a server-side join that can plausibly be null for
   // an individual row (orphaned skill, deleted owner account) -- degrade
@@ -101,10 +74,10 @@ export async function search(args: string[], scope?: KindScope): Promise<void> {
   }
   const limit = limitStr !== undefined ? Number(limitStr) : undefined;
 
-  const { skills, closest } = await searchSkillsWithWebFallback(query, jsonOutput, limit, kind);
+  const { skills, closest } = await searchSkillsDetailed(query, limit, kind);
 
   if (jsonOutput) {
-    console.log(JSON.stringify(skills));
+    console.log(JSON.stringify(skills.map(withoutDroppedFields)));
     return;
   }
   if (skills.length === 0 && closest.length > 0) {

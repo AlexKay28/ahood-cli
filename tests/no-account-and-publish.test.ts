@@ -1,18 +1,9 @@
-// ahood#1612 (UX audit): the no-account search fallback link, and publish's
-// create-time visibility choice.
+// ahood#1612 (UX audit): the no-account search fallback link. ahood#2172: and
+// publish into your personal space, with no visibility prompt, flag or PATCH.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-
-vi.mock("../src/confirm.js", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../src/confirm.js")>()),
-  confirmYesNo: vi.fn(async () => false),
-  isInteractive: vi.fn(() => false),
-}));
-const confirmMod = await import("../src/confirm.js");
-const confirmYesNo = vi.mocked(confirmMod.confirmYesNo);
-const isInteractive = vi.mocked(confirmMod.isInteractive);
 
 const { find } = await import("../src/commands/find.js");
 const { search } = await import("../src/commands/search.js");
@@ -51,23 +42,23 @@ describe("search without an account (ahood#1612)", () => {
     restore();
   });
 
-  it("find prints the account message plus the web search URL, exit 4", async () => {
+  it("find surfaces the account message, exit 4, with no web search link", async () => {
     const err = await find(["postgres tips"]).catch((e) => e);
     expect(err).toBeInstanceOf(ApiError);
     expect(err.message).toMatch(/needs a free ahood account/);
-    expect(err.message).toContain(`${API_URL}/browse/search?q=postgres%20tips`);
+    expect(err.message).not.toContain("/browse");
     expect(exitCodeFor(err)).toBe(4);
   });
 
-  it("skill search gets the same link", async () => {
+  it("skill search surfaces the same plain error", async () => {
     const err = await search(["postgres"]).catch((e) => e);
-    expect(err.message).toContain(`${API_URL}/browse/search?q=postgres`);
+    expect(err.message).toMatch(/needs a free ahood account/);
+    expect(err.message).not.toContain("/browse");
   });
 
-  it("--json keeps the plain error: no web URL, still exit 4", async () => {
+  it("--json keeps the plain error, still exit 4", async () => {
     const err = await find(["postgres", "--json"]).catch((e) => e);
     expect(err.message).toMatch(/needs a free ahood account/);
-    expect(err.message).not.toContain("/browse/search");
     expect(exitCodeFor(err)).toBe(4);
   });
 
@@ -78,11 +69,12 @@ describe("search without an account (ahood#1612)", () => {
   });
 });
 
-describe("publish visibility (ahood#1612)", () => {
+describe("publish into the personal space (ahood#2172)", () => {
   let dir: string;
   let patches: unknown[];
   let createBody: Record<string, unknown> | undefined;
   let out: string[];
+  let fetchedUrls: string[];
 
   function stub(opts: { exists: boolean }) {
     let initCalls = 0;
@@ -90,6 +82,7 @@ describe("publish visibility (ahood#1612)", () => {
       "fetch",
       vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
         const url = String(input);
+        fetchedUrls.push(url);
         if (url.endsWith("/versions/init")) {
           initCalls++;
           if (!opts.exists && initCalls === 1) return new Response("{}", { status: 404 });
@@ -113,13 +106,12 @@ describe("publish visibility (ahood#1612)", () => {
 
   beforeEach(() => {
     isolate();
-    dir = mkdtempSync(join(tmpdir(), "ahood-1612-pub-"));
+    dir = mkdtempSync(join(tmpdir(), "ahood-2172-pub-"));
     writeFileSync(join(dir, "SKILL.md"), "---\nname: demo\ndescription: demo skill\n---\n# demo");
     patches = [];
     createBody = undefined;
+    fetchedUrls = [];
     out = [];
-    confirmYesNo.mockReset().mockResolvedValue(false);
-    isInteractive.mockReset().mockReturnValue(false);
     vi.spyOn(console, "log").mockImplementation((...a: unknown[]) => void out.push(a.join(" ")));
   });
   afterEach(() => {
@@ -132,72 +124,30 @@ describe("publish visibility (ahood#1612)", () => {
   const ARGS = ["alice/demo@1.0.0", "--path", "", "--name", "Demo"];
   const args = (...extra: string[]) => ARGS.map((a) => (a === "" ? dir : a)).concat(extra);
 
-  it("interactive yes: creates, then makes it public", async () => {
+  it("a new artifact is created and uploaded with no visibility in the body, no PATCH and no hint", async () => {
     stub({ exists: false });
-    isInteractive.mockReturnValue(true);
-    confirmYesNo.mockResolvedValue(true);
     await publish(args());
-    expect(confirmYesNo).toHaveBeenCalledWith("Make alice/demo public so others can find and install it? [y/N] ");
-    expect(patches).toEqual([{ visibility: "public" }]);
     expect(createBody).not.toHaveProperty("visibility");
-    expect(out.join("\n")).toContain("alice/demo is public.");
+    expect(patches).toEqual([]);
+    expect(out.join("\n")).not.toMatch(/public|private|visibility/i);
   });
 
-  it("interactive no: stays private and prints the exact edit command", async () => {
-    stub({ exists: false });
-    isInteractive.mockReturnValue(true);
+  it("a new version of an existing artifact sends no PATCH", async () => {
+    stub({ exists: true });
     await publish(args());
     expect(patches).toEqual([]);
-    expect(out.join("\n")).toContain("ahood skill edit alice/demo --visibility public");
   });
 
-  it("non-TTY: no prompt, private, hint printed", async () => {
+  it("--visibility is no longer a flag: refused before any request", async () => {
     stub({ exists: false });
-    await publish(args());
-    expect(confirmYesNo).not.toHaveBeenCalled();
-    expect(patches).toEqual([]);
-    expect(out.join("\n")).toContain("ahood skill edit alice/demo --visibility public");
+    await expect(publish(args("--visibility", "public"))).rejects.toThrow(/--visibility/);
+    expect(fetchedUrls).toEqual([]);
   });
 
-  it("--visibility public skips the prompt even on a TTY", async () => {
+  it("--json keeps stdout to one JSON object", async () => {
     stub({ exists: false });
-    isInteractive.mockReturnValue(true);
-    await publish(args("--visibility", "public"));
-    expect(confirmYesNo).not.toHaveBeenCalled();
-    expect(patches).toEqual([{ visibility: "public" }]);
-  });
-
-  it("--visibility private skips the prompt and prints no hint", async () => {
-    stub({ exists: false });
-    isInteractive.mockReturnValue(true);
-    await publish(args("--visibility=private"));
-    expect(confirmYesNo).not.toHaveBeenCalled();
-    expect(patches).toEqual([]);
-    expect(out.join("\n")).not.toContain("--visibility public");
-  });
-
-  it("--json never prompts and keeps stdout to one JSON object", async () => {
-    stub({ exists: false });
-    isInteractive.mockReturnValue(true);
     await publish(args("--json"));
-    expect(confirmYesNo).not.toHaveBeenCalled();
     expect(out).toHaveLength(1);
     expect(() => JSON.parse(out[0])).not.toThrow();
-  });
-
-  it("rejects an invalid --visibility before any request", async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal("fetch", fetchSpy);
-    await expect(publish(args("--visibility", "secret"))).rejects.toThrow(/--visibility must be "public" or "private"/);
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("a new version of an existing artifact never prompts or hints", async () => {
-    stub({ exists: true });
-    isInteractive.mockReturnValue(true);
-    await publish(args());
-    expect(confirmYesNo).not.toHaveBeenCalled();
-    expect(patches).toEqual([]);
-    expect(out.join("\n")).not.toContain("--visibility public");
   });
 });

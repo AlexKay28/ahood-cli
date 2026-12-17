@@ -8,8 +8,7 @@ import { printJson } from "../json-output.js";
 
 // These are skill-entity verbs (reached as `ahood skill share`/`ahood skill
 // unshare`, registered in SKILL_COMMANDS in index.ts), not group verbs --
-// they mutate a skill's sharing, not a group. Grouped together in one file
-// the same way star.ts groups its own paired verbs (star/unstar).
+// they mutate a skill's sharing, not a group.
 
 type ShareResponse = { shared: boolean };
 

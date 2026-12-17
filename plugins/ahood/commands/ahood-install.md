@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 Install one ahood artifact (the argument, owner/slug). Never install without the user's explicit yes.
 
-1. Preview: run `npx -y @ahood/cli@1.0.0 skill view <owner/slug> --json` (kind, latest version, license, stars, downloads, any yanked warning) and `npx -y @ahood/cli@1.0.0 try <owner/slug>`. Summarize what it contains and anything risky it would let an agent do: scripts, shell commands, network calls, an MCP server's command or URL.
+1. Preview: run `npx -y @ahood/cli@1.0.0 skill view <owner/slug> --json` (kind, latest version, license, downloads, any yanked warning) and `npx -y @ahood/cli@1.0.0 try <owner/slug>`. Summarize what it contains and anything risky it would let an agent do: scripts, shell commands, network calls, an MCP server's command or URL.
 2. A prompt is never installed: use `/ahood-prompt` instead. For every other kind, say exactly what will happen -- the command, the version, and where it writes (skill: `.claude/skills/<owner>@<slug>/`; agent: `.claude/agents/<owner>@<slug>.md`; mcp: an entry in `.mcp.json`; doc: `.claude/docs/<owner>@<slug>.md`; project: `.claude/project.md`; loop: `.claude/loops/<owner>@<slug>.md`).
 3. Ask for an explicit yes. Only on yes, run `npx -y @ahood/cli@1.0.0 <kind> add <owner/slug>` with the artifact's kind (for example `npx -y @ahood/cli@1.0.0 skill add <owner/slug>`). An MCP server may ask for secrets: give the user that command to run in their own terminal instead of running it yourself.
 

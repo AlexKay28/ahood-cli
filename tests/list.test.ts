@@ -50,7 +50,7 @@ describe("listSkills", () => {
     expect(logSpy).toHaveBeenCalledWith("You haven't published any skills yet.");
   });
 
-  it("prints one line per skill including owner, visibility, and stats", async () => {
+  it("prints one line per skill including owner and downloads", async () => {
     stubApi(200, {
       skills: [
         { slug: "demo", name: "Demo", tagline: "a demo", visibility: "public", downloads_count: 5, stars_count: 2, profiles: { username: "alice" } },
@@ -60,11 +60,11 @@ describe("listSkills", () => {
 
     await listSkills();
 
-    expect(logSpy).toHaveBeenCalledWith("alice/demo (public) - Demo: a demo (5 downloads, 2 stars)");
-    expect(logSpy).toHaveBeenCalledWith("alice/secret (private) - Secret (0 downloads, 0 stars)");
+    expect(logSpy).toHaveBeenCalledWith("alice/demo - Demo: a demo (5 downloads)");
+    expect(logSpy).toHaveBeenCalledWith("alice/secret - Secret (0 downloads)");
   });
 
-  it("--json prints the raw skills array, including owner, instead of formatted prose", async () => {
+  it("--json prints the skills array, including owner, without popularity or visibility fields", async () => {
     const skills = [
       { slug: "demo", name: "Demo", tagline: "a demo", visibility: "public", downloads_count: 5, stars_count: 2, profiles: { username: "alice" } },
     ];
@@ -72,7 +72,9 @@ describe("listSkills", () => {
 
     await listSkills(["--json"]);
 
-    expect(logSpy).toHaveBeenCalledWith(JSON.stringify(skills));
+    expect(logSpy).toHaveBeenCalledWith(
+      JSON.stringify([{ slug: "demo", name: "Demo", tagline: "a demo", downloads_count: 5, profiles: { username: "alice" } }]),
+    );
   });
 
   it("surfaces the server's error message on a non-2xx response", async () => {
@@ -95,6 +97,6 @@ describe("listSkills", () => {
 
     await listSkills();
 
-    expect(logSpy).toHaveBeenCalledWith("(unknown)/orphaned (public) - Orphaned (0 downloads, 0 stars)");
+    expect(logSpy).toHaveBeenCalledWith("(unknown)/orphaned - Orphaned (0 downloads)");
   });
 });

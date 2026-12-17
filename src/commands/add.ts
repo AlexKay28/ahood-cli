@@ -23,7 +23,6 @@ import { assertCanonicalEntryPaths, tarEntryPath } from "../archive-entries.js";
 import { UsageError } from "../usage-error.js";
 import { parseArgs } from "../flags.js";
 import { TOKEN_ENV } from "../credentials.js";
-import { printRateHint } from "../rate-hint.js";
 import { assertKind, describeKind, isPinnedFileKind, KINDS, strictKind, type CliKind, type KindScope, type PinnedFileKind } from "../kinds.js";
 import { buildProvenanceHeader, type ProvenanceHeaderMeta } from "../provenance-header.js";
 import { usageLine } from "../help.js";
@@ -1580,8 +1579,6 @@ export async function add(args: string[], scope?: KindScope): Promise<void> {
     });
     return;
   }
-  // ahood#1640: reached only after a completed install (every failure throws).
-  printRateHint(strictKind(scope) ?? "skill", spec.owner, spec.skill);
 }
 
 async function addArtifact(

@@ -7,41 +7,27 @@ import { unrecognizedArgs } from "../flags.js";
 import { assertKind, ensureRemoteKind, type KindScope } from "../kinds.js";
 import { usageLine } from "../help.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
-
+import { withoutDroppedFields } from "../registry-row-json.js";
 
 // Matches GET /api/v1/skills/{owner}/{skill}'s actual response shape
-// (app/api/v1/skills/[owner]/[skill]/route.ts): visibility is always
-// present (resolveSkillByOwnerSlug's base column set), the rest is the
-// route's explicit selectColumns list plus the owner/is_starred fields it
-// adds after the query.
-export type SkillStats = {
-  views: number;
-  reads: number;
-  downloads: number;
-  stars: number;
-  upvotes: number;
-  downvotes: number;
-};
+// (app/api/v1/skills/[owner]/[skill]/route.ts): the route's explicit
+// selectColumns list plus the owner field it adds after the query. Popularity
+// and visibility fields an older registry may still send are stripped from
+// --json (registry-row-json.ts).
 
 type SkillDetail = {
   slug: string;
   name: string;
   tagline: string | null;
   license: string | null;
-  visibility: string;
   tags: string[];
   homepage: string | null;
   repository: string | null;
   downloads_count: number;
-  stars_count: number;
   created_at: string;
   updated_at: string;
   owner: string;
   kind?: string;
-  is_starred: boolean | null;
-  // ahood#1640: both optional -- an older registry sends neither.
-  stats?: SkillStats;
-  my_vote?: 1 | -1 | null;
   skill_versions: {
     version: string;
     checksum_sha256: string;
@@ -83,10 +69,6 @@ export async function viewSkill(owner: string, skill: string): Promise<SkillDeta
   });
 }
 
-export function formatStats(stats: SkillStats): string {
-  return `views ${stats.views} · reads ${stats.reads} · installs ${stats.downloads} · stars ${stats.stars} · ▲${stats.upvotes} ▼${stats.downvotes}`;
-}
-
 export async function view(args: string[], scope?: KindScope): Promise<void> {
   const USAGE = usageLine(scope?.noun ?? "skill", "view");
   const jsonOutput = args.includes("--json");
@@ -99,7 +81,7 @@ export async function view(args: string[], scope?: KindScope): Promise<void> {
   if (!spec) throw new UsageError(USAGE);
   const { owner, skill } = parseOwnerSkill(spec, USAGE);
 
-  const url = `${getApiUrl()}/${owner}/${skill}`;
+  const url = `${getApiUrl()}/workspace/skills/${owner}/${skill}`;
   if (web) {
     await ensureRemoteKind(scope, owner, skill, "view", "open");
     if (jsonOutput) console.log(JSON.stringify({ url }));
@@ -111,7 +93,7 @@ export async function view(args: string[], scope?: KindScope): Promise<void> {
   assertKind(scope, `${owner}/${skill}`, detail.kind, "view", "show");
 
   if (jsonOutput) {
-    console.log(JSON.stringify(detail));
+    console.log(JSON.stringify(withoutDroppedFields(detail)));
     return;
   }
 
@@ -130,16 +112,11 @@ export async function view(args: string[], scope?: KindScope): Promise<void> {
   if (detail.tagline) field("tagline:", sanitizeForTerminal(detail.tagline));
   field("tags:", detail.tags.length > 0 ? detail.tags.map((t) => sanitizeForTerminal(t)).join(", ") : "-");
   field("license:", sanitizeForTerminal(detail.license ?? "-"));
-  field("visibility:", detail.visibility);
   field("homepage:", sanitizeForTerminal(detail.homepage ?? "-"));
   field("repository:", sanitizeForTerminal(detail.repository ?? "-"));
   field("version:", detail.skill_versions ? sanitizeForTerminal(detail.skill_versions.version) : "no published version");
   field("downloads:", String(detail.downloads_count));
-  field("stars:", String(detail.stars_count));
   field("created:", sanitizeForTerminal(detail.created_at));
   field("updated:", sanitizeForTerminal(detail.updated_at));
-  if (detail.is_starred !== null) field("starred:", detail.is_starred ? "yes" : "no");
-  if (detail.stats) field("usage:", formatStats(detail.stats));
-  if (detail.my_vote === 1 || detail.my_vote === -1) field("your vote:", detail.my_vote === 1 ? "up" : "down");
   console.log(url);
 }

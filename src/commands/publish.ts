@@ -5,7 +5,6 @@ import { createGzip } from "node:zlib";
 import { apiJson, ApiError, sanitizeErrorMessage } from "../http.js";
 import { parseArgs } from "../flags.js";
 import { usageLine } from "../help.js";
-import { confirmYesNo, isInteractive } from "../confirm.js";
 import { parseOwnerSkill, SEMVER_RE, validateExternalUrl } from "../spec.js";
 import { UsageError } from "../usage-error.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
@@ -31,7 +30,6 @@ async function assertPublishTargetKind(scope: KindScope, owner: string, skill: s
   assertKind(scope, `${owner}/${skill}`, detail.kind, "publish", "publish a new version of");
 }
 
-type Visibility = "public" | "private";
 type InitResponse = { upload_url: string; storage_path: string; version_id: string };
 type CreateResponse = { id: string; slug: string; owner: string };
 type VersionStatusResponse = { version: string; status: string; failure_reason?: string | null };
@@ -284,7 +282,7 @@ async function tarGzDirectory(dir: string, rootDocName?: string): Promise<Buffer
 
 const PUBLISH_VALUE_FLAGS = [
   "--path", "--name", "--tagline", "--tags", "--license",
-  "--homepage", "--repository", "--kind", "--changelog", "--visibility",
+  "--homepage", "--repository", "--kind", "--changelog",
 ];
 
 function parsePublishArgs(args: string[], USAGE: string): {
@@ -300,7 +298,6 @@ function parsePublishArgs(args: string[], USAGE: string): {
   repository?: string;
   kind?: string;
   changelog?: string;
-  visibility?: Visibility;
 } {
   const removed = REMOVED_PUBLISH_FLAGS.filter((f) => args.some((a) => a === f || a.startsWith(`${f}=`)));
   if (removed.length > 0) {
@@ -310,8 +307,7 @@ function parsePublishArgs(args: string[], USAGE: string): {
     );
   }
   // Every flag publish reads is declared here and nothing else gets through
-  // (ahood-cli#260): `publish a/b@1.0.0 --visiblity public` used to publish
-  // with the visibility flag dropped, i.e. private, at exit 0.
+  // (ahood-cli#260): a misspelled flag used to be dropped at exit 0.
   const flags = parseArgs(args, {
     usage: USAGE,
     booleans: ["--json"],
@@ -327,10 +323,6 @@ function parsePublishArgs(args: string[], USAGE: string): {
   const repository = flags.value("--repository");
   const kind = flags.value("--kind");
   const changelog = flags.value("--changelog");
-  const visibility = flags.value("--visibility");
-  if (visibility !== undefined && visibility !== "public" && visibility !== "private") {
-    throw new UsageError(`--visibility must be "public" or "private" (got "${visibility}").\n${USAGE}`);
-  }
 
   // ahood skill publish <owner>/<skill>@<version>
   const spec = flags.positionals[0];
@@ -363,7 +355,6 @@ function parsePublishArgs(args: string[], USAGE: string): {
     repository,
     kind,
     changelog,
-    visibility: visibility as Visibility | undefined,
   };
 }
 
@@ -375,19 +366,7 @@ type CreateOpts = {
   homepage?: string;
   repository?: string;
   kind?: string;
-  visibility?: Visibility;
 };
-
-// ahood#1612: the server creates every new artifact private, and authors
-// missed that they then had to run `ahood skill edit --visibility public`
-// (zero installs). Asked only at the moment of CREATING (never on a new
-// version of an existing artifact), only when --visibility was not given and
-// a person can answer: not --json, not piped. Anything else stays private.
-async function chooseVisibility(owner: string, skill: string, opts: CreateOpts, jsonOutput: boolean): Promise<Visibility> {
-  if (opts.visibility !== undefined) return opts.visibility;
-  if (jsonOutput || !isInteractive()) return "private";
-  return (await confirmYesNo(`Make ${owner}/${skill} public so others can find and install it? [y/N] `)) ? "public" : "private";
-}
 
 // Creates the skill under the caller's own account when versions/init 404s
 // -- skill creation is CLI-only now (there is no separate `ahood create`;
@@ -446,7 +425,7 @@ async function initVersion(
   changelog: string | undefined,
   createOpts: CreateOpts,
   jsonOutput: boolean,
-): Promise<{ init: InitResponse; created?: CreateResponse; visibility?: Visibility }> {
+): Promise<{ init: InitResponse; created?: CreateResponse }> {
   const path = `/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}/versions/init`;
   // changelog_md matches the field name versions.ts's SkillVersion type already
   // reads on the GET side (ahood-cli#87) -- only sent when --changelog was
@@ -461,15 +440,10 @@ async function initVersion(
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 404) throw error;
     const created = await createSkillForPublish(owner, skill, createOpts, jsonOutput);
-    // The create request does not carry visibility (the server creates
-    // private; edit's PATCH is the one way to change it), so the choice is
-    // applied after the publish succeeds -- a failed upload must not leave a
-    // public, empty artifact behind.
-    const visibility = await chooseVisibility(owner, skill, createOpts, jsonOutput);
     // Retry exactly once. If this ALSO 404s (e.g. a race, or the create
     // silently didn't take), let that error propagate rather than looping.
     const init = await apiJson<InitResponse>(path, { method: "POST", headers: { "Content-Type": "application/json" }, body });
-    return { init, created, visibility };
+    return { init, created };
   }
 }
 
@@ -498,7 +472,7 @@ type UpdateResponse = { slug: string; tagline: string | null; tags_warning?: str
 async function updateExistingSkillMetadata(
   owner: string,
   skill: string,
-  opts: { tagline?: string; tags?: string; license?: string; homepage?: string; repository?: string; visibility?: Visibility },
+  opts: { tagline?: string; tags?: string; license?: string; homepage?: string; repository?: string },
   jsonOutput: boolean,
 ): Promise<void> {
   const body: Record<string, unknown> = {};
@@ -507,9 +481,6 @@ async function updateExistingSkillMetadata(
   if (opts.license !== undefined) body.license = opts.license;
   if (opts.homepage !== undefined) body.homepage = opts.homepage;
   if (opts.repository !== undefined) body.repository = opts.repository;
-  // Only an explicit --visibility reaches an existing artifact; a re-publish
-  // never prompts and never changes visibility on its own (ahood#1612).
-  if (opts.visibility !== undefined) body.visibility = opts.visibility;
   if (Object.keys(body).length === 0) return;
 
   const updated = await apiJson<UpdateResponse>(
@@ -570,7 +541,7 @@ function assertValidPromptMd(path: string): void {
 export async function publish(args: string[], scope?: KindScope): Promise<void> {
   const jsonOutput = args.includes("--json");
   const parsed = parsePublishArgs(args, publishUsage(scope));
-  const { owner, skill, version, path, name, tagline, tags, license, homepage, repository, changelog, visibility: visibilityFlag } = parsed;
+  const { owner, skill, version, path, name, tagline, tags, license, homepage, repository, changelog } = parsed;
   // A kind-scoped publish implies its kind. The dispatcher has already
   // refused a contradictory --kind before this runs, so the flag (when the
   // legacy `ahood skill publish` passes one through) and the scope can't
@@ -597,13 +568,13 @@ export async function publish(args: string[], scope?: KindScope): Promise<void> 
 
   const archive = await tarGzDirectory(path, KINDS[resolvedKind ?? "skill"].rootDoc);
 
-  const { init, created, visibility: createdVisibility } = await initVersion(
+  const { init, created } = await initVersion(
     owner,
     skill,
     version,
     archive.length,
     changelog,
-    { name, tagline, tags, license, homepage, repository, kind: resolvedKind, visibility: visibilityFlag },
+    { name, tagline, tags, license, homepage, repository, kind: resolvedKind },
     jsonOutput,
   );
 
@@ -613,7 +584,7 @@ export async function publish(args: string[], scope?: KindScope): Promise<void> 
   // already existed, and the metadata flags still need to reach the server
   // -- see updateExistingSkillMetadata's comment.
   if (!created) {
-    await updateExistingSkillMetadata(owner, skill, { tagline, tags, license, homepage, repository, visibility: visibilityFlag }, jsonOutput);
+    await updateExistingSkillMetadata(owner, skill, { tagline, tags, license, homepage, repository }, jsonOutput);
   }
 
   // TS's lib.dom BodyInit (in scope here since tsconfig has no explicit
@@ -659,24 +630,6 @@ export async function publish(args: string[], scope?: KindScope): Promise<void> 
     throw new Error(`Publish failed: ${sanitizeForTerminal(result.failure_reason ?? "unknown reason")}`);
   }
 
-  // ahood#1612: apply the create-time choice now that the first version is
-  // in. A private result in a non-interactive run prints the exact command
-  // that makes it public; the hint is human-only (--json stays one object).
-  let visibilityNote: string | undefined;
-  if (created) {
-    const ref = `${created.owner}/${created.slug}`;
-    if (createdVisibility === "public") {
-      await apiJson(`/api/v1/skills/${encodeURIComponent(owner)}/${encodeURIComponent(skill)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ visibility: "public" }),
-      });
-      visibilityNote = `${ref} is public.`;
-    } else if (visibilityFlag === undefined) {
-      visibilityNote = `${ref} is private. To let others find and install it: ahood skill edit ${ref} --visibility public`;
-    }
-  }
-
   if (jsonOutput) {
     const output: { version: string; status: string; failure_reason?: string; created?: CreateResponse } = {
       version: result.version,
@@ -687,6 +640,5 @@ export async function publish(args: string[], scope?: KindScope): Promise<void> 
     console.log(JSON.stringify(output));
   } else {
     console.log(`Published ${owner}/${skill}@${sanitizeForTerminal(result.version)} (${sanitizeForTerminal(result.status)})`);
-    if (visibilityNote) console.log(visibilityNote);
   }
 }
