@@ -6,18 +6,17 @@ import { UsageError } from "../usage-error.js";
 import { KINDS, strictKind, type CliKind, type KindScope } from "../kinds.js";
 import { usageLine } from "../help.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
+import { withoutDroppedFields } from "../registry-row-json.js";
 
 // GET /api/v1/skills's browse row (ahood app/api/v1/skills/route.ts select:
-// id, slug, name, tagline, tags, kind, downloads_count, stars_count, user_id,
-// profiles). kind and stars_count are additive (#657) and typed optional so an
-// older server's row still parses; updated_at is not selected by that route.
+// id, slug, name, tagline, tags, kind, downloads_count, user_id, profiles).
+// kind is additive (#657) and typed optional so an older server's row still parses; updated_at is not selected by that route.
 export type SearchRow = {
   slug: string;
   name: string;
   tagline: string | null;
   kind?: string;
   downloads_count: number;
-  stars_count?: number;
   updated_at?: string;
   profiles: { username: string } | null;
 };
@@ -26,10 +25,10 @@ export type SearchRow = {
 type SearchResult = { skills: SearchRow[]; closest?: SearchRow[] };
 export type SearchOutcome = { skills: SearchRow[]; closest: SearchRow[] };
 
-// The registry's browse sorts (ahood lib/skills/browse-sort.ts SORT_OPTIONS);
-// an unknown value falls back to downloads server-side, so it is refused here
+// The recency sorts the CLI offers (no --sort means relevance);
+// an unknown value falls back to the default server-side, so it is refused here
 // instead of silently sorting by something the user did not ask for.
-export const SEARCH_SORTS = ["rank", "downloads", "stars", "recent", "updated"] as const;
+export const SEARCH_SORTS = ["recent", "updated"] as const;
 export type SearchSort = (typeof SEARCH_SORTS)[number];
 
 
@@ -104,7 +103,7 @@ export async function search(args: string[], scope?: KindScope): Promise<void> {
   const { skills, closest } = await searchSkillsWithWebFallback(query, jsonOutput, limit, kind);
 
   if (jsonOutput) {
-    console.log(JSON.stringify(skills));
+    console.log(JSON.stringify(skills.map(withoutDroppedFields)));
     return;
   }
   if (skills.length === 0 && closest.length > 0) {

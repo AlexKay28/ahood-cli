@@ -33,13 +33,11 @@ const bash = (args: string) => `Bash(${AHOOD_CLI} ${args})`;
 export const CLAUDE_COMMAND_ALLOWED_TOOLS: Record<string, string[]> = {
   ahood: [bash("status --json")],
   "ahood-find": [bash("find *")],
-  "ahood-trending": [bash("find *")],
   "ahood-try": [bash("try *")],
   "ahood-install": [bash("skill view *"), bash("try *")],
   "ahood-prompt": [bash("prompt read *"), bash("prompt get *")],
   "ahood-loop": [bash("try *")],
   "ahood-project": [bash("project --json")],
-  "ahood-star": [],
   "ahood-publish": [bash("stats --json"), bash("try *")],
   "ahood-stats": [bash("stats --json")],
   "ahood-sync": [bash("sync --dry-run --json"), bash("skill diff *")],
@@ -133,8 +131,8 @@ export function claudePluginManifest(): string {
       displayName: "ahood",
       version: CLI_VERSION,
       description:
-        "ahood in Claude Code: the registry's MCP tools (search, fetch, publish skills, agents, MCP servers, docs), plus " +
-        "/ahood commands to find, try and install artifacts, use prompts and loops, publish, star, see your stats, " +
+        "ahood in Claude Code: live monitoring of your agent sessions, and MCP tools to search a shared skill pool and manage your personal skill library, plus " +
+        "/ahood commands to find, try and install artifacts, use prompts and loops, publish, see your stats, " +
         "sync updates, review evolution proposals and capture private snaps.",
       author: { name: "ahood", url: REPO_URL },
       homepage: "https://www.ahood.dev/docs#mcp",

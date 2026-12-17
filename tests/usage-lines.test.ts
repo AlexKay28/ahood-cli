@@ -1,6 +1,4 @@
 import { describe, expect, it, vi } from "vitest";
-import { star, unstar } from "../src/commands/star.js";
-import { vote } from "../src/commands/vote.js";
 import { read } from "../src/commands/read.js";
 import { versions } from "../src/commands/versions.js";
 import { pin } from "../src/commands/pin.js";
@@ -34,13 +32,8 @@ describe("usage lines name the right command and placeholder (ahood-cli#250)", (
     ["agent", "agent"],
     ["mcp", "server"],
     ["doc", "doc"],
-  ] as const)("star/unstar/vote/read/versions under %s", async (noun, ph) => {
+  ] as const)("read/versions under %s", async (noun, ph) => {
     const scope = noun === "skill" ? undefined : scopeOf(noun);
-    await expect(star([], scope)).rejects.toThrow(`Usage: ahood ${noun} star <owner>/<${ph}>`);
-    await expect(unstar([], scope)).rejects.toThrow(`Usage: ahood ${noun} unstar <owner>/<${ph}>`);
-    await expect(vote([], scope)).rejects.toThrow(
-      `Usage: ahood ${noun} vote <owner>/<${ph}> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]`,
-    );
     await expect(read([], scope)).rejects.toThrow(`Usage: ahood ${noun} read <owner>/<${ph}> [--json]`);
     await expect(versions([], scope)).rejects.toThrow(`Usage: ahood ${noun} versions <owner>/<${ph}> [--json]`);
   });

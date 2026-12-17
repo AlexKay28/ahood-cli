@@ -29,9 +29,6 @@ const SKILL_VALID: Record<string, string[]> = {
   remove: ["alice/foo"],
   edit: ["alice/foo", "--tagline", "x"],
   unpublish: ["alice/foo", "--yes"],
-  star: ["alice/foo"],
-  unstar: ["alice/foo"],
-  vote: ["alice/foo", "up"],
   share: ["alice/foo", "--group", "team"],
   unshare: ["alice/foo", "--group", "team"],
   init: ["my-skill"],
@@ -213,17 +210,17 @@ describe("strict argument parsing (ahood-cli#260)", () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("edit refuses a misspelled --visiblity instead of dropping it", async () => {
+    it("edit refuses a misspelled flag instead of dropping it", async () => {
       respondWith({});
-      await expect(SKILL_COMMANDS.edit(["alice/foo", "--tagline", "x", "--visiblity", "public"])).rejects.toThrow(
-        /Unknown flag: --visiblity/,
+      await expect(SKILL_COMMANDS.edit(["alice/foo", "--tagline", "x", "--licence", "MIT"])).rejects.toThrow(
+        /Unknown flag: --licence/,
       );
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    it("publish refuses a misspelled --visiblity instead of publishing private", async () => {
-      await expect(SKILL_COMMANDS.publish(["alice/foo@1.0.0", "--visiblity", "public"])).rejects.toThrow(
-        /Unknown flag: --visiblity/,
+    it("publish refuses the removed --visibility flag instead of dropping it", async () => {
+      await expect(SKILL_COMMANDS.publish(["alice/foo@1.0.0", "--visibility", "public"])).rejects.toThrow(
+        /Unknown flag: --visibility/,
       );
       expect(fetchMock).not.toHaveBeenCalled();
     });

@@ -257,21 +257,21 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
     examples: ["ahood activity", "ahood activity --json", "ahood activity show evt_1a2b3c"],
   },
   {
-    usage: "ahood find [<query>] [--kind <kind>] [--sort rank|downloads|stars|recent|updated] [--limit <n>] [--json]",
+    usage: "ahood find [<query>] [--kind <kind>] [--sort recent|updated] [--limit <n>] [--json]",
     summary: "Find skills, agents, MCP servers, docs, project guides, loops and prompts in the registry.",
     desc:
       "Searches the registry across every kind (GET /api/v1/skills, the same request as `ahood skill search`) and " +
-      "prints one line per result: owner/slug, kind, its one-line purpose, stars and downloads. --kind narrows to " +
-      "one kind (skill, agent, mcp, doc, project, loop, prompt); --sort picks the order (default: rank, the " +
-      "registry's recommended order; downloads for the most installed). The query may be left out when --kind or " +
+      "prints one line per result: owner/slug, kind, its one-line purpose and downloads. --kind narrows to " +
+      "one kind (skill, agent, mcp, doc, project, loop, prompt); --sort picks the order (default: relevance; " +
+      "recent for newly added, updated for last changed). The query may be left out when --kind or " +
       "--sort is given, which browses instead of searching. Needs a login.",
     flags: [
       "--kind <kind>   Only this kind: skill, agent, mcp, doc, project, loop or prompt.",
-      "--sort <sort>   rank (default), downloads, stars, recent (newly added) or updated.",
+      "--sort <sort>   recent (newly added) or updated. Without it, results are ordered by relevance.",
       "--limit <n>     At most n results (1-50; the registry's default is 20).",
-      "--json          Emit [{ref, owner, slug, kind, name, tagline, stars, downloads, updated_at}].",
+      "--json          Emit [{ref, owner, slug, kind, name, tagline, downloads, updated_at}].",
     ],
-    examples: ['ahood find "paddle webhooks" --kind skill', "ahood find --sort downloads --kind mcp --limit 5", "ahood find pdf --json"],
+    examples: ['ahood find "paddle webhooks" --kind skill', "ahood find --sort recent --kind mcp --limit 5", "ahood find pdf --json"],
   },
   {
     usage: "ahood try <owner>/<slug> [--json]",
@@ -285,14 +285,14 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
   },
   {
     usage: "ahood stats [--json]",
-    summary: "Show your own artifacts with their views, reads, downloads, stars and votes, the totals, recent activity and self-evolution counts.",
+    summary: "Show your own artifacts with their views, reads and downloads, the totals, recent activity and self-evolution counts.",
     desc:
-      "Lists every artifact you have published (public and private) with views, reads, downloads, stars, upvotes, downvotes and net score, sums them, prints your " +
+      "Lists every artifact you have published with views, reads and downloads, sums them, prints your " +
       "recent activity (GET /api/v1/users/<you>/activity) and how many of your artifacts are evolving and how " +
       "many proposals wait for review (GET /api/v1/enhancements/summary). The evolution dashboard's yield " +
       "numbers need a browser session, so they are not shown here: see https://www.ahood.dev/workspace/my-evolution. " +
       "Needs a login.",
-    flags: ["--json    Emit {owner, totals, artifacts, activity, evolution}; totals and each artifact also carry views, reads, upvotes, downvotes and net_score."],
+    flags: ["--json    Emit {owner, totals, artifacts, activity, evolution}; totals and each artifact carry downloads, views and reads."],
     examples: ["ahood stats", "ahood stats --json"],
   },
   {
@@ -423,8 +423,8 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
   },
   {
     usage: "ahood skill list [--json]",
-    summary: "List your own skills, public and private.",
-    desc: "List your own skills, public and private.",
+    summary: "List your own skills.",
+    desc: "List your own skills.",
     flags: ["--json    Emit the raw skill objects instead of formatted lines."],
   },
   {
@@ -459,7 +459,7 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
     ],
   },
   {
-    usage: "ahood skill edit <owner>/<skill> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]",
+    usage: "ahood skill edit <owner>/<skill> [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]",
     summary: "Update a skill you own, changing only the flags you pass.",
     desc:
       "Update a skill you own. Only the flags you pass are changed. Every flag also accepts " +
@@ -468,10 +468,9 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
       "--tagline <text>              Short one-line description.",
       "--tags <comma,separated>      Replaces the skill's tag list.",
       "--license <id>                An SPDX license identifier, e.g. MIT.",
-      "--visibility public|private   Who can see and install the skill.",
       "--homepage <url>              The skill's homepage URL.",
       "--repository <url>            The skill's source repository URL.",
-      "--json                        Emit the updated skill: {owner, skill, slug, tagline, license, visibility, tags, ...}.",
+      "--json                        Emit the updated skill: {owner, skill, slug, tagline, license, tags, ...}.",
     ],
     examples: ['ahood skill edit alice/pdf-tools --tagline "Merge and split PDFs"'],
   },
@@ -490,39 +489,10 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
     ],
   },
   {
-    usage: "ahood skill star <owner>/<skill> [--json]",
-    summary: "Star a skill.",
-    desc: "Star a skill.",
-    flags: ["--json    Emit {owner, skill, starred} instead of prose."],
-  },
-  {
-    usage: "ahood skill unstar <owner>/<skill> [--json]",
-    summary: "Remove your star from a skill.",
-    desc: "Remove your star from a skill.",
-    flags: ["--json    Emit {owner, skill, starred} instead of prose."],
-  },
-  {
-    usage: "ahood skill vote <owner>/<skill> up|down|--clear [--note <text>] [--version <x.y.z>] [--json]",
-    summary: "Vote a skill up or down after using it, or clear your vote with --clear.",
-    desc:
-      "Rate a skill you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. " +
-      "You can vote only after installing or reading it (or starring it), and not on your own artifacts. One vote per account; voting again changes it. " +
-      "`ahood skill vote <owner>/<skill> --clear` removes your vote. Needs a token with the publish scope. " +
-      "Set AHOOD_AGENT=1 when an agent runs the CLI so the vote is recorded as an agent's.",
-    flags: [
-      "--note <text>       Why (max 500 characters); only the artifact's owner sees it.",
-      "--version <x.y.z>   The version you evaluated (default: the latest).",
-      "--clear             Remove your vote instead of casting one.",
-      "--json              Emit {value, upvotes, downvotes}.",
-    ],
-    examples: ['ahood skill vote alice/pdf-tools up --note "merged 40 PDFs without errors"', "ahood skill vote alice/pdf-tools --clear"],
-  },
-  {
     usage: "ahood skill share <owner>/<skill> --group <group> [--json]",
-    summary: "Share a skill you own with a group, without changing its public/private visibility.",
+    summary: "Share a skill you own with a group.",
     desc:
-      "Share a skill you own with a group. Sharing is additive -- it doesn't change the skill's own " +
-      "public/private visibility, it just makes it visible to everyone in the group too. You must own the " +
+      "Share a skill you own with a group. Sharing is additive: it makes the skill visible to everyone in the group too. You must own the " +
       "skill and already be a member of the target group.",
     flags: ["--group <group>   The group's slug (from `ahood group list`).", "--json            Emit {owner, skill, group, shared} instead of prose."],
     examples: ["ahood skill share alice/pdf-tools --group design-team"],
@@ -530,7 +500,7 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
   {
     usage: "ahood skill unshare <owner>/<skill> --group <group> [--json]",
     summary: "Stop sharing a skill you own with a group.",
-    desc: "Stop sharing a skill you own with a group. Does not affect the skill's own visibility.",
+    desc: "Stop sharing a skill you own with a group.",
     flags: ["--group <group>   The group's slug.", "--json            Emit {owner, skill, group, shared} instead of prose."],
     examples: ["ahood skill unshare alice/pdf-tools --group design-team"],
   },
@@ -545,7 +515,7 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
   },
   {
     usage:
-      "ahood skill publish <owner>/<skill>@<version> [--path <dir>] [--kind skill|agent|mcp|doc|project|loop|prompt] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]",
+      "ahood skill publish <owner>/<skill>@<version> [--path <dir>] [--kind skill|agent|mcp|doc|project|loop|prompt] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]",
     summary:
       "Publish a new version of a skill, agent, mcp server manifest, doc, project guide, loop, or prompt from a folder containing SKILL.md, AGENT.md, server.json, DOC.md, PROJECT.md, LOOP.md, or PROMPT.md, creating the skill first if it doesn't already exist.",
     desc:
@@ -557,7 +527,7 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
       "rename isn't supported); --tagline/--tags/--license/--homepage/--repository apply whether this creates the " +
       "artifact or publishes a new version of one that already exists. " +
       "Processing happens server-side after upload; this command polls and reports the final published/failed status. " +
-      "A new artifact is private until made public: in a terminal publish asks, otherwise it stays private and prints the `ahood skill edit <owner>/<skill> --visibility public` command. " +
+      "The artifact goes into your personal space; use `ahood skill share <owner>/<skill> --group <group>` to share it with a group. " +
       "Every flag also accepts the --flag=value form, needed when a value itself starts with --.",
     flags: [
       "--kind <kind>                 skill, agent, mcp, doc, project, loop, or prompt. Auto-detected from the folder's root doc when omitted.",
@@ -568,7 +538,6 @@ export const SKILL_COMMANDS_HELP: CommandHelp[] = [
       "--homepage <url>              The artifact's homepage URL. Updated even on a re-publish of an existing artifact.",
       "--repository <url>            The artifact's source repository URL. Updated even on a re-publish of an existing artifact.",
       "--changelog <text>            What changed in this version, shown by `ahood skill versions`.",
-      "--visibility public|private   Who can find it. New artifacts are created private; on a terminal, publish asks whether to make a new one public (default no). Pass this to skip the question (scripts, CI). On a re-publish it changes visibility only when given.",
       "--json                        Suppress human progress lines; print one {version,status,...} JSON object on completion (or {error, exit_code} on failure).",
     ],
     examples: [
@@ -632,9 +601,9 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
     },
     {
       usage: `${p} list [--json]`,
-      summary: `List your own ${plural}, public and private.`,
+      summary: `List your own ${plural}.`,
       desc:
-        `List your own ${plural}, public and private. The registry returns every entry you own; this keeps only the ${kind} ones ` +
+        `List your own ${plural}. The registry returns every entry you own; this keeps only the ${kind} ones ` +
         "(an entry with no kind in the response is left out, with a warning on stderr). --json keeps `ahood skill list --json`'s shape.",
       flags: ["--json    Emit the raw objects instead of formatted lines."],
     },
@@ -685,17 +654,16 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
       ],
     },
     {
-      usage: `${p} edit <owner>/${n} [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--visibility public|private] [--homepage <url>] [--repository <url>] [--json]`,
+      usage: `${p} edit <owner>/${n} [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--json]`,
       summary: `Update ${a} ${label} you own, changing only the flags you pass.`,
       desc: `Update ${a} ${label} you own; same flags as \`ahood skill edit\`. ${kindRefusal}`,
       flags: [
         "--tagline <text>              Short one-line description.",
         "--tags <comma,separated>      Replaces the tag list.",
         "--license <id>                An SPDX license identifier, e.g. MIT.",
-        "--visibility public|private   Who can see and install it.",
         "--homepage <url>              Homepage URL.",
         "--repository <url>            Source repository URL.",
-        "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, visibility, tags, ...}.",
+        "--json                        Emit the updated entry: {owner, skill, slug, tagline, license, tags, ...}.",
       ],
     },
     {
@@ -710,33 +678,8 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
       ],
     },
     {
-      usage: `${p} star <owner>/${n} [--json]`,
-      summary: `Star ${a} ${label}.`,
-      desc: `Star ${a} ${label}. ${kindRefusal}`,
-      flags: ["--json    Emit {owner, skill, starred} instead of prose."],
-    },
-    {
-      usage: `${p} unstar <owner>/${n} [--json]`,
-      summary: `Remove your star from ${a} ${label}.`,
-      desc: `Remove your star from ${a} ${label}. ${kindRefusal}`,
-      flags: ["--json    Emit {owner, skill, starred} instead of prose."],
-    },
-    {
-      usage: `${p} vote <owner>/${n} up|down|--clear [--note <text>] [--version <x.y.z>] [--json]`,
-      summary: `Vote ${a} ${label} up or down after using it, or clear your vote with --clear.`,
-      desc:
-        `Rate ${a} ${label} you have actually used: up if it worked, down if it was wrong or misleading, ideally with a concrete --note. ` +
-        `Only after installing or reading it, and never on your own. \`${p} vote <owner>/${n} --clear\` removes your vote. ${kindRefusal}`,
-      flags: [
-        "--note <text>       Why (max 500 characters); only the owner sees it.",
-        "--version <x.y.z>   The version you evaluated (default: the latest).",
-        "--clear             Remove your vote instead of casting one.",
-        "--json              Emit {value, upvotes, downvotes}.",
-      ],
-    },
-    {
       usage: `${p} share <owner>/${n} --group <group> [--json]`,
-      summary: `Share ${a} ${label} you own with a group, without changing its visibility.`,
+      summary: `Share ${a} ${label} you own with a group.`,
       desc: `Share ${a} ${label} you own with a group you belong to. ${kindRefusal}`,
       flags: ["--group <group>   The group's slug (from `ahood group list`).", "--json            Emit {owner, skill, group, shared} instead of prose."],
     },
@@ -760,7 +703,7 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
       examples: [`${p} init ${ex.split("/")[1]}`, `${p} init`],
     },
     {
-      usage: `${p} publish <owner>/${n}@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--visibility public|private] [--json]`,
+      usage: `${p} publish <owner>/${n}@<version> [--path <dir>] [--name <text>] [--tagline <text>] [--tags <comma,separated>] [--license <id>] [--homepage <url>] [--repository <url>] [--changelog <text>] [--json]`,
       summary: `Publish a new version of ${a} ${label} from a folder containing ${doc}, creating it first if it doesn't exist yet.`,
       desc:
         `Publish a new version from a folder containing ${doc}; the kind is implied, and a contradictory --kind is refused. ` +
@@ -770,7 +713,6 @@ function registryCommandsHelp(kind: Exclude<CliKind, "skill">): CommandHelp[] {
         "--path <dir>                  Folder to publish (default: the current directory).",
         "--name <text>                 Required only when creating the entry on this publish.",
         "--changelog <text>            What changed in this version.",
-        "--visibility public|private   New entries are private; on a terminal publish asks whether to make a new one public. Pass this to skip the question.",
         "--json                        Print one {version,status,...} JSON object on completion (or {error, exit_code} on failure).",
       ],
       examples: [`${p} publish ${ex}@1.0.0 --name "${info.example.name}"`],
@@ -885,8 +827,7 @@ export const MCP_COMMANDS_HELP: CommandHelp[] = registryCommandsHelp("mcp");
 
 // Every group-entity verb, all reached as `ahood group <verb>` -- mirrors
 // SKILL_COMMANDS_HELP above, just for the "Groups" feature: private groups,
-// shareable invite links, and sharing your own skills with a group without
-// changing their public/private visibility.
+// shareable invite links, and sharing your own skills with a group.
 export const GROUP_COMMANDS_HELP: CommandHelp[] = [
   {
     usage: "ahood group create <name> [--description <text>] [--json]",
@@ -975,8 +916,7 @@ export const GROUP_COMMANDS_HELP: CommandHelp[] = [
 // Every snap-entity verb, all reached as `ahood snap <verb>` -- mirrors
 // GROUP_COMMANDS_HELP above, just for the "Snaps" feature (ahood-cli#107):
 // a private, freeform text note capturing "what happened this session",
-// searchable later by its owner, optionally shareable via a revocable link,
-// never public otherwise.
+// searchable later by its owner, optionally shareable via a revocable link.
 export const SNAP_COMMANDS_HELP: CommandHelp[] = [
   {
     usage:

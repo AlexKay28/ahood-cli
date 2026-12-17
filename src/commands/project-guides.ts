@@ -17,7 +17,6 @@ type ProjectGuide = {
   name: string;
   tagline: string | null;
   project: string | null;
-  visibility: string;
   version: string;
   content: string;
   mine: boolean;
@@ -58,7 +57,7 @@ export async function findProjectGuides(args: string[]): Promise<void> {
   for (const g of result.guides) {
     const tagline = g.tagline ? ` -- ${sanitizeForTerminal(g.tagline)}` : "";
     const mine = g.mine ? " (yours)" : "";
-    console.log(`  ${sanitizeForTerminal(g.owner)}/${sanitizeForTerminal(g.slug)}@${sanitizeForTerminal(g.version)}  ${sanitizeForTerminal(g.name)}${tagline} [${sanitizeForTerminal(g.visibility)}]${mine}`);
+    console.log(`  ${sanitizeForTerminal(g.owner)}/${sanitizeForTerminal(g.slug)}@${sanitizeForTerminal(g.version)}  ${sanitizeForTerminal(g.name)}${tagline}${mine}`);
   }
   const first = result.guides[0];
   console.log(`Install one with \`ahood project add ${sanitizeForTerminal(first.owner)}/${sanitizeForTerminal(first.slug)}\` (saved to .claude/project.md).`);

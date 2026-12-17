@@ -48,8 +48,8 @@ function manifest(): string {
     name: CODEX_PLUGIN_NAME,
     version: CLI_VERSION,
     description:
-      "ahood in Codex: the registry's MCP tools (search, fetch, publish skills, agents, MCP servers, docs), plus the " +
-      "ahood skill to find, try and install artifacts, use prompts and loops, publish, star, see your stats, sync " +
+      "ahood in Codex: live monitoring of your agent sessions, and MCP tools to search a shared skill pool and manage your personal skill library, plus the " +
+      "ahood skill to find, try and install artifacts, use prompts and loops, publish, see your stats, sync " +
       "updates, review evolution proposals and capture private snaps.",
     author: { name: "ahood", url: REPO_URL },
     homepage: "https://www.ahood.dev/docs#mcp",

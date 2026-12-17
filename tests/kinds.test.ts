@@ -165,8 +165,6 @@ describe("kind-scoped registry verbs", () => {
       ["edit", ["edit", "alice/pdf", "--tagline", "x"]],
       ["unpublish", ["unpublish", "alice/pdf", "--yes"]],
       ["unpublish@version", ["unpublish", "alice/pdf@1.0.0", "--yes"]],
-      ["star", ["star", "alice/pdf"]],
-      ["unstar", ["unstar", "alice/pdf"]],
       ["share", ["share", "alice/pdf", "--group", "team"]],
       ["unshare", ["unshare", "alice/pdf", "--group", "team"]],
       ["view", ["view", "alice/pdf", "--json"]],
@@ -186,14 +184,13 @@ describe("kind-scoped registry verbs", () => {
       });
     }
 
-    it("the same verbs go through for the right kind (edit/unpublish/star/share reach their mutation)", async () => {
+    it("the same verbs go through for the right kind (edit/unpublish/share reach their mutation)", async () => {
       quiet();
       const calls = fakeRegistry({ "alice/rev": await entry("agent") });
       await dispatchAgent(["edit", "alice/rev", "--tagline", "x"]);
-      await dispatchAgent(["star", "alice/rev"]);
       await dispatchAgent(["share", "alice/rev", "--group", "team"]);
       await dispatchAgent(["unpublish", "alice/rev", "--yes"]);
-      expect(mutations(calls).map((c) => c.method)).toEqual(["PATCH", "POST", "POST", "DELETE"]);
+      expect(mutations(calls).map((c) => c.method)).toEqual(["PATCH", "POST", "DELETE"]);
     });
 
     it("legacy `ahood skill edit` sends no kind preflight -- the request sequence is exactly the pre-#172 one", async () => {
@@ -219,9 +216,9 @@ describe("kind-scoped registry verbs", () => {
 
     it("mcp list asks the registry for ?kind=mcp (same --json shape); legacy skill list sends no kind", async () => {
       const rows = [
-        { slug: "a", name: "A", tagline: null, visibility: "public", kind: "skill", downloads_count: 0, stars_count: 0, profiles: { username: "alice" } },
-        { slug: "b", name: "B", tagline: null, visibility: "private", kind: "mcp", downloads_count: 0, stars_count: 0, profiles: { username: "alice" } },
-        { slug: "c", name: "C", tagline: null, visibility: "private", downloads_count: 0, stars_count: 0, profiles: { username: "alice" } },
+        { slug: "a", name: "A", tagline: null, kind: "skill", downloads_count: 0, profiles: { username: "alice" } },
+        { slug: "b", name: "B", tagline: null, kind: "mcp", downloads_count: 0, profiles: { username: "alice" } },
+        { slug: "c", name: "C", tagline: null, downloads_count: 0, profiles: { username: "alice" } },
       ];
       const calls = fakeRegistry({}, rows);
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -683,8 +680,8 @@ describe("ahood doc (ahood-cli#182)", () => {
   describe("read and author verbs work on a doc", () => {
     it("search asks for ?kind=doc; list asks for the owner's docs only, same --json shape", async () => {
       const rows = [
-        { slug: "a", name: "A", tagline: null, visibility: "public", kind: "skill", downloads_count: 0, stars_count: 0, profiles: { username: "alice" } },
-        { slug: "g", name: "G", tagline: null, visibility: "public", kind: "doc", downloads_count: 0, stars_count: 0, profiles: { username: "alice" } },
+        { slug: "a", name: "A", tagline: null, kind: "skill", downloads_count: 0, profiles: { username: "alice" } },
+        { slug: "g", name: "G", tagline: null, kind: "doc", downloads_count: 0, profiles: { username: "alice" } },
       ];
       const calls = fakeRegistry({}, rows);
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -712,16 +709,14 @@ describe("ahood doc (ahood-cli#182)", () => {
       expect(vi.mocked(console.log)).toHaveBeenCalledWith("DOC.md is unchanged between these versions.");
     });
 
-    it("edit, star, unstar, share, unshare and unpublish reach their mutation", async () => {
+    it("edit, share, unshare and unpublish reach their mutation", async () => {
       quiet();
       const calls = fakeRegistry({ "alice/guide": await entry("doc") });
       await dispatchDoc(["edit", "alice/guide", "--tagline", "x"]);
-      await dispatchDoc(["star", "alice/guide"]);
-      await dispatchDoc(["unstar", "alice/guide"]);
       await dispatchDoc(["share", "alice/guide", "--group", "team"]);
       await dispatchDoc(["unshare", "alice/guide", "--group", "team"]);
       await dispatchDoc(["unpublish", "alice/guide", "--yes"]);
-      expect(mutations(calls).map((c) => c.method)).toEqual(["PATCH", "POST", "DELETE", "POST", "DELETE", "DELETE"]);
+      expect(mutations(calls).map((c) => c.method)).toEqual(["PATCH", "POST", "DELETE", "DELETE"]);
     });
   });
 
@@ -729,8 +724,6 @@ describe("ahood doc (ahood-cli#182)", () => {
     const verbs: Array<[string, (key: string) => string[]]> = [
       ["edit", (k) => ["edit", k, "--tagline", "x"]],
       ["unpublish", (k) => ["unpublish", k, "--yes"]],
-      ["star", (k) => ["star", k]],
-      ["unstar", (k) => ["unstar", k]],
       ["share", (k) => ["share", k, "--group", "team"]],
       ["unshare", (k) => ["unshare", k, "--group", "team"]],
       ["read", (k) => ["read", k]],
@@ -1034,8 +1027,8 @@ describe("ahood loop (ahood-cli, ahood#858)", () => {
   describe("read and author verbs work on a loop", () => {
     it("search asks for ?kind=loop; list asks for the owner's loops only, same --json shape", async () => {
       const rows = [
-        { slug: "a", name: "A", tagline: null, visibility: "public", kind: "skill", downloads_count: 0, stars_count: 0, profiles: { username: "alice" } },
-        { slug: "r", name: "R", tagline: null, visibility: "public", kind: "loop", downloads_count: 0, stars_count: 0, profiles: { username: "alice" } },
+        { slug: "a", name: "A", tagline: null, kind: "skill", downloads_count: 0, profiles: { username: "alice" } },
+        { slug: "r", name: "R", tagline: null, kind: "loop", downloads_count: 0, profiles: { username: "alice" } },
       ];
       const calls = fakeRegistry({}, rows);
       const log = vi.spyOn(console, "log").mockImplementation(() => {});
@@ -1065,16 +1058,14 @@ describe("ahood loop (ahood-cli, ahood#858)", () => {
       expect(vi.mocked(console.log)).toHaveBeenCalledWith("LOOP.md is unchanged between these versions.");
     });
 
-    it("edit, star, unstar, share, unshare and unpublish reach their mutation", async () => {
+    it("edit, share, unshare and unpublish reach their mutation", async () => {
       quiet();
       const calls = fakeRegistry({ "alice/sweep": await entry("loop") });
       await dispatchLoop(["edit", "alice/sweep", "--tagline", "x"]);
-      await dispatchLoop(["star", "alice/sweep"]);
-      await dispatchLoop(["unstar", "alice/sweep"]);
       await dispatchLoop(["share", "alice/sweep", "--group", "team"]);
       await dispatchLoop(["unshare", "alice/sweep", "--group", "team"]);
       await dispatchLoop(["unpublish", "alice/sweep", "--yes"]);
-      expect(mutations(calls).map((c) => c.method)).toEqual(["PATCH", "POST", "DELETE", "POST", "DELETE", "DELETE"]);
+      expect(mutations(calls).map((c) => c.method)).toEqual(["PATCH", "POST", "DELETE", "DELETE"]);
     });
   });
 
@@ -1082,8 +1073,6 @@ describe("ahood loop (ahood-cli, ahood#858)", () => {
     const verbs: Array<[string, (key: string) => string[]]> = [
       ["edit", (k) => ["edit", k, "--tagline", "x"]],
       ["unpublish", (k) => ["unpublish", k, "--yes"]],
-      ["star", (k) => ["star", k]],
-      ["unstar", (k) => ["unstar", k]],
       ["share", (k) => ["share", k, "--group", "team"]],
       ["unshare", (k) => ["unshare", k, "--group", "team"]],
       ["read", (k) => ["read", k]],

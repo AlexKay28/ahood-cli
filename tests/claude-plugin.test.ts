@@ -104,18 +104,16 @@ describe("/ahood command files", () => {
     }
   });
 
-  it("there is one per shared command: the /ahood hub and its thirteen verbs (ahood#1019)", () => {
+  it("there is one per shared command: the /ahood hub and its eleven verbs (ahood#1019)", () => {
     expect(readdirSync(commandsDir).sort()).toEqual(
       [
         "ahood.md",
         "ahood-find.md",
-        "ahood-trending.md",
         "ahood-try.md",
         "ahood-install.md",
         "ahood-prompt.md",
         "ahood-loop.md",
         "ahood-project.md",
-        "ahood-star.md",
         "ahood-publish.md",
         "ahood-stats.md",
         "ahood-sync.md",
@@ -167,7 +165,7 @@ describe("/ahood command files", () => {
 
   it("/ahood routes `/ahood <verb>` to the matching steps", () => {
     const { fields, body } = frontMatter(join(commandsDir, "ahood.md"));
-    const verbs = ["find", "trending", "try", "install", "prompt", "loop", "project", "star", "publish", "stats", "sync", "review", "snap"];
+    const verbs = ["find", "try", "install", "prompt", "loop", "project", "publish", "stats", "sync", "review", "snap"];
     expect(fields["argument-hint"]).toBe(`[${verbs.join("|")}]`);
     expect(CLAUDE_AHOOD_VERBS).toEqual(verbs);
     expect(body).toContain("`/ahood $ARGUMENTS`");

@@ -4,8 +4,7 @@ import { buildProvenanceHeader, type ProvenanceHeaderMeta } from "../provenance-
 import { parseOwnerSkill } from "../spec.js";
 import { sanitizeDocumentForTerminal, sanitizeForTerminal } from "../terminal-safe.js";
 import { parseArgs } from "../flags.js";
-import { ensureRemoteKind, strictKind, type KindScope } from "../kinds.js";
-import { printRateHint } from "../rate-hint.js";
+import { ensureRemoteKind, type KindScope } from "../kinds.js";
 import { usageLine } from "../help.js";
 
 
@@ -147,7 +146,6 @@ export async function read(args: string[], scope?: KindScope, via: "read" | "try
   // the same single safety net as everything else this command prints).
   if (process.stdout.isTTY) {
     process.stdout.write(sanitizeDocumentForTerminal(buildProvenanceHeader(content, provenance)));
-    printRateHint(strictKind(scope) ?? "skill", owner, skill);
     return;
   }
 

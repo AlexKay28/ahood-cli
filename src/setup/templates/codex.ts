@@ -138,9 +138,9 @@ function renderCodexSkill(note: string): string {
     "---",
     "name: ahood",
     "description: Use ahood (ahood.dev) from Codex -- find, try and install skills, agents, MCP servers and other " +
-      "artifacts, use prompts and loops, publish, star, see your stats, sync updates with consent, review " +
+      "artifacts, use prompts and loops, publish, see your stats, sync updates with consent, review " +
       'self-evolution proposals, and capture private snaps. Use when the user says "ahood", "/ahood" or "ahood <verb>" ' +
-      "(find, trending, try, install, prompt, loop, project, star, publish, stats, sync, review, snap).",
+      "(find, try, install, prompt, loop, project, publish, stats, sync, review, snap).",
     "---",
     "",
     note,

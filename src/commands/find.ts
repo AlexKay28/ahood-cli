@@ -1,5 +1,5 @@
 // `ahood find` (ahood#1019): discovery across every kind, the front door the
-// /ahood-find and /ahood-trending commands call. Not a second search: the
+// /ahood-find command calls. Not a second search: the
 // request is search.ts's searchSkillsDetailed (via searchSkillsWithWebFallback;
 // GET /api/v1/skills), with the kind and
 // sort the browse route already honours; this file only parses flags and
@@ -20,7 +20,6 @@ export type FindResult = {
   kind: string | null;
   name: string;
   tagline: string | null;
-  stars: number | null;
   downloads: number;
   /** The browse route does not select updated_at today; null until it does. */
   updated_at: string | null;
@@ -35,7 +34,6 @@ export function toFindResult(row: SearchRow): FindResult {
     kind: row.kind ?? null,
     name: row.name,
     tagline: row.tagline,
-    stars: row.stars_count ?? null,
     downloads: row.downloads_count,
     updated_at: row.updated_at ?? null,
   };
@@ -44,7 +42,7 @@ export function toFindResult(row: SearchRow): FindResult {
 function formatLine(r: FindResult): string {
   const s = (v: unknown) => sanitizeForTerminal(v);
   const purpose = r.tagline ? s(r.tagline) : s(r.name);
-  const counts = [`${r.stars ?? "?"} stars`, `${r.downloads} downloads`];
+  const counts = [`${r.downloads} downloads`];
   if (r.updated_at) counts.push(`updated ${s(r.updated_at.slice(0, 10))}`);
   return `${s(r.ref)}  [${s(r.kind ?? "?")}]  ${purpose}  (${counts.join(", ")})`;
 }
@@ -70,8 +68,8 @@ export async function find(args: string[]): Promise<void> {
   const sort = sortArg as SearchSort | undefined;
   const limit = limitArg === undefined ? undefined : Number(limitArg);
   const query = positionals.join(" ");
-  // A browse with nothing to narrow it would be the whole registry in rank
-  // order -- allowed, but only when asked for by a sort or a kind.
+  // A browse with nothing to narrow it would be the whole registry in
+  // relevance order -- allowed, but only when asked for by a sort or a kind.
   if (query === "" && kind === undefined && sort === undefined) throw new UsageError(USAGE);
 
   const outcome = await searchSkillsWithWebFallback(query, args.includes("--json"), limit, kind, sort);

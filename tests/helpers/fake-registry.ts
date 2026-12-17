@@ -104,7 +104,6 @@ export function fakeRegistry(entries: Record<string, Entry>, mine: unknown[] = [
         if (method === "GET") return json({ ...versionRow, yanked_at: null, status: "published", ...kindField });
         return json({ ok: true });
       }
-      if (rest[0] === "star") return json({ starred: method === "POST" });
       if (rest[0] === "share") return json({ shared: method === "POST" });
       return json({ error: `unexpected ${method} ${url}` }, 404);
     }),

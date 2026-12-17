@@ -72,18 +72,15 @@ describe("publisher text is sanitized in human output (#253)", () => {
     tagline: EVIL,
     tags: [EVIL],
     license: EVIL,
-    visibility: "public",
     homepage: EVIL,
     repository: EVIL,
     downloads_count: 1,
-    stars_count: 1,
     created_at: "2025-01-01",
     updated_at: "2025-01-02",
-    is_starred: null,
     skill_versions: { version: "1.0.0", yanked_at: "2025-01-01", yanked_reason: EVIL },
   };
 
-  it("view: name, tagline, tags, homepage, yanked_reason; --json stays raw", async () => {
+  it("view: name, tagline, tags, homepage, yanked_reason; --json stays raw (minus dropped fields)", async () => {
     stubJson(() => detail);
     const lines = capture();
     await view(["alice/demo"]);
@@ -95,10 +92,12 @@ describe("publisher text is sanitized in human output (#253)", () => {
     expect(json[0]).toBe(JSON.stringify(detail));
   });
 
-  const row = { slug: "demo", name: EVIL, tagline: EVIL, downloads_count: 1, stars_count: 1, visibility: "public", profiles: { username: "alice" } };
+  const row = { slug: "demo", name: EVIL, tagline: EVIL, downloads_count: 1, profiles: { username: "alice" } };
+  // What an older registry may still send; never printed (ahood#2172).
+  const legacyRow = { ...row, stars_count: 1, visibility: "public" };
 
   it("search: formatRow fields; --json stays raw", async () => {
-    stubJson(() => ({ skills: [row] }));
+    stubJson(() => ({ skills: [legacyRow] }));
     const lines = capture();
     await search(["demo"]);
     expectClean(lines);
@@ -110,7 +109,7 @@ describe("publisher text is sanitized in human output (#253)", () => {
   });
 
   it("list: name and tagline; --json stays raw", async () => {
-    stubJson(() => ({ skills: [row] }));
+    stubJson(() => ({ skills: [legacyRow] }));
     const lines = capture();
     await listSkills([]);
     expectClean(lines);

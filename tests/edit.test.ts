@@ -43,7 +43,7 @@ describe("edit", () => {
   });
 
   it("sends a PATCH with only the flags that were passed", async () => {
-    const calls = stubApi(200, { slug: SKILL, tagline: "new tagline", license: null, visibility: "public", tags: [] });
+    const calls = stubApi(200, { slug: SKILL, tagline: "new tagline", license: null, tags: [] });
 
     await edit([`${OWNER}/${SKILL}`, "--tagline", "new tagline"]);
 
@@ -56,7 +56,7 @@ describe("edit", () => {
   });
 
   it("splits --tags on commas and trims whitespace", async () => {
-    const calls = stubApi(200, { slug: SKILL, tagline: null, license: null, visibility: "public", tags: ["a", "b"] });
+    const calls = stubApi(200, { slug: SKILL, tagline: null, license: null, tags: ["a", "b"] });
 
     await edit([`${OWNER}/${SKILL}`, "--tags", "a, b ,, "]);
 
@@ -64,11 +64,11 @@ describe("edit", () => {
   });
 
   it("combines multiple flags into a single request body", async () => {
-    const calls = stubApi(200, { slug: SKILL, tagline: "t", license: "MIT", visibility: "private", tags: [] });
+    const calls = stubApi(200, { slug: SKILL, tagline: "t", license: "MIT", tags: [] });
 
-    await edit([`${OWNER}/${SKILL}`, "--tagline", "t", "--license", "MIT", "--visibility", "private"]);
+    await edit([`${OWNER}/${SKILL}`, "--tagline", "t", "--license", "MIT"]);
 
-    expect(JSON.parse(calls[0].init.body as string)).toEqual({ tagline: "t", license: "MIT", visibility: "private" });
+    expect(JSON.parse(calls[0].init.body as string)).toEqual({ tagline: "t", license: "MIT" });
   });
 
   it("sends --homepage and --repository through the same only-passed-flags PATCH", async () => {
@@ -76,7 +76,6 @@ describe("edit", () => {
       slug: SKILL,
       tagline: null,
       license: null,
-      visibility: "public",
       tags: [],
       homepage: "https://example.com",
       repository: "https://github.com/alice/demo-skill",
@@ -101,7 +100,7 @@ describe("edit", () => {
   });
 
   it("accepts a --tagline=value with a leading -- via the explicit-equals form", async () => {
-    const calls = stubApi(200, { slug: SKILL, tagline: "--fast and cheap", license: null, visibility: "public", tags: [] });
+    const calls = stubApi(200, { slug: SKILL, tagline: "--fast and cheap", license: null, tags: [] });
 
     await edit([`${OWNER}/${SKILL}`, "--tagline=--fast and cheap"]);
 
@@ -110,7 +109,7 @@ describe("edit", () => {
 
   it("errors instead of swallowing the next flag as this one's value", async () => {
     await expect(
-      edit([`${OWNER}/${SKILL}`, "--tagline", "--visibility", "public"]),
+      edit([`${OWNER}/${SKILL}`, "--tagline", "--license", "MIT"]),
     ).rejects.toThrow(/--tagline requires a value/);
   });
 
@@ -118,9 +117,9 @@ describe("edit", () => {
     await expect(edit([`${OWNER}/${SKILL}`, "--tagline"])).rejects.toThrow(/--tagline requires a value/);
   });
 
-  it("rejects an invalid --visibility value before making a request", async () => {
+  it("refuses --visibility (removed, ahood#2172) before making a request", async () => {
     const calls = stubApi(200, {});
-    await expect(edit([`${OWNER}/${SKILL}`, "--visibility", "publik"])).rejects.toThrow(/must be "public" or "private"/);
+    await expect(edit([`${OWNER}/${SKILL}`, "--visibility", "private"])).rejects.toThrow(/--visibility/);
     expect(calls).toHaveLength(0);
   });
 
@@ -148,7 +147,6 @@ describe("edit", () => {
       slug: SKILL,
       tagline: null,
       license: null,
-      visibility: "public",
       tags: [],
       homepage: "https://example.com",
     });
@@ -169,7 +167,6 @@ describe("edit", () => {
       slug: SKILL,
       tagline: null,
       license: null,
-      visibility: "public",
       tags: ["a"],
       tags_warning: "Failed to normalize tags; some tags may not have been saved.",
     });
@@ -183,7 +180,7 @@ describe("edit", () => {
 
   it("prints nothing extra beyond the success line when tags_warning is absent (normal case)", async () => {
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-    stubApi(200, { slug: SKILL, tagline: "t", license: null, visibility: "public", tags: [] });
+    stubApi(200, { slug: SKILL, tagline: "t", license: null, tags: [] });
 
     await edit([`${OWNER}/${SKILL}`, "--tagline", "t"]);
 
