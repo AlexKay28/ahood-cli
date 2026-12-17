@@ -9,7 +9,7 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
-## Unreleased
+## 2.0.0 (2026-12-17)
 
 **BREAKING.** ahood is no longer a public skills registry: it is a search provider over a shared
 skill pool plus your personal skill library, next to live session monitoring (`ahood track`,
