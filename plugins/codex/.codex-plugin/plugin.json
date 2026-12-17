@@ -1,6 +1,6 @@
 {
   "name": "ahood",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "ahood in Codex: live monitoring of your agent sessions, and MCP tools to search a shared skill pool and manage your personal skill library, plus the ahood skill to find, try and install artifacts, use prompts and loops, publish, see your stats, sync updates, review evolution proposals and capture private snaps.",
   "author": {
     "name": "ahood",
