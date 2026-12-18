@@ -11,6 +11,16 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 
 ## Unreleased
 
+### Added
+
+- Local tracking no longer fails silently in a folder without consent. When a hook skips because
+  tracking is not enabled there (never when it is paused), the folder is noted in a small local
+  file (`skipped.json` in the tracker folder: root, first and last seen, count; the 50 most
+  recent; nothing uploaded, nothing printed by the hook). `ahood track status` (and `--json`,
+  as `not_tracked`) and `ahood doctor` list folders seen in the last 7 days that are still not
+  enabled, with a hint to run `ahood track enable --local` there. Enabling a folder clears its
+  entry. Nothing is written on a machine that never turned tracking on (AlexKay28/ahood#2176).
+
 ### Fixed
 
 - Local tracking: a session in a linked git worktree (`<repo>/.claude/worktrees/<name>`, or one made

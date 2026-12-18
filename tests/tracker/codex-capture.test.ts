@@ -535,14 +535,14 @@ describe("codex capture", () => {
       expect(readEvents(consent.project_id).events.map((e) => e.event)).toEqual(["session.started"]);
     });
 
-    it("with tracking off (no consent file at all) it creates nothing", () => {
+    it("in a folder without consent it queues nothing; the only trace is the not-tracked note", () => {
       const home = process.env.AHOOD_TRACKER_HOME!;
       // The shim and its copy have to exist for the hook to run; the tracker home holds nothing else afterwards.
       enableProject(repoA);
       codexAdapter.installCapture(repoA);
       const before = listFiles(home);
       expect(run(JSON.stringify({ ...loadRaw("t1-edit-permission")[0], cwd: repoB }))).toMatchObject({ status: 0, stdout: "" });
-      expect(listFiles(home)).toEqual(before);
+      expect(listFiles(home).filter((f) => !before.includes(f))).toEqual(["skipped.json"]);
     });
 
     it("a shim whose pointer is gone does nothing and exits 0", () => {

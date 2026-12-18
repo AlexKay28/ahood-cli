@@ -121,7 +121,8 @@ describe("redaction: planted credentials never reach the queue", () => {
     const other = mkdtempSync(join(tmpdir(), "ahood-redact-other-"));
     const before = allFiles(trackerHome()).map((f) => f.path).sort();
     expect(recordEvent(other, makeEvent(project))).toEqual({ status: "skipped", reason: "not_enabled" });
-    expect(allFiles(trackerHome()).map((f) => f.path).sort()).toEqual(before);
+    // The one thing a skip leaves is the note that this folder was not tracked (ahood#2176).
+    expect(allFiles(trackerHome()).map((f) => f.path).sort()).toEqual([...before, join(trackerHome(), "skipped.json")].sort());
     expect(existsSync(join(trackerHome(), "queue", "prj_none"))).toBe(false);
   });
 });

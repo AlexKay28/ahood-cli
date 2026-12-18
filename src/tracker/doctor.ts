@@ -4,6 +4,7 @@ import { queueStats } from "./queue.js";
 import { displayPath } from "../setup/paths.js";
 import { trackerHome } from "./paths.js";
 import { ADAPTERS } from "./adapters/index.js";
+import { describeNotTracked, notTrackedRoots } from "./skipped.js";
 
 /**
  * `ahood doctor`'s tracking row (ahood#2139). Empty unless a consent file
@@ -25,6 +26,12 @@ export function trackingChecks(): Check[] {
   const checks: Check[] = [];
   if (secretFileLoose()) checks.push({ name, status: "warn", detail: `${detail}; the device secret is readable by others -- chmod 600 it` });
   else checks.push({ name, status: "ok", detail });
+  const skipped = notTrackedRoots();
+  if (skipped.length > 0) {
+    const shown = skipped.slice(0, 3).map((r) => describeNotTracked(r)).join("; ");
+    const more = skipped.length > 3 ? ` and ${skipped.length - 3} more` : "";
+    checks.push({ name: "untracked sessions", status: "warn", detail: `sessions in ${skipped.length} folder(s) were not tracked (no consent): ${shown}${more}. Run \`ahood track enable --local\` there, or ignore` });
+  }
   return [...checks, ...captureChecks(enabled.map((p) => p.root))];
 }
 

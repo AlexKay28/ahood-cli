@@ -18,6 +18,7 @@ import {
 } from "../tracker/consent.js";
 import { deleteConnection } from "../tracker/connection.js";
 import { trackerHome } from "../tracker/paths.js";
+import { describeNotTracked, notTrackedRoots, type SkippedRoot } from "../tracker/skipped.js";
 import { deleteQueue, discardPending, queueStats, readDropped, readEvents } from "../tracker/queue.js";
 import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
@@ -57,6 +58,8 @@ export type TrackStatus = {
   sync: SyncStatus | null;
   state_home: string;
   consent_file_unreadable: boolean;
+  /** Folders where a hook skipped for missing consent in the last 7 days and tracking is still off (ahood#2176). */
+  not_tracked: SkippedRoot[];
 };
 
 export function trackStatus(root: string = resolveConsentRoot()): TrackStatus {
@@ -80,6 +83,7 @@ export function trackStatus(root: string = resolveConsentRoot()): TrackStatus {
     sync: consent ? syncStatus(consent) : null,
     state_home: trackerHome(),
     consent_file_unreadable: read.unreadable,
+    not_tracked: notTrackedRoots(),
   };
 }
 
@@ -100,6 +104,7 @@ function printStatus(s: TrackStatus): void {
   console.log(`Queue:    ${s.queue.events} event(s) in ${s.queue.segments} segment(s), ${s.queue.bytes} bytes${s.queue.corrupt_lines ? `, ${s.queue.corrupt_lines} unreadable line(s)` : ""}`);
   const reasons = Object.entries(s.dropped).filter(([k, n]) => k !== "total" && n > 0);
   console.log(`Dropped:  ${s.dropped.total}${reasons.length ? ` (${reasons.map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
+  printNotTracked(s.not_tracked);
   for (const c of s.capture) console.log(`Capture:  ${c.label}: ${c.state.replaceAll("_", " ")} -- ${sanitizeForTerminal(c.detail, 240)}`);
   if (!s.sync) {
     console.log("Upload:   none (local-only; `ahood track connect` sends activity to your account)");
@@ -120,6 +125,13 @@ function printStatus(s: TrackStatus): void {
   if (y.last_error) console.log(`Last error: ${sanitizeForTerminal(y.last_error, 200)}`);
   if (y.state === "revoked") console.log("The server refused the upload credential. Run `ahood track connect` to sync again.");
   if (y.state === "unavailable") console.log("Tracking is unavailable on this server; activity is kept locally and uploaded if the server gains it.");
+}
+
+function printNotTracked(roots: SkippedRoot[]): void {
+  if (roots.length === 0) return;
+  console.log("Not tracked (no consent): sessions in these folders were skipped");
+  for (const r of roots) console.log(`  ${describeNotTracked(r)}`);
+  console.log("  Run `ahood track enable --local` in a folder to track it, or ignore.");
 }
 
 function out(json: boolean, doc: Record<string, unknown>, prose: () => void): void {
