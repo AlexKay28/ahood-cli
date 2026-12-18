@@ -9,7 +9,7 @@ import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
 import { deviceFlow } from "./login.js";
 import { deleteConnection, readConnection, writeConnection } from "../tracker/connection.js";
-import { consentFor, enableProject, resolveProjectRoot, setSyncMode, SYNC_CONSENT_TEXT, SYNC_CONSENT_VERSION } from "../tracker/consent.js";
+import { consentFor, enableProject, resolveConsentRoot, setSyncMode, SYNC_CONSENT_TEXT, SYNC_CONSENT_VERSION } from "../tracker/consent.js";
 import { discardPending, keepLocalOnly, pendingCount } from "../tracker/queue.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 import { abandonInflight, readSyncState, updateSyncState } from "../tracker/sync-state.js";
@@ -69,7 +69,7 @@ export async function connect(args: string[]): Promise<void> {
   }
   const p = parseArgs(args, { usage: trackUsage("connect"), booleans: ["--json", "--consent", "--discard-queued"], max: 0 });
   const json = p.has("--json");
-  const root = resolveProjectRoot();
+  const root = resolveConsentRoot();
   const apiUrl = getApiUrl();
   const before = consentFor(root);
 

@@ -9,6 +9,17 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## Unreleased
+
+### Fixed
+
+- Local tracking: a session in a linked git worktree (`<repo>/.claude/worktrees/<name>`, or one made
+  with `git worktree add` anywhere) now counts under its main repository's consent. Before, the
+  worktree was treated as its own project, found no consent and was silently skipped
+  (AlexKay28/ahood#2175). `ahood track status`, `enable` and `connect` run from a worktree name the
+  main repository; consent recorded earlier under a worktree's own path is still honoured.
+  Submodules stay their own project.
+
 ## 1.0.1 (2026-12-17)
 
 **BREAKING.** ahood is no longer a public skills registry: it is a search provider over a shared

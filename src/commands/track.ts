@@ -11,6 +11,7 @@ import {
   disableProject,
   enableProject,
   readConsent,
+  resolveConsentRoot,
   resolveProjectRoot,
   setPaused,
   type ProjectConsent,
@@ -58,7 +59,7 @@ export type TrackStatus = {
   consent_file_unreadable: boolean;
 };
 
-export function trackStatus(root: string = resolveProjectRoot()): TrackStatus {
+export function trackStatus(root: string = resolveConsentRoot()): TrackStatus {
   const read = readConsent();
   const consent = read.projects.find((p) => p.root === root) ?? null;
   const id = consent?.project_id ?? null;
@@ -212,7 +213,7 @@ function printCapture(changes: CaptureChange[], inspected: CaptureInspection[]):
 
 function preview(args: string[]): void {
   const p = parseArgs(args, { usage: trackUsage("preview"), booleans: ["--json"], max: 0 });
-  const root = resolveProjectRoot();
+  const root = resolveConsentRoot();
   const consent = consentFor(root);
   const event = sampleToolEvent(consent?.project_id);
   const fields = fieldPaths(event);
@@ -240,7 +241,7 @@ function preview(args: string[]): void {
 function pauseResume(verb: "pause" | "resume", args: string[]): void {
   const p = parseArgs(args, { usage: trackUsage(verb), booleans: ["--json"], max: 0 });
   const paused = verb === "pause";
-  const consent = setPaused(resolveProjectRoot(), paused);
+  const consent = setPaused(resolveConsentRoot(), paused);
   if (!consent) {
     throw new UsageError(`Tracking is not enabled for this project, so there is nothing to ${verb}. Run \`ahood track enable --local\` first.`);
   }
@@ -262,7 +263,7 @@ function pauseResume(verb: "pause" | "resume", args: string[]): void {
 
 function disable(args: string[]): void {
   const p = parseArgs(args, { usage: trackUsage("disable"), booleans: ["--json", "--delete-data"], max: 0 });
-  const root = resolveProjectRoot();
+  const root = resolveConsentRoot();
   const wipe = p.has("--delete-data");
   const before = consentFor(root);
   if (!before) {

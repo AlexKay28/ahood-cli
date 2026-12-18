@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, parse } from "node:path";
+import { basename, dirname, join, parse, resolve } from "node:path";
 import { withLock, writeJsonFileAtomic } from "../lockfile.js";
 import { consentFile, ensureDir, FILE_MODE, secretFile, trackerHome } from "./paths.js";
 import { readConsent, readDeviceSecret, type EnabledFields, type ProjectConsent } from "./consent-read.js";
@@ -17,8 +17,8 @@ export {
 
 // Consent for the local tracker (ahood#2139), per project per device.
 //
-// A project is the git toplevel of the working directory (the directory itself
-// when there is no repository). Its id is random and opaque -- never derived
+// A project is the git toplevel of the working directory (the main repository's
+// for a linked worktree; the directory itself when there is no repository). Its id is random and opaque -- never derived
 // from the path, so it says nothing about where the code lives and can be shown
 // to a server later without leaking that. The path itself stays in this local
 // file, which is what lets `ahood track status` tell you which project it means.
@@ -55,23 +55,65 @@ export const SYNC_CONSENT_TEXT = [
 
 // --- project root ---------------------------------------------------------
 
-/**
- * The project a directory belongs to: the nearest ancestor holding `.git` (a
- * directory, or the file a worktree has), else the directory itself. Walks up
- * instead of asking git, so deciding what project this is starts no process.
- */
-export function resolveProjectRoot(cwd: string = process.cwd()): string {
-  let start = cwd;
+function realpathOr(path: string): string {
   try {
-    start = realpathSync(cwd);
+    return realpathSync(path);
   } catch {
-    // A cwd that vanished still names a project of its own.
+    return path;
   }
+}
+
+/** The nearest ancestor of `cwd` holding `.git` (a directory, or the file a worktree or submodule has), else `cwd` itself. */
+function nearestGitRoot(cwd: string): string {
+  const start = realpathOr(cwd);
   const { root: fsRoot } = parse(start);
   for (let dir = start; ; dir = dirname(dir)) {
     if (existsSync(join(dir, ".git"))) return dir;
     if (dir === fsRoot) return start;
   }
+}
+
+/**
+ * For a linked worktree (its `.git` is a file reading `gitdir: <main>/.git/worktrees/<name>`), the main repository's
+ * toplevel: that gitdir's `commondir` names the main `.git`. Null for anything else -- a plain repository, a submodule
+ * (its gitdir has no `commondir`), or a pointer that is broken or unreadable. Pure file reads, never throws.
+ */
+function mainRepositoryOfWorktree(dir: string): string | null {
+  try {
+    const dotGit = join(dir, ".git");
+    if (!statSync(dotGit).isFile()) return null;
+    const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf-8"));
+    if (!pointer) return null;
+    const gitDir = resolve(dir, pointer[1]);
+    const commonDir = realpathSync(resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf-8").trim()));
+    if (basename(commonDir) !== ".git" || !statSync(commonDir).isDirectory()) return null;
+    const top = dirname(commonDir);
+    return statSync(top).isDirectory() ? top : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The project a directory belongs to: the nearest ancestor holding `.git`, else the directory itself. A linked git
+ * worktree belongs to its main repository, so every worktree session counts under the repository's consent (ahood#2175).
+ * Walks up and reads files instead of asking git, so deciding what project this is starts no process.
+ */
+export function resolveProjectRoot(cwd: string = process.cwd()): string {
+  const nearest = nearestGitRoot(cwd);
+  return mainRepositoryOfWorktree(nearest) ?? nearest;
+}
+
+/**
+ * The root whose consent applies to `cwd`: the project root, unless consent was recorded before worktrees were folded
+ * into their repository, under the worktree's own path -- that older record is still honoured. Every reader of consent
+ * goes through this; `enable` alone uses resolveProjectRoot, so new consent always names the repository.
+ */
+export function resolveConsentRoot(cwd: string = process.cwd()): string {
+  const root = resolveProjectRoot(cwd);
+  if (consentFor(root)) return root;
+  const legacy = nearestGitRoot(cwd);
+  return legacy !== root && consentFor(legacy) ? legacy : root;
 }
 
 // --- the consent file -------------------------------------------------------

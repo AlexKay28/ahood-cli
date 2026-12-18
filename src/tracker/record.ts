@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { consentFor, readDeviceSecret, resolveProjectRoot } from "./consent.js";
+import { consentFor, readDeviceSecret, resolveConsentRoot } from "./consent.js";
 import { toolInfoFromShell } from "./classify.js";
 import { SCHEMA_VERSION, type AgentActivityEvent } from "./agent-activity/schema.js";
 import { admitEvent } from "./redact.js";
@@ -18,7 +18,7 @@ export type RecordResult = AppendResult | { status: "skipped"; reason: "not_enab
  * written: an adapter calling this on a machine that never opted in is a no-op.
  */
 export function recordEvent(cwd: string, raw: unknown, now: Date = new Date()): RecordResult {
-  const root = resolveProjectRoot(cwd);
+  const root = resolveConsentRoot(cwd);
   const consent = consentFor(root);
   if (!consent || !consent.enabled) return { status: "skipped", reason: "not_enabled" };
   if (consent.paused) return { status: "skipped", reason: "paused" };
