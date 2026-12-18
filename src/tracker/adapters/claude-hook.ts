@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { withLock, writeFileAtomic } from "../../lockfile.js";
 import { readConsent, readDeviceSecret } from "../consent-read.js";
-import { resolveProjectRoot } from "../consent.js";
+import { resolveConsentRoot } from "../consent.js";
 import { ensureDir, FILE_MODE, trackerHome } from "../paths.js";
 import type { ClaudeSessionState } from "./claude-map.js";
 
@@ -53,7 +53,7 @@ export async function handleClaudeHook(input: string, now: Date = new Date()): P
   const sessionId = typeof payload.session_id === "string" && payload.session_id !== "" ? payload.session_id : null;
   if (!cwd || !sessionId) return "ignored";
 
-  const root = resolveProjectRoot(cwd);
+  const root = resolveConsentRoot(cwd);
   const consent = readConsent().projects.find((p) => p.root === root) ?? null;
   if (!consent || !consent.enabled || consent.paused) return "skipped";
 

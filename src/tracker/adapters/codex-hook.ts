@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync, unlinkSync } from "nod
 import { join } from "node:path";
 import { withLock, writeFileAtomic } from "../../lockfile.js";
 import { codexHome } from "../../setup/paths.js";
-import { consentFor, ensureDeviceSecret, resolveProjectRoot } from "../consent.js";
+import { consentFor, ensureDeviceSecret, resolveConsentRoot } from "../consent.js";
 import { ensureDir, FILE_MODE, trackerHome } from "../paths.js";
 import { idOf, mapCodexHook, newCodexState, type CodexSessionState } from "./codex-map.js";
 
@@ -88,7 +88,7 @@ export async function handleCodexHook(input: string, now: Date = new Date()): Pr
   const sessionId = typeof payload.session_id === "string" && payload.session_id !== "" ? payload.session_id : null;
   if (!cwd || !sessionId) return "ignored";
 
-  const consent = consentFor(resolveProjectRoot(cwd));
+  const consent = consentFor(resolveConsentRoot(cwd));
   if (!consent || !consent.enabled || consent.paused) return "skipped";
 
   // Everything below is only needed once consent is known, so it is loaded only then: a hook in a project that never
