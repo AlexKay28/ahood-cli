@@ -1,5 +1,6 @@
 import { SCHEMA_VERSION, type AgentActivityEvent, type Cost, type ToolInfo, type Usage } from "../agent-activity/schema.js";
-import { classifyToolKind, failureClassFromExit, toolInfoFromShell } from "../classify.js";
+import { failureClassFromExit, toolInfoFromShell } from "../classify.js";
+import { opencodeToolKind } from "../tool-kinds.js";
 
 // OpenCode (v2 bus events) -> schema_version 1 events (ahood#2140). Pure: no disk, no clock unless asked, no
 // network. It is the one place that knows OpenCode's event shapes, and @ahood/opencode-plugin ships a verbatim
@@ -43,6 +44,7 @@ import { classifyToolKind, failureClassFromExit, toolInfoFromShell } from "../cl
 //     session_id and agent_id = the child's own session id. A fork is NOT a child: session.forked marks the
 //     session as independent, and a fork whose created event arrives first is unverified (spike did not test it).
 //   - No event on resume or quit: nothing is emitted for them; the projection infers the end.
+//   - Every tool call is a tool.* event whose kind comes from tool-kinds.ts (ahood#2178); the name is looked up and dropped.
 //   - Not mapped: first-token time and generation rate (never emitted by OpenCode 2.1.2), plans (no to-do tool).
 
 /** Event types the mapper reads. Everything else is dropped untouched. */
@@ -179,7 +181,7 @@ type SessionState = {
   compactionId: string | null;
 };
 
-type CallState = { name: string; skip: boolean; base: ToolInfo | null; startedMs: number };
+type CallState = { base: ToolInfo; startedMs: number };
 
 const MAX_SESSIONS = 500;
 const MAX_CALLS = 500;
@@ -430,21 +432,22 @@ export class OpencodeMapper implements EventMapper {
     if (!call) return;
     const name = this.names.get(call) ?? "unknown";
     this.names.delete(call);
-    let base: ToolInfo | null = null;
+    const kind = opencodeToolKind(name);
     const input = isRecord(data.input) ? data.input : {};
-    if ((name === "shell" || name === "bash") && typeof input.command === "string") {
+    let base: ToolInfo;
+    // Every call is an event, by kind only (ahood#2178): the name, the input and the output never leave this function.
+    if (kind === "shell" && typeof input.command === "string") {
       const info = toolInfoFromShell({ command: input.command }, this.opts.secret);
       delete info.exit_code;
       delete info.failure_class;
       base = info;
-    } else if (classifyToolKind(name) === "file_change") {
-      base = { kind: idOf(name) ?? "edit", category: "file_change" };
+    } else {
+      base = { kind, category: kind === "edit" ? "file_change" : "other" };
     }
     if (this.calls.size >= MAX_CALLS) this.calls.delete(this.calls.keys().next().value as string);
-    this.calls.set(call, { name, skip: base === null, base, startedMs: at });
-    if (!base) return;
+    this.calls.set(call, { base, startedMs: at });
     base.tool_ref = call;
-    emit({ tool: { ...base } }, { tool: "observed:event", ...(name === "shell" || name === "bash" ? { category: "derived:command_pattern", check_label: "derived:command_pattern" } : { category: "derived:tool_name" }) });
+    emit({ tool: { ...base } }, { tool: "observed:event", ...(base.kind === "shell" ? { category: "derived:command_pattern", check_label: "derived:command_pattern" } : { category: "derived:tool_name" }) });
   }
 
   private toolEnded(failed: boolean, s: SessionState, data: Record<string, unknown>, at: number, emit: (event: string, extra: Record<string, unknown>, prov: Record<string, string>) => void): void {
@@ -452,7 +455,7 @@ export class OpencodeMapper implements EventMapper {
     if (!callId) return;
     const call = this.calls.get(callId);
     this.calls.delete(callId);
-    if (!call || call.skip || !call.base) return;
+    if (!call) return;
     const metadata = isRecord(data.metadata) ? data.metadata : {};
     const tool: ToolInfo = { ...call.base };
     const shell = tool.kind === "shell";

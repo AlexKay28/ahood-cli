@@ -13,6 +13,8 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 
 ### Added
 
+- Activity tracking now records every tool call in Claude Code and OpenCode, not only shell, file edits and MCP: each becomes a `tool.*` event carrying one kind from a closed set (`shell`, `edit`, `mcp`, `read`, `search`, `web`, `agent`, `other`; Codex keeps `patch` for edits). Only the kind is recorded, never the tool name, input, path or output (ahood#2177, ahood#2178).
+- The OpenCode plugin now tracks a linked git worktree that lives outside the repository, using the same project-root rule as the CLI (ahood#2175).
 - Local tracking no longer fails silently in a folder without consent. When a hook skips because
   tracking is not enabled there (never when it is paused), the folder is noted in a small local
   file (`skipped.json` in the tracker folder: root, first and last seen, count; the 50 most

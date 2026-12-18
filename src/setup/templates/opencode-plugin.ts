@@ -152,6 +152,7 @@ export const OPENCODE_PLUGIN_VENDORED = [
   "paths.ts",
   "queue-append.ts",
   "consent-read.ts",
+  "tool-kinds.ts",
   "adapters/opencode-map.ts",
 ] as const;
 

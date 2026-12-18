@@ -24,7 +24,7 @@ import { readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from
 import { join, sep } from "node:path";
 import type { OpencodeEvent } from "./opencode-api.js";
 import { createOpencodeMapper, isCapturedOpencodeType, opencodeEventDirectory, opencodeEventSession, type EventMapper } from "./tracker/adapters/opencode-map.js";
-import { parseConsent, readDeviceSecret, type ProjectConsent } from "./tracker/consent-read.js";
+import { nearestGitRoot, parseConsent, readDeviceSecret, resolveProjectRoot, type ProjectConsent } from "./tracker/consent-read.js";
 import { consentFile, ensureDir, FILE_MODE, queueDir, runtimeDir, trackerHome, workerPidFile, workerSpawnMarker } from "./tracker/paths.js";
 import { appendEventWith, recordDrop } from "./tracker/queue-append.js";
 import { TRACKER_WORKER_ARGV } from "./generated.js";
@@ -97,7 +97,10 @@ export function createCapture(options: CaptureOptions = {}): Capture {
     } catch {
       // a directory that is gone still names the project it was in
     }
-    const dirs = real === dir ? [dir] : [dir, real];
+    // The project roots the directory resolves to, by the CLI's own rule (resolveConsentRoot): a linked worktree
+    // outside its repository belongs to the repository (ahood#2175), and an older record may name the worktree itself.
+    // Resolved once per session directory, so an event costs no file read.
+    const dirs = [...new Set([dir, real, resolveProjectRoot(dir), nearestGitRoot(dir)])];
     if (sessionDirs.size >= MAX_SESSION_DIRS) sessionDirs.delete(sessionDirs.keys().next().value as string);
     sessionDirs.set(session, dirs);
     return dirs;
