@@ -3,6 +3,7 @@ import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileS
 import { basename, dirname, join, parse, resolve } from "node:path";
 import { withLock, writeJsonFileAtomic } from "../lockfile.js";
 import { consentFile, ensureDir, FILE_MODE, secretFile, trackerHome } from "./paths.js";
+import { clearSkippedRoot } from "./skipped.js";
 import { readConsent, readDeviceSecret, type EnabledFields, type ProjectConsent } from "./consent-read.js";
 
 // The record types and the read side live in consent-read.ts (the opencode plugin ships a copy of it).
@@ -176,6 +177,7 @@ export function enableProject(root: string): EnableResult {
     result = { consent, created: true };
     return [...projects.filter((p) => p.root !== root), consent];
   });
+  clearSkippedRoot(root);
   return result;
 }
 

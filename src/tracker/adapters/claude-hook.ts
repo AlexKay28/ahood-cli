@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { withLock, writeFileAtomic } from "../../lockfile.js";
 import { readConsent, readDeviceSecret } from "../consent-read.js";
 import { resolveConsentRoot } from "../consent.js";
+import { noteSkippedRoot } from "../skipped.js";
 import { ensureDir, FILE_MODE, trackerHome } from "../paths.js";
 import type { ClaudeSessionState } from "./claude-map.js";
 
@@ -55,6 +56,7 @@ export async function handleClaudeHook(input: string, now: Date = new Date()): P
 
   const root = resolveConsentRoot(cwd);
   const consent = readConsent().projects.find((p) => p.root === root) ?? null;
+  if (!consent?.enabled) noteSkippedRoot(root, now);
   if (!consent || !consent.enabled || consent.paused) return "skipped";
 
   // Everything below is only needed once consent is known, so it is loaded only then: a hook in a project that never
