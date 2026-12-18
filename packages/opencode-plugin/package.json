@@ -1,6 +1,6 @@
 {
   "name": "@ahood/opencode-plugin",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "ahood in opencode: ahood's hosted MCP server (search a shared skill pool, manage your personal skill library), the /ahood hub and its commands (find, try, install, prompt, loop, project, publish, stats, sync, review, snap), and an opt-in snap prompt.",
   "license": "MIT",
   "homepage": "https://www.ahood.dev/docs#mcp",
