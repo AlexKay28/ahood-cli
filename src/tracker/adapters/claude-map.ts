@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { toolInfoFromShell } from "../classify.js";
 import type { TaskStatus, ToolInfo } from "../agent-activity/schema.js";
+import { claudeToolKind, type ToolKind } from "../tool-kinds.js";
 import { readTranscriptRequests, type TranscriptRequest } from "./claude-transcript.js";
 
 // Claude Code hook input -> agent-activity events (ahood#2141). Pure apart from reading the transcript tail through
@@ -10,7 +11,7 @@ import { readTranscriptRequests, type TranscriptRequest } from "./claude-transcr
 // What each hook becomes, measured on Claude Code 2.1.330 (the R0 spike, #2137):
 //   SessionStart        session.started (model only if the payload has one; otherwise it arrives with the first request)
 //   UserPromptSubmit    turn.started. The prompt is never read: only `prompt_id`.
-//   PreToolUse          tool.started for shell, edit and mcp tools (Read, Grep, ... are not activity worth a node)
+//   PreToolUse          tool.started for every tool; its kind comes from the closed vocabulary in tool-kinds.ts (ahood#2178)
 //   PostToolUse         tool.completed; a shell tool has exit_code 0 because Claude only reports a non-zero exit through
 //                       PostToolUseFailure. A command that masks its exit (`...; echo $?`) therefore reads as passed.
 //                       That is a known blind spot, not something to repair by reading output.
@@ -101,11 +102,9 @@ export const idOf = (v: unknown): string | null => {
   return s === null ? null : s.replace(/[^A-Za-z0-9_.:@-]/g, "_").slice(0, 128);
 };
 
-function toolOf(name: string): { kind: string; edit: boolean } | null {
-  if (name === "Bash") return { kind: "shell", edit: false };
-  if (name === "Edit" || name === "Write" || name === "MultiEdit" || name === "NotebookEdit") return { kind: "edit", edit: true };
-  if (name.startsWith("mcp__")) return { kind: "mcp", edit: false };
-  return null;
+function toolOf(name: string): { kind: ToolKind; edit: boolean } {
+  const kind = claudeToolKind(name);
+  return { kind, edit: kind === "edit" };
 }
 
 /** "Exit code 1\n<output>" -> 1. Only the first line is read; the output is never looked at. */
@@ -199,7 +198,7 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
       const name = str(payload.tool_name) ?? "";
       const tool = toolOf(name);
       const ref = idOf(payload.tool_use_id);
-      if (!tool || !ref) break;
+      if (!ref) break;
       const input = (payload.tool_input ?? {}) as Raw;
       const agent = agentOf(payload);
       let info: ToolInfo;
@@ -229,7 +228,7 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
       const open = ref ? state.tools[ref] : undefined;
       if (ref) delete state.tools[ref];
       if (state.perm.open && (state.perm.open.ref === null || state.perm.open.ref === ref)) resolvePermission("post_tool_use");
-      if (!tool || !ref) break;
+      if (!ref) break;
       const input = (payload.tool_input ?? {}) as Raw;
       const duration = typeof payload.duration_ms === "number" ? payload.duration_ms : undefined;
       const exit = failed ? exitCodeFromError(payload.error) : 0;

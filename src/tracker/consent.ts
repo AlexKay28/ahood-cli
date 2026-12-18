@@ -1,10 +1,9 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
-import { basename, dirname, join, parse, resolve } from "node:path";
+import { chmodSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { withLock, writeJsonFileAtomic } from "../lockfile.js";
 import { consentFile, ensureDir, FILE_MODE, secretFile, trackerHome } from "./paths.js";
 import { clearSkippedRoot } from "./skipped.js";
-import { readConsent, readDeviceSecret, type EnabledFields, type ProjectConsent } from "./consent-read.js";
+import { consentRootWith, readConsent, readDeviceSecret, type EnabledFields, type ProjectConsent } from "./consent-read.js";
 
 // The record types and the read side live in consent-read.ts (the opencode plugin ships a copy of it).
 export {
@@ -56,54 +55,8 @@ export const SYNC_CONSENT_TEXT = [
 
 // --- project root ---------------------------------------------------------
 
-function realpathOr(path: string): string {
-  try {
-    return realpathSync(path);
-  } catch {
-    return path;
-  }
-}
-
-/** The nearest ancestor of `cwd` holding `.git` (a directory, or the file a worktree or submodule has), else `cwd` itself. */
-function nearestGitRoot(cwd: string): string {
-  const start = realpathOr(cwd);
-  const { root: fsRoot } = parse(start);
-  for (let dir = start; ; dir = dirname(dir)) {
-    if (existsSync(join(dir, ".git"))) return dir;
-    if (dir === fsRoot) return start;
-  }
-}
-
-/**
- * For a linked worktree (its `.git` is a file reading `gitdir: <main>/.git/worktrees/<name>`), the main repository's
- * toplevel: that gitdir's `commondir` names the main `.git`. Null for anything else -- a plain repository, a submodule
- * (its gitdir has no `commondir`), or a pointer that is broken or unreadable. Pure file reads, never throws.
- */
-function mainRepositoryOfWorktree(dir: string): string | null {
-  try {
-    const dotGit = join(dir, ".git");
-    if (!statSync(dotGit).isFile()) return null;
-    const pointer = /^gitdir:\s*(.+?)\s*$/m.exec(readFileSync(dotGit, "utf-8"));
-    if (!pointer) return null;
-    const gitDir = resolve(dir, pointer[1]);
-    const commonDir = realpathSync(resolve(gitDir, readFileSync(join(gitDir, "commondir"), "utf-8").trim()));
-    if (basename(commonDir) !== ".git" || !statSync(commonDir).isDirectory()) return null;
-    const top = dirname(commonDir);
-    return statSync(top).isDirectory() ? top : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * The project a directory belongs to: the nearest ancestor holding `.git`, else the directory itself. A linked git
- * worktree belongs to its main repository, so every worktree session counts under the repository's consent (ahood#2175).
- * Walks up and reads files instead of asking git, so deciding what project this is starts no process.
- */
-export function resolveProjectRoot(cwd: string = process.cwd()): string {
-  const nearest = nearestGitRoot(cwd);
-  return mainRepositoryOfWorktree(nearest) ?? nearest;
-}
+// The rule lives in consent-read.ts (the opencode plugin ships a copy of it and must resolve roots the same way).
+export { resolveProjectRoot } from "./consent-read.js";
 
 /**
  * The root whose consent applies to `cwd`: the project root, unless consent was recorded before worktrees were folded
@@ -111,10 +64,7 @@ export function resolveProjectRoot(cwd: string = process.cwd()): string {
  * goes through this; `enable` alone uses resolveProjectRoot, so new consent always names the repository.
  */
 export function resolveConsentRoot(cwd: string = process.cwd()): string {
-  const root = resolveProjectRoot(cwd);
-  if (consentFor(root)) return root;
-  const legacy = nearestGitRoot(cwd);
-  return legacy !== root && consentFor(legacy) ? legacy : root;
+  return consentRootWith(cwd, consentFor);
 }
 
 // --- the consent file -------------------------------------------------------

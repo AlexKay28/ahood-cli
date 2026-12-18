@@ -111,8 +111,8 @@ describe("mapper on recorded hook sequences", () => {
     const { events } = replay("t1-permission-edit");
     expect(kinds(events).filter((k) => k === "turn.ended")).toHaveLength(1);
     expect(kinds(events).filter((k) => k === "turn.started")).toHaveLength(1);
-    // Read is not a node; the Edit is started, asked about, then completed (which resolves the ask).
-    expect(kinds(events)).toEqual(["session.started", "turn.started", "tool.started", "input.requested", "input.resolved", "tool.completed", "turn.ended", "session.ended"]);
+    // The Read is a tool pair of its own (ahood#2178); the Edit is started, asked about, then completed (which resolves the ask).
+    expect(kinds(events)).toEqual(["session.started", "turn.started", "tool.started", "tool.completed", "tool.started", "input.requested", "input.resolved", "tool.completed", "turn.ended", "session.ended"]);
     const ended = events.filter((e) => e.event === "session.ended");
     expect(ended).toHaveLength(1);
     expect(ended[0]).toMatchObject({ reason: "exit" });
@@ -132,13 +132,15 @@ describe("mapper on recorded hook sequences", () => {
     expect(out.map((e) => [e.event, e.turn_id])).toEqual([["turn.started", "p1"], ["turn.ended", "p1"], ["turn.started", "p2"]]);
   });
 
-  it("T5: a subagent is an agent.started/agent.ended pair, its tools carry the agent id, and Read is not a node", () => {
+  it("T5: a subagent is an agent.started/agent.ended pair, its tools carry the agent id, and the Task and a Read are tools of kind agent and read", () => {
     const { events } = replay("t5-subagent");
     const start = events.find((e) => e.event === "agent.started")!;
     expect(start).toMatchObject({ agent_type: "general-purpose" });
     expect(start.agent_id).toMatch(/^agent-fixture-/);
     expect(events.find((e) => e.event === "agent.ended")).toMatchObject({ agent_id: start.agent_id });
-    expect(kinds(events).filter((k) => k === "tool.started")).toHaveLength(0);
+    const started = events.filter((e) => e.event === "tool.started");
+    expect(started).toHaveLength(2);
+    expect(started.map((e) => (e.tool as { kind: string }).kind)).toEqual(["agent", "read"]);
     expect(kinds(events).filter((k) => k === "turn.started")).toHaveLength(2);
   });
 
