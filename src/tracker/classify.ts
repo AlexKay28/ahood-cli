@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { CHECK_LABELS, type CheckLabel, type ToolCategory, type ToolInfo } from "./agent-activity/schema.js";
+import { findCommand, parseShell, type ShellList } from "./shell-shape.js";
 
 // Turns what a harness reports about a shell command into the closed, metadata
 // -only ToolInfo the event schema allows (ahood#2139). The command text is read
@@ -7,7 +8,8 @@ import { CHECK_LABELS, type CheckLabel, type ToolCategory, type ToolInfo } from 
 // file is a category, an exit code, a failure class and a keyed hash -- never a
 // substring of the command and never any of its output.
 //
-// CLASSIFIER RULES (first matching segment wins; segments are split on && || ; |):
+// CLASSIFIER RULES (the first matching simple command wins, in reading order; shell-shape.ts finds them, inside
+// groups, loops and substitutions too, and never in a quoted argument, a comment or a heredoc body):
 //   test       npm|pnpm|yarn|bun test / t, `run test*`; vitest, jest, mocha, pytest, py.test,
 //              python -m pytest|unittest, go test, cargo test|nextest, deno test, playwright test,
 //              rspec, phpunit, tox, dotnet test, mvn|gradle test, make test, `node --test`, and `node <script>` whose file name is a test (test.js, add.test.mjs).
@@ -24,51 +26,6 @@ import { CHECK_LABELS, type CheckLabel, type ToolCategory, type ToolInfo } from 
 // uv|poetry|pipenv run, python -m, a path to a binary (node_modules/.bin/vitest), leading VAR=value.
 
 type Segment = string[];
-
-/** Shell-ish tokenizer: whitespace separated, quotes and backslashes honoured. Operators split segments. */
-function tokenize(command: string): { tokens: Segment[] } {
-  const segments: Segment[] = [[]];
-  let cur = "";
-  let has = false;
-  let quote: '"' | "'" | null = null;
-  const push = () => {
-    if (has) segments[segments.length - 1].push(cur);
-    cur = "";
-    has = false;
-  };
-  const split = () => {
-    push();
-    if (segments[segments.length - 1].length > 0) {
-      segments.push([]);
-    }
-  };
-  for (let i = 0; i < command.length; i++) {
-    const c = command[i];
-    if (quote) {
-      if (c === quote) quote = null;
-      else if (c === "\\" && quote === '"' && i + 1 < command.length) cur += command[++i];
-      else cur += c;
-      continue;
-    }
-    if (c === '"' || c === "'") {
-      quote = c;
-      has = true;
-    } else if (c === "\\" && i + 1 < command.length) {
-      cur += command[++i];
-      has = true;
-    } else if (c === "&" || c === "|" || c === ";" || c === "\n") {
-      split();
-      // `&&` and `||` are two characters: the second one is also an operator, so splitting twice is harmless.
-    } else if (/\s/.test(c)) {
-      push();
-    } else {
-      cur += c;
-      has = true;
-    }
-  }
-  push();
-  return { tokens: segments.filter((s) => s.length > 0) };
-}
 
 const ENV_ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 const PM = new Set(["npm", "pnpm", "yarn", "bun"]);
@@ -149,8 +106,8 @@ function scriptCategory(script: string): ToolCategory {
 
 const FLAG = (t: Segment, ...names: string[]) => t.some((a) => names.includes(a) || names.some((n) => a.startsWith(`${n}=`)));
 
-function categoryOfSegment(raw: Segment): ToolCategory {
-  const t = unwrap(raw);
+/** The category of a command whose wrappers are already gone. */
+function categoryOfSegment(t: Segment): ToolCategory {
   if (t.length === 0) return "other";
   const exe = baseName(t[0]);
   const sub = t[1]?.toLowerCase();
@@ -243,19 +200,44 @@ function categoryOfSegment(raw: Segment): ToolCategory {
   }
 }
 
-type Classified = { category: ToolCategory; segment: Segment | null };
+type Classified = {
+  category: ToolCategory;
+  segment: Segment | null;
+  /** The check's own status is not what the harness reports (ahood-cli#323). Always false when there is no check. */
+  exitHidden: boolean;
+};
+
+const CHECKS: ReadonlySet<ToolCategory> = new Set(["test", "lint", "build"]);
+
+function firstSegment(list: ShellList): Segment | null {
+  const command = list.items[0]?.pipelines[0].commands[0];
+  if (command?.group) return firstSegment(command.group.list);
+  return command && command.words.length > 0 ? command.words.map((w) => w.text) : null;
+}
 
 function classify(command: string): Classified {
-  const { tokens } = tokenize(command);
-  for (const seg of tokens) {
-    const category = categoryOfSegment(seg);
-    if (category !== "other") return { category, segment: unwrap(seg) };
-  }
-  return { category: "other", segment: tokens.length > 0 ? unwrap(tokens[0]) : null };
+  const list = parseShell(command);
+  const hit = findCommand(list, ({ words }) => {
+    const segment = unwrap(words.map((w) => w.text));
+    const category = categoryOfSegment(segment);
+    return category === "other" ? null : { value: { category, segment } };
+  });
+  if (hit) return { ...hit.value, exitHidden: CHECKS.has(hit.value.category) && !hit.statusKept };
+  const first = firstSegment(list);
+  return { category: "other", segment: first && unwrap(first), exitHidden: false };
 }
 
 export function classifyCommand(command: string): ToolCategory {
   return classify(command).category;
+}
+
+/**
+ * Whether the shape of a command hides the exit code of the check in it: a pipe without pipefail, `|| true`,
+ * `; echo $?`, a background job, a check that may not have run (ahood-cli#323). The rules are in shell-shape.ts; they
+ * look at the command's shape only, never at output, and anything they do not follow counts as hidden.
+ */
+export function checkExitHidden(command: string): boolean {
+  return classify(command).exitHidden;
 }
 
 const FILE_CHANGE_TOOLS = /^(edit|write|multiedit|notebookedit|apply_patch|patch|str_replace(_editor)?|create_file|replace)$/i;
@@ -318,8 +300,11 @@ const PATH_LIKE = /(^[./~])|\/|\\|\.[a-z0-9]{1,5}$/i;
  * differ only in dropped parts (`pytest a.py` and `pytest b.py`) share a key on purpose.
  */
 export function normalizedCheck(command: string): string {
-  const { segment } = classify(command);
-  if (!segment) return "";
+  return normalizedSegment(classify(command).segment);
+}
+
+function normalizedSegment(segment: Segment | null): string {
+  if (!segment || segment.length === 0) return "";
   const script = scriptOf(segment);
   if (script) return `${baseName(segment[0])} run ${script.toLowerCase()}`;
   const exe = baseName(segment[0]);
@@ -360,7 +345,10 @@ const LABEL_ALIASES: Record<string, string> = { gradlew: "gradle", mvnw: "mvn", 
  * `npm run test:unit` are "npm run test"; pnpm, yarn and bun only have the short form, so `pnpm run test` is "pnpm test".
  */
 export function checkLabel(command: string): CheckLabel {
-  const { segment } = classify(command);
+  return labelOf(classify(command));
+}
+
+function labelOf({ segment }: Classified): CheckLabel {
   if (!segment || segment.length === 0) return FALLBACK_LABEL;
   const exeRaw = baseName(segment[0]);
   const exe = LABEL_ALIASES[exeRaw] ?? exeRaw;
@@ -384,9 +372,12 @@ export function checkLabel(command: string): CheckLabel {
 }
 
 export function checkKey(secret: Buffer, command: string): string | null {
-  const normalized = normalizedCheck(command);
+  return keyOf(secret, classify(command));
+}
+
+function keyOf(secret: Buffer, { category, segment }: Classified): string | null {
+  const normalized = normalizedSegment(segment);
   if (normalized === "") return null;
-  const category = classifyCommand(command);
   const digest = createHmac("sha256", secret).update(`v1:${category}:${normalized}`).digest("hex");
   return `ck_${digest.slice(0, 16)}`;
 }
@@ -405,13 +396,15 @@ export type ShellObservation = {
 
 /** The only way a shell command becomes event data. `output` and `command` do not appear in the result. */
 export function toolInfoFromShell(obs: ShellObservation, secret: Buffer | null): ToolInfo {
-  const exit = obs.exitCode ?? null;
+  const seen = classify(obs.command);
+  // Unknown beats a wrong pass (or a wrong failure): a code that is not the check's own is not reported as the check's.
+  const exit = seen.exitHidden ? null : (obs.exitCode ?? null);
   const info: ToolInfo = {
     kind: "shell",
-    category: classifyCommand(obs.command),
+    category: seen.category,
     // No device secret (consent was never recorded on this device) means no key at all, never an unkeyed hash.
-    check_key: secret ? checkKey(secret, obs.command) : null,
-    check_label: checkLabel(obs.command),
+    check_key: secret ? keyOf(secret, seen) : null,
+    check_label: labelOf(seen),
     exit_code: exit !== null && Number.isInteger(exit) && exit >= 0 ? exit : null,
     failure_class: failureClassFromExit(exit),
   };

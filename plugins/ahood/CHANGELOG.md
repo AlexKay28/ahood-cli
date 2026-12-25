@@ -9,6 +9,14 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## Unreleased
+
+### Fixed
+
+- Activity tracking: a check whose exit code is hidden by the shape of its command (`npm test | tail`,
+  `|| true`, `; echo $?`, a background job) is recorded as "result not reported" instead of passed,
+  on Claude Code and OpenCode. Output is still never read (#323).
+
 ## 1.0.2
 
 ### Added

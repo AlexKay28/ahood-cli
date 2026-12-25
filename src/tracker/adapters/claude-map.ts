@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { toolInfoFromShell } from "../classify.js";
+import { checkExitHidden, toolInfoFromShell } from "../classify.js";
 import type { TaskStatus, ToolInfo } from "../agent-activity/schema.js";
 import { claudeToolKind, type ToolKind } from "../tool-kinds.js";
 import { readTranscriptRequests, type TranscriptRequest } from "./claude-transcript.js";
@@ -13,9 +13,10 @@ import { readTranscriptRequests, type TranscriptRequest } from "./claude-transcr
 //   UserPromptSubmit    turn.started. The prompt is never read: only `prompt_id`.
 //   PreToolUse          tool.started for every tool; its kind comes from the closed vocabulary in tool-kinds.ts (ahood#2178)
 //   PostToolUse         tool.completed; a shell tool has exit_code 0 because Claude only reports a non-zero exit through
-//                       PostToolUseFailure. A command that masks its exit (`...; echo $?`) therefore reads as passed.
-//                       That is a known blind spot, not something to repair by reading output.
+//                       PostToolUseFailure. A check whose shape hides its exit (`... | tail`, `...; echo $?`) has
+//                       exit_code null, "not reported" (ahood-cli#323); output is never read to repair it.
 //   PostToolUseFailure  tool.failed; exit_code is the number in the first line "Exit code N", the rest is dropped.
+//                       When the shape hides the check's exit, N is another command's: tool.completed, exit_code null.
 //   PermissionRequest   input.requested. It has no tool id, so tool_ref is joined by order only when exactly one open
 //                       tool of that name could be the one; otherwise null. `Notification` arrives ~6 s late: ignored.
 //   SubagentStart/Stop  agent.started / agent.ended, and the subagent transcript's usage at its end. A stop whose agent
@@ -221,7 +222,7 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
     }
     case "PostToolUse":
     case "PostToolUseFailure": {
-      const failed = hook === "PostToolUseFailure";
+      let failed = hook === "PostToolUseFailure";
       const name = str(payload.tool_name) ?? "";
       const tool = toolOf(name);
       const ref = idOf(payload.tool_use_id);
@@ -235,8 +236,13 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
       let info: ToolInfo;
       const prov: Record<string, string> = { tool: "observed:hook" };
       if (tool.kind === "shell") {
-        info = toolInfoFromShell({ command: str(input.command) ?? "", exitCode: exit, durationMs: duration, attempt: open?.attempt ?? null }, ctx.secret);
-        if (failed) {
+        const command = str(input.command) ?? "";
+        info = toolInfoFromShell({ command, exitCode: exit, durationMs: duration, attempt: open?.attempt ?? null }, ctx.secret);
+        if (exit !== null && checkExitHidden(command)) {
+          failed = failed && payload.is_interrupt === true;
+          if (failed) info.failure_class = "interrupted";
+          prov.exit_code = "derived:hidden_by_shape";
+        } else if (failed) {
           if (payload.is_interrupt === true) info.failure_class = "interrupted";
           else if (exit === null) info.failure_class = "tool_error";
           prov.exit_code = exit === null ? "derived:unavailable" : "derived:error_first_line";

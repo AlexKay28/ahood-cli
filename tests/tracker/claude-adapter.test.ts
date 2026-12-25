@@ -69,11 +69,11 @@ describe("mapper on recorded hook sequences", () => {
     expect(project(live).sessions[0].attention).toBe("likely_blocked");
   });
 
-  it("T3: a command that masks its exit stays 'passed' -- known blind spot, output is never parsed", () => {
+  it("T3: a check that masks its exit (`; echo $?`) is not reported, never passed; output is never parsed (ahood-cli#323)", () => {
     const { events } = replay("t3-masked-exit", { swapCommand: "npm test" });
     const done = events.filter((e) => e.event === "tool.completed").map((e) => e.tool as Record<string, unknown>);
     expect(done.filter((t) => t.kind === "shell")).toHaveLength(4);
-    for (const t of done.filter((x) => x.kind === "shell")) expect(t.exit_code).toBe(0);
+    for (const t of done.filter((x) => x.kind === "shell")) expect(t.exit_code).toBeNull();
     expect(kinds(events)).not.toContain("tool.failed");
     // the command text itself is gone: only the keyed hash and the closed label survive
     expect(JSON.stringify(events)).not.toContain("echo");
