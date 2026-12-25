@@ -416,6 +416,22 @@ function applySet(c: Command, options: Options, certain: boolean): void {
 /** Commands that can change any variable of the shell they run in. */
 const RUNS_ANYTHING: ReadonlySet<string> = new Set(["eval", "source", "."]);
 
+/**
+ * Whether a command may change the variable: it names it without a `$` (`rc=0`, `rc+=1`, `((rc=0))`, `read rc`), and a
+ * mere mention counts too. Except in what `echo` and `printf` print (`echo "rc $rc"`): there only an expansion that
+ * assigns counts, or `printf -v` and `%n`, or a word with a substitution in it, which is not looked into.
+ */
+function changerOf(name: string): (c: Command) => boolean {
+  const named = new RegExp(`(^|[^$\\w{])${name}(?!\\w)`);
+  const assigned = new RegExp(`\\$\\{${name}:?=`);
+  const arithmetic = /\$(?:\(\(|\[)[\s\S]*/;
+  return (c) => {
+    const [command, ...rest] = textOf(c);
+    const prints = command === "echo" || (command === "printf" && !rest[0]?.startsWith("-") && !rest.some((a) => /%[-+ #0-9.*]*n/.test(a)));
+    return c.words.some((w) => assigned.test(w.text) || named.test(prints && w.subs.length === 0 ? (arithmetic.exec(w.text)?.[0] ?? "") : w.text));
+  };
+}
+
 /** `rc=$?; ...; exit $rc`: items[from] saves the status `source` names and the list hands it back untouched. */
 function handsBack(items: Item[], from: number, source: string): boolean {
   const first = only(items[from]);
@@ -425,12 +441,11 @@ function handsBack(items: Item[], from: number, source: string): boolean {
   if (source === "$?" && first.words.length === 1 && first.words[0].text === "exit") return true;
   const m = first.words.length === 1 && first.words[0].dynamic ? /^([A-Za-z_]\w*)=(.*)$/.exec(first.words[0].text) : null;
   if (!m || m[2] !== source) return false;
-  // The variable named without a `$`: `rc=0`, `rc+=1`, `((rc=0))`, `$((rc=0))`, `read rc`. A mere mention counts too.
-  const named = new RegExp(`(^|[^$\\w{])${m[1]}(?!\\w)`);
+  const changes = changerOf(m[1]);
   for (const item of items.slice(from + 1)) {
     const c = only(item);
     if (c && (isExit(c, `$${m[1]}`) || isExit(c, `\${${m[1]}}`))) return true;
-    for (const inner of commandsOf([item])) if (mayEndWithZero(inner) || RUNS_ANYTHING.has(inner.words[0]?.text) || inner.words.some((w) => named.test(w.text))) return false;
+    for (const inner of commandsOf([item])) if (mayEndWithZero(inner) || RUNS_ANYTHING.has(inner.words[0]?.text) || changes(inner)) return false;
   }
   return false;
 }
@@ -461,7 +476,9 @@ function speaksFor(items: Item[], i: number, k: number, c: number, options: Opti
   const direct = !pipe.negated && (c === pipe.commands.length - 1 || options.pipefail);
   const kept = ran && direct && item.pipelines.every((p, j) => j <= k || item.ops[j - 1] === "&&" || neverSucceeds(p));
   if (i === items.length - 1) return kept;
-  if (options.errexit && errexitWorks && direct && item.pipelines.length === 1) return true;
+  // Not for a brace group: `{ check && x; }; y` goes on after a failed check, because errexit was ignored where it failed.
+  // A subshell is a command of its own, and its failure does end the shell.
+  if (options.errexit && errexitWorks && direct && item.pipelines.length === 1 && pipe.commands[c].group?.kind !== "brace") return true;
   if (kept && handsBack(items, i + 1, "$?")) return true;
   const failedPipeStatusIsSeen = item.ops.every((op) => op === "&&") && k === item.pipelines.length - 1;
   return options.ownBash && failedPipeStatusIsSeen && handsBack(items, i + 1, `\${PIPESTATUS[${c}]}`);
