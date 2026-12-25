@@ -80,6 +80,8 @@ describe("the fixture session: a main transcript and two subagents", () => {
     const p = project(events.map((e, i) => ({ ...e, seq: i + 1 })) as unknown as AgentActivityEvent[]);
     // The projection counts the cache into `input` (Anthropic reports the uncached part only).
     const [input, output, read, write] = all.totals;
+    // The subagents run on another model and make the newest requests; the session shows the main agent's.
+    expect(p.sessions[0].model).toBe("claude-sonnet-5-5");
     expect(p.totals.usage).toMatchObject({ input: input + read + write, output, cache_read: read, cache_write: write });
   });
 

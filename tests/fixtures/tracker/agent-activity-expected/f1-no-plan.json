@@ -12,7 +12,7 @@
     "ended_at": null,
     "last_event_at": "2026-12-15T12:01:15Z",
     "last_seen_at": "2026-12-15T12:01:15Z",
-    "model": "claude-haiku-4-5",
+    "model": "claude-sonnet-4-5",
     "connections": [
      "c1",
      "c2"

@@ -1,4 +1,4 @@
-// Ported from AlexKay28/ahood tests/lib/agent-activity-spike-rules.test.ts @bdc8a6fb (the web-only UI mapping and timeline tests are omitted).
+// Ported from AlexKay28/ahood tests/lib/agent-activity-spike-rules.test.ts @33c0fc96 (the web-only UI mapping and timeline tests are omitted).
 import { describe, expect, it } from "vitest";
 import { validateEvent, CHECK_LABELS } from "../../src/tracker/agent-activity/schema.js";
 import { phases } from "../../src/tracker/agent-activity/phases.js";
@@ -117,5 +117,45 @@ describe("a refused command is unknown, not failed (#2242)", () => {
     const two = [run(1, "tool.failed", { exit_code: 1 }), run(2, "tool.failed", refused), run(3, "tool.failed", { exit_code: 1 })];
     expect(checkNode(two).alerts).toEqual([]);
     expect(checkNode([...two, run(4, "tool.failed", { exit_code: 1 })]).alerts).toHaveLength(1);
+  });
+
+  it("Flow keeps the retry round when a refusal follows the failure", () => {
+    const edit = ev("tool.completed", 3, { tool: { kind: "edit", category: "file_change", files_changed: 1 } }, { task: "t1" });
+    const events = [
+      run(1, "tool.failed", { exit_code: 1 }),
+      run(2, "tool.failed", { exit_code: null, failure_class: "tool_error" }),
+      edit,
+      run(4, "tool.failed", { exit_code: 1 }),
+    ];
+    const verify = phases(events).sessions[0].lanes[0].phases.filter((x) => x.kind === "verify");
+    expect(verify.map((x) => x.loop_count)).toEqual([undefined, 1]);
+  });
+
+  it("Flow keeps counting retry rounds when the refusal is a phase of its own", () => {
+    const other = (sec: number, kind: string, category: string) => ev("tool.completed", sec, { tool: { kind, category } }, { task: "t1" });
+    const fail = (sec: number) => run(sec, "tool.failed", { exit_code: 1 });
+    const refused = (sec: number) => run(sec, "tool.failed", { exit_code: null, failure_class: "tool_error" });
+    const rounds = (events: ReturnType<typeof ev>[]) =>
+      phases(events).sessions[0].lanes[0].phases.filter((x) => x.kind === "verify").map((x) => x.loop_count);
+    // a read between the failure and the refusal, then an edit
+    expect(rounds([fail(1), other(2, "read", "other"), refused(3), other(4, "edit", "file_change"), fail(5)])).toEqual([undefined, undefined, 1]);
+    // an edit on both sides of the refusal: two rounds
+    expect(rounds([fail(1), other(2, "edit", "file_change"), refused(3), other(4, "edit", "file_change"), fail(5)])).toEqual([undefined, 1, 2]);
+    // a pass in between still ends the loop
+    const passed = run(3, "tool.completed", { exit_code: 0 });
+    expect(rounds([fail(1), other(2, "edit", "file_change"), passed, other(4, "edit", "file_change"), fail(5)])).toEqual([undefined, 1, 1]);
+  });
+});
+
+describe("the session's model", () => {
+  const usage = { input: 10, output: 5, cache_read: null, cache_write: null, reasoning: null, input_includes_cache: true };
+  const cost = { estimated_usd: null, billed_usd: null, pricing_version: null };
+  const request = (sec: number, model: string, agent: string | null) =>
+    ev("model.request.completed", sec, { request_id: `r${sec}`, model, usage, cost }, { agent });
+
+  it("is the main agent's, even when a subagent's request comes last", () => {
+    const [s] = project([request(1, "claude-opus-5-5", null), request(2, "claude-haiku-5-5", "a1")]).sessions;
+    expect(s.model).toBe("claude-opus-5-5");
+    expect(s.totals.usage.input).toBe(20);
   });
 });

@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/phases.ts from AlexKay28/ahood@bdc8a6fb (decision D2, ahood#2135); only the "./schema" and "./project" imports gain their NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/phases.ts from AlexKay28/ahood@33c0fc96 (decision D2, ahood#2135); only the "./schema" and "./project" imports gain their NodeNext ".js" extension.
 /**
  * Flow (#2178): events -> phases per agent lane. Pure and deterministic, beside `project()`.
  *
@@ -244,7 +244,8 @@ function flowSession(sid: string, events: readonly AnyEvent[]): SessionFlow {
         if (checkId) phase.check_id = checkId;
         phase.results = { passed: 0, failed: 0, unknown: 0 };
         if (rounds > 0) phase.loop_count = rounds;
-        acc.loops.set(loopKey, { failed: false, edited: false, rounds });
+        // The last known result carries over: this phase may hold only unreported ones (#2242).
+        acc.loops.set(loopKey, { failed: loop?.failed ?? false, edited: false, rounds });
       }
       cur = acc.cur!;
     }
@@ -252,7 +253,8 @@ function flowSession(sid: string, events: readonly AnyEvent[]): SessionFlow {
     if (kind === "verify") {
       const result = toolResult(e.event, tool);
       cur.phase.results![result] += 1;
-      noteVerify(acc, loopKey, result === "failed");
+      // An unreported result says nothing about the check, so the last known one stands (#2242).
+      if (result !== "unknown") noteVerify(acc, loopKey, result === "failed");
     } else if (kind === "edit") {
       if (typeof tool.files_changed === "number") cur.phase.files_changed = (cur.phase.files_changed ?? 0) + tool.files_changed;
       for (const loop of acc.loops.values()) if (loop.failed) loop.edited = true;

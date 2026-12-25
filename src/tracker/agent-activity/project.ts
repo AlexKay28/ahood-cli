@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@bdc8a6fb (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@33c0fc96 (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
 /**
  * Pure, deterministic projection: events -> sessions, graph, totals.
  *
@@ -487,7 +487,8 @@ function projectSession(
         }
         break;
       case "model.request.completed": {
-        if (e.model !== null) model = e.model;
+        // The session's model is the main agent's; a subagent may use another one (ahood-cli#321).
+        if (e.model !== null && e.agent_id === null) model = e.model;
         const list = requests.get(e.request_id) ?? [];
         list.push({ request_id: e.request_id, agent_id: e.agent_id, usage: e.usage, cost: e.cost, order: list.length });
         requests.set(e.request_id, list);

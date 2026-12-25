@@ -1,4 +1,4 @@
-// Ported from AlexKay28/ahood tests/lib/agent-activity-phases.test.ts @bdc8a6fb; only the imports differ.
+// Ported from AlexKay28/ahood tests/lib/agent-activity-phases.test.ts @33c0fc96; only the imports differ.
 import { describe, expect, it } from "vitest";
 import { project, normalizeEvents } from "../../src/tracker/agent-activity/project.js";
 import { MAX_PHASE_EVIDENCE, PHASES_VERSION, phaseKindOf, phases, type FlowPhase, type FlowResult } from "../../src/tracker/agent-activity/phases.js";
