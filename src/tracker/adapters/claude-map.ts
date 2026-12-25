@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { checkExitHidden, toolInfoFromShell } from "../classify.js";
 import type { TaskStatus, ToolInfo } from "../agent-activity/schema.js";
 import { claudeToolKind, type ToolKind } from "../tool-kinds.js";
-import { readTranscriptRequests, type TranscriptRequest } from "./claude-transcript.js";
+import { readSubagentRequests, readTranscriptRequests, subagentTranscriptPath, type SubagentCursor, type TranscriptRequest } from "./claude-transcript.js";
 
 // Claude Code hook input -> agent-activity events (ahood#2141). Pure apart from reading the transcript tail through
 // the injected reader: no consent, no queue, no clock of its own, so the whole mapping is testable on recorded hook
@@ -19,12 +19,13 @@ import { readTranscriptRequests, type TranscriptRequest } from "./claude-transcr
 //                       When the shape hides the check's exit, N is another command's: tool.completed, exit_code null.
 //   PermissionRequest   input.requested. It has no tool id, so tool_ref is joined by order only when exactly one open
 //                       tool of that name could be the one; otherwise null. `Notification` arrives ~6 s late: ignored.
-//   SubagentStart/Stop  agent.started / agent.ended, and the subagent transcript's usage at its end. A stop whose agent
+//   SubagentStart/Stop  agent.started / agent.ended, and at its end the usage in the subagent's own transcript, read
+//                       on from a per-agent cursor so that a repeated or resumed stop adds only what is new. A stop whose agent
 //                       never started and has no agent_type is the /compact summariser: dropped (ahood#2155)
 //   PreCompact/PostCompact  compaction.started / compaction.ended
 //   Stop                usage of the main transcript, then turn.ended -- once per turn: Stop may fire twice for one
 //                       prompt, and may be missing altogether in headless runs
-//   SessionEnd          the same flush, closes an unclosed turn, session.ended. Enqueue only: the budget is shared.
+//   SessionEnd          the same flush, for the subagents too (one may never report its stop), closes an unclosed turn, session.ended. Enqueue only: the budget is shared.
 //   TaskCreated/TaskCompleted  plan.updated, only on a version whose hooks were seen to fire (none yet; see below)
 
 export const CLAUDE_HOOK_EVENTS = [
@@ -61,6 +62,8 @@ export type ClaudeSessionState = {
   compaction: { n: number; open: string | null };
   /** agent_id of every subagent whose SubagentStart was seen (bounded). Absent in state files written before #2155. */
   agents?: string[];
+  /** How far each subagent's transcript was read, by agent_id (bounded). Absent in state files written before ahood-cli#321. */
+  agentFiles?: Record<string, SubagentCursor>;
   ended: boolean;
   /** Claude Code version read off the transcript, or null before any request. */
   version: string | null;
@@ -71,6 +74,7 @@ export type ClaudeSessionState = {
 export const MAX_TOOLS = 200;
 export const MAX_SEEN = 400;
 export const MAX_AGENTS = 100;
+export const MAX_AGENT_FILES = 500;
 
 export const newSessionState = (now: Date): ClaudeSessionState => ({
   v: 1,
@@ -158,24 +162,40 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
     state.turnId = null;
   };
 
-  /** Model requests of one transcript that were not emitted yet. */
-  const flushUsage = (path: unknown, agent: string | null) => {
+  const emitRequest = (r: TranscriptRequest, agent: string | null) => {
+    if (r.version) state.version = r.version;
+    const known = r.usage.input !== null || r.usage.output !== null;
+    emit(
+      "model.request.completed",
+      { request_id: r.id, model: r.model, usage: r.usage, cost: { estimated_usd: null, billed_usd: null }, duration_ms: null },
+      { request: "observed:transcript", model: r.model ? "observed:transcript" : "derived:unavailable", usage: known ? "observed:transcript" : "derived:unavailable", cost: "derived:unavailable" },
+      agent,
+      r.timestamp ?? iso(ctx.now),
+    );
+  };
+
+  /** Model requests in the main transcript's tail that were not emitted yet. */
+  const flushUsage = (path: unknown) => {
     const seen = new Set(state.seen);
     for (const r of read(path)) {
       if (seen.has(r.id)) continue;
       seen.add(r.id);
       state.seen.push(r.id);
-      if (r.version) state.version = r.version;
-      const known = r.usage.input !== null || r.usage.output !== null;
-      emit(
-        "model.request.completed",
-        { request_id: r.id, model: r.model, usage: r.usage, cost: { estimated_usd: null, billed_usd: null }, duration_ms: null },
-        { request: "observed:transcript", model: r.model ? "observed:transcript" : "derived:unavailable", usage: known ? "observed:transcript" : "derived:unavailable", cost: "derived:unavailable" },
-        agent,
-        r.timestamp ?? iso(ctx.now),
-      );
+      emitRequest(r, null);
     }
     if (state.seen.length > MAX_SEEN) state.seen = state.seen.slice(-MAX_SEEN);
+  };
+
+  /** What a subagent's own transcript gained since it was last read. Its ids stay out of `seen`, the main list. */
+  const flushAgent = (agent: string, path: unknown) => {
+    const files = (state.agentFiles ??= {});
+    const { requests, cursor } = readSubagentRequests(path, agent, files[agent]);
+    if (cursor.at === 0) return;
+    delete files[agent]; // re-inserted as the newest: the oldest go first when the bound is reached
+    files[agent] = cursor;
+    const ids = Object.keys(files);
+    for (const old of ids.slice(0, Math.max(0, ids.length - MAX_AGENT_FILES))) delete files[old];
+    for (const r of requests) emitRequest(r, agent);
   };
 
   switch (hook) {
@@ -285,7 +305,7 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
       const known = agent !== null && (state.agents ?? []).includes(agent);
       if (!known && idOf(payload.agent_type) === null) break;
       state.agents = (state.agents ?? []).filter((a) => a !== agent);
-      flushUsage(payload.agent_transcript_path, agent);
+      if (agent !== null) flushAgent(agent, str(payload.agent_transcript_path) ?? subagentTranscriptPath(payload.transcript_path, agent));
       emit("agent.ended", { outcome: "unknown" }, { agent: "observed:hook", outcome: "derived:unavailable" }, agent);
       break;
     }
@@ -301,14 +321,15 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
       break;
     }
     case "Stop": {
-      flushUsage(payload.transcript_path, null);
+      flushUsage(payload.transcript_path);
       resolvePermission("turn_end");
       closeTurn(null, idOf(payload.prompt_id));
       break;
     }
     case "SessionEnd": {
       if (state.ended) break;
-      flushUsage(payload.transcript_path, null);
+      flushUsage(payload.transcript_path);
+      for (const agent of new Set([...Object.keys(state.agentFiles ?? {}), ...(state.agents ?? [])])) flushAgent(agent, subagentTranscriptPath(payload.transcript_path, agent));
       resolvePermission("session_end");
       closeTurn("session_end", idOf(payload.prompt_id));
       const reason = payload.reason === "prompt_input_exit" ? "exit" : payload.reason === "clear" ? "clear" : "other";
