@@ -24,6 +24,8 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
   it stops or the session ends; sessions that already ended are not filled in afterwards (#321).
 - Activity tracking: a Claude Code command that timed out is recorded as `timeout`, apart from one that was
   refused (AlexKay28/ahood#2242).
+- `ahood activity` reads a refused command as "result not reported", not as a failed check, and its JSON
+  has `check_counts` per session: the same projection as the web app (#318).
 
 ## 1.0.2
 

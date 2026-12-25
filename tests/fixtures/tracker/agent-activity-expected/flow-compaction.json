@@ -1,0 +1,209 @@
+{
+ "project": {
+  "schema_version": 1,
+  "sessions": [
+   {
+    "session_id": "s_cmp",
+    "project_id": "p_flow",
+    "harness": "claude-code",
+    "state": "running",
+    "attention": null,
+    "started_at": "2026-12-18T09:00:00Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-18T09:00:30Z",
+    "last_seen_at": "2026-12-18T09:00:30Z",
+    "model": null,
+    "connections": [
+     "c1"
+    ],
+    "compactions": 2,
+    "event_count": 9,
+    "tool_counts": {
+     "completed": 3,
+     "failed": 0
+    },
+    "check_counts": {
+     "attempts": 0,
+     "failed": 0,
+     "unknown": 0
+    },
+    "plan_status": "unavailable",
+    "completion": null,
+    "plan": null,
+    "alerts": [],
+    "agents": [],
+    "totals": {
+     "active_ms": 29000,
+     "worker_ms": 29000,
+     "usage": {
+      "requests": 0,
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 0,
+       "reasoning": 0
+      }
+     },
+     "cost": {
+      "billed_usd": null,
+      "estimated_usd": null,
+      "usd": null,
+      "unknown_requests": 0
+     }
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "node_id": "s_cmp",
+     "type": "session",
+     "session_id": "s_cmp",
+     "label": "Session",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    }
+   ],
+   "edges": []
+  },
+  "totals": {
+   "sessions": 1,
+   "active_ms": 29000,
+   "worker_ms": 29000,
+   "usage": {
+    "requests": 0,
+    "input": null,
+    "output": null,
+    "cache_read": null,
+    "cache_write": null,
+    "reasoning": null,
+    "unknown_requests": {
+     "input": 0,
+     "output": 0,
+     "cache_read": 0,
+     "cache_write": 0,
+     "reasoning": 0
+    }
+   },
+   "cost": {
+    "billed_usd": null,
+    "estimated_usd": null,
+    "usd": null,
+    "unknown_requests": 0
+   }
+  }
+ },
+ "phases": {
+  "version": 1,
+  "sessions": [
+   {
+    "session_id": "s_cmp",
+    "lanes": [
+     {
+      "id": "s_cmp@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": "turn_1",
+        "start": "2026-12-18T09:00:01Z",
+        "end": "2026-12-18T09:00:30Z",
+        "outcome": "ended"
+       }
+      ],
+      "phases": [
+       {
+        "id": "s_cmp@root:t1:p1",
+        "kind": "explore",
+        "turn": 1,
+        "start": "2026-12-18T09:00:03Z",
+        "end": "2026-12-18T09:00:03Z",
+        "count": 1,
+        "evidence": [
+         "flow-compaction_3"
+        ]
+       },
+       {
+        "id": "s_cmp@root:t1:p2",
+        "kind": "compact",
+        "turn": 1,
+        "start": "2026-12-18T09:00:10Z",
+        "end": "2026-12-18T09:00:14Z",
+        "count": 1,
+        "evidence": [
+         "flow-compaction_4",
+         "flow-compaction_5"
+        ]
+       },
+       {
+        "id": "s_cmp@root:t1:p3",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-18T09:00:16Z",
+        "end": "2026-12-18T09:00:16Z",
+        "count": 1,
+        "evidence": [
+         "flow-compaction_6"
+        ],
+        "files_changed": 3
+       },
+       {
+        "id": "s_cmp@root:t1:p4",
+        "kind": "compact",
+        "turn": 1,
+        "start": "2026-12-18T09:00:20Z",
+        "end": "2026-12-18T09:00:24Z",
+        "count": 1,
+        "evidence": [
+         "flow-compaction_7"
+        ]
+       },
+       {
+        "id": "s_cmp@root:t1:p5",
+        "kind": "explore",
+        "turn": 1,
+        "start": "2026-12-18T09:00:24Z",
+        "end": "2026-12-18T09:00:24Z",
+        "count": 1,
+        "evidence": [
+         "flow-compaction_8"
+        ]
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "next",
+      "from": "s_cmp@root:t1:p1",
+      "to": "s_cmp@root:t1:p2"
+     },
+     {
+      "type": "next",
+      "from": "s_cmp@root:t1:p2",
+      "to": "s_cmp@root:t1:p3"
+     },
+     {
+      "type": "next",
+      "from": "s_cmp@root:t1:p3",
+      "to": "s_cmp@root:t1:p4"
+     },
+     {
+      "type": "next",
+      "from": "s_cmp@root:t1:p4",
+      "to": "s_cmp@root:t1:p5"
+     }
+    ]
+   }
+  ]
+ }
+}

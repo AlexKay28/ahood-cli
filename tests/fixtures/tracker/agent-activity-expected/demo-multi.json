@@ -1,0 +1,1609 @@
+{
+ "project": {
+  "schema_version": 1,
+  "sessions": [
+   {
+    "session_id": "s1",
+    "project_id": "p1",
+    "harness": "claude-code",
+    "state": "ended",
+    "attention": null,
+    "started_at": "2026-12-15T12:00:00Z",
+    "ended_at": "2026-12-15T12:17:30Z",
+    "last_event_at": "2026-12-15T12:17:30Z",
+    "last_seen_at": "2026-12-15T12:17:30Z",
+    "model": "claude-sonnet-4-5",
+    "connections": [
+     "c1",
+     "c2"
+    ],
+    "compactions": 1,
+    "event_count": 18,
+    "tool_counts": {
+     "completed": 4,
+     "failed": 3
+    },
+    "check_counts": {
+     "attempts": 6,
+     "failed": 3,
+     "unknown": 0
+    },
+    "plan_status": "available",
+    "completion": {
+     "plan_version": 2,
+     "done": 2,
+     "total": 3,
+     "percent": 67,
+     "counts": {
+      "done": 2,
+      "running": 0,
+      "waiting": 0,
+      "blocked": 0,
+      "pending": 1,
+      "failed": 0
+     },
+     "tasks_added": 0,
+     "original_total": 3
+    },
+    "plan": {
+     "original": {
+      "version": 1,
+      "tasks": [
+       {
+        "task_ref": "t1",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t2",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t3",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       }
+      ]
+     },
+     "current": {
+      "version": 2,
+      "tasks": [
+       {
+        "task_ref": "t1",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t2",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t3",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       }
+      ]
+     }
+    },
+    "alerts": [],
+    "agents": [],
+    "totals": {
+     "active_ms": 1016000,
+     "worker_ms": 1016000,
+     "usage": {
+      "requests": 1,
+      "input": 2000,
+      "output": 400,
+      "cache_read": 1200,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 1,
+       "reasoning": 1
+      }
+     },
+     "cost": {
+      "billed_usd": 0,
+      "estimated_usd": 0.02,
+      "usd": 0.02,
+      "unknown_requests": 0
+     }
+    }
+   },
+   {
+    "session_id": "s2",
+    "project_id": "p2",
+    "harness": "claude-code",
+    "state": "running",
+    "attention": "likely_blocked",
+    "started_at": "2026-12-15T12:30:00Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-15T12:45:32Z",
+    "last_seen_at": "2026-12-15T12:45:36Z",
+    "model": "claude-sonnet-4-5",
+    "connections": [
+     "c3"
+    ],
+    "compactions": 1,
+    "event_count": 13,
+    "tool_counts": {
+     "completed": 1,
+     "failed": 3
+    },
+    "check_counts": {
+     "attempts": 4,
+     "failed": 3,
+     "unknown": 0
+    },
+    "plan_status": "available",
+    "completion": {
+     "plan_version": 1,
+     "done": 0,
+     "total": 3,
+     "percent": 0,
+     "counts": {
+      "done": 0,
+      "running": 1,
+      "waiting": 0,
+      "blocked": 0,
+      "pending": 2,
+      "failed": 0
+     },
+     "tasks_added": 0,
+     "original_total": 3
+    },
+    "plan": {
+     "original": {
+      "version": 1,
+      "tasks": [
+       {
+        "task_ref": "t1",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t2",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t3",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       }
+      ]
+     },
+     "current": {
+      "version": 1,
+      "tasks": [
+       {
+        "task_ref": "t1",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t2",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t3",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       }
+      ]
+     }
+    },
+    "alerts": [
+     {
+      "kind": "likely_blocked",
+      "reason": "3 equal failures, no change between",
+      "raised_by": "b_evt_18",
+      "cleared_by": null,
+      "active": true,
+      "node_id": "s2:t2:k_7f3a"
+     }
+    ],
+    "agents": [],
+    "totals": {
+     "active_ms": 928000,
+     "worker_ms": 928000,
+     "usage": {
+      "requests": 1,
+      "input": 2000,
+      "output": 400,
+      "cache_read": 1200,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 1,
+       "reasoning": 1
+      }
+     },
+     "cost": {
+      "billed_usd": 0,
+      "estimated_usd": 0.02,
+      "usd": 0.02,
+      "unknown_requests": 0
+     }
+    }
+   },
+   {
+    "session_id": "s3",
+    "project_id": "p3",
+    "harness": "codex",
+    "state": "running",
+    "attention": null,
+    "started_at": "2026-12-15T12:41:00Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-15T12:45:30Z",
+    "last_seen_at": "2026-12-15T12:45:38Z",
+    "model": "gpt-5-codex",
+    "connections": [
+     "c4"
+    ],
+    "compactions": 0,
+    "event_count": 11,
+    "tool_counts": {
+     "completed": 4,
+     "failed": 0
+    },
+    "check_counts": {
+     "attempts": 2,
+     "failed": 0,
+     "unknown": 0
+    },
+    "plan_status": "available",
+    "completion": {
+     "plan_version": 1,
+     "done": 1,
+     "total": 3,
+     "percent": 33,
+     "counts": {
+      "done": 1,
+      "running": 1,
+      "waiting": 0,
+      "blocked": 0,
+      "pending": 1,
+      "failed": 0
+     },
+     "tasks_added": 0,
+     "original_total": 3
+    },
+    "plan": {
+     "original": {
+      "version": 1,
+      "tasks": [
+       {
+        "task_ref": "t1",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t2",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t3",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t4",
+        "status": "pending",
+        "required": false,
+        "parent_ref": null
+       }
+      ]
+     },
+     "current": {
+      "version": 1,
+      "tasks": [
+       {
+        "task_ref": "t1",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t2",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t3",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t4",
+        "status": "pending",
+        "required": false,
+        "parent_ref": null
+       }
+      ]
+     }
+    },
+    "alerts": [],
+    "agents": [
+     {
+      "agent_id": "w1",
+      "parent_agent_id": null,
+      "agent_type": "worker",
+      "state": "running",
+      "started_at": "2026-12-15T12:43:20Z",
+      "ended_at": null,
+      "worker_ms": 70000,
+      "own": {
+       "usage": {
+        "requests": 1,
+        "input": 1800,
+        "output": 240,
+        "cache_read": null,
+        "cache_write": null,
+        "reasoning": null,
+        "unknown_requests": {
+         "input": 0,
+         "output": 0,
+         "cache_read": 1,
+         "cache_write": 1,
+         "reasoning": 1
+        }
+       },
+       "cost": {
+        "billed_usd": null,
+        "estimated_usd": null,
+        "usd": null,
+        "unknown_requests": 1
+       }
+      },
+      "rollup": {
+       "usage": {
+        "requests": 1,
+        "input": 1800,
+        "output": 240,
+        "cache_read": null,
+        "cache_write": null,
+        "reasoning": null,
+        "unknown_requests": {
+         "input": 0,
+         "output": 0,
+         "cache_read": 1,
+         "cache_write": 1,
+         "reasoning": 1
+        }
+       },
+       "cost": {
+        "billed_usd": null,
+        "estimated_usd": null,
+        "usd": null,
+        "unknown_requests": 1
+       }
+      }
+     }
+    ],
+    "totals": {
+     "active_ms": 265000,
+     "worker_ms": 335000,
+     "usage": {
+      "requests": 2,
+      "input": 7000,
+      "output": 1140,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": 300,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 2,
+       "cache_write": 2,
+       "reasoning": 1
+      }
+     },
+     "cost": {
+      "billed_usd": null,
+      "estimated_usd": null,
+      "usd": null,
+      "unknown_requests": 2
+     }
+    }
+   },
+   {
+    "session_id": "s4",
+    "project_id": "p4",
+    "harness": "opencode",
+    "state": "waiting_for_user",
+    "attention": "waiting_for_user",
+    "started_at": "2026-12-15T12:38:00Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-15T12:45:20Z",
+    "last_seen_at": "2026-12-15T12:45:36Z",
+    "model": "claude-opus-4-5",
+    "connections": [
+     "c5"
+    ],
+    "compactions": 0,
+    "event_count": 6,
+    "tool_counts": {
+     "completed": 1,
+     "failed": 0
+    },
+    "check_counts": {
+     "attempts": 0,
+     "failed": 0,
+     "unknown": 0
+    },
+    "plan_status": "unavailable",
+    "completion": null,
+    "plan": null,
+    "alerts": [],
+    "agents": [],
+    "totals": {
+     "active_ms": 436000,
+     "worker_ms": 436000,
+     "usage": {
+      "requests": 1,
+      "input": 5100,
+      "output": 520,
+      "cache_read": 2000,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 1,
+       "reasoning": 1
+      }
+     },
+     "cost": {
+      "billed_usd": 0,
+      "estimated_usd": 0.18,
+      "usd": 0.18,
+      "unknown_requests": 0
+     }
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "node_id": "s1",
+     "type": "session",
+     "session_id": "s1",
+     "label": "Session",
+     "state": "ended",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t1",
+     "type": "task",
+     "session_id": "s1",
+     "label": "Task t1",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t2",
+     "type": "task",
+     "session_id": "s1",
+     "label": "Task t2",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t2:k_7f3a",
+     "type": "check",
+     "session_id": "s1",
+     "label": "Task t2 · Test passed",
+     "state": "passed",
+     "attempts": 4,
+     "evidence": [
+      "evt_9",
+      "evt_14",
+      "evt_18",
+      "evt_22"
+     ],
+     "alerts": [
+      {
+       "kind": "likely_blocked",
+       "reason": "3 equal failures, no change between",
+       "raised_by": "evt_18",
+       "cleared_by": "evt_22",
+       "active": false
+      }
+     ]
+    },
+    {
+     "node_id": "s1:t2:k_7f3a#evt_14",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 2 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "evt_14"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t2:k_7f3a#evt_18",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 3 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "evt_18"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t2:k_7f3a#evt_22",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 4 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "evt_22"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t2:k_7f3a#evt_9",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 1 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "evt_9"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t2:k_lint",
+     "type": "check",
+     "session_id": "s1",
+     "label": "Task t2 · Lint passed",
+     "state": "passed",
+     "attempts": 2,
+     "evidence": [
+      "evt_5",
+      "evt_19"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t2:k_lint#evt_19",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 2 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "evt_19"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t2:k_lint#evt_5",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 1 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "evt_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:t3",
+     "type": "task",
+     "session_id": "s1",
+     "label": "Task t3",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s2",
+     "type": "session",
+     "session_id": "s2",
+     "label": "Session",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s2:t1",
+     "type": "task",
+     "session_id": "s2",
+     "label": "Task t1",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s2:t2",
+     "type": "task",
+     "session_id": "s2",
+     "label": "Task t2",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s2:t2:k_7f3a",
+     "type": "check",
+     "session_id": "s2",
+     "label": "Task t2 · Test failed",
+     "state": "failed",
+     "attempts": 3,
+     "evidence": [
+      "b_evt_9",
+      "b_evt_14",
+      "b_evt_18"
+     ],
+     "alerts": [
+      {
+       "kind": "likely_blocked",
+       "reason": "3 equal failures, no change between",
+       "raised_by": "b_evt_18",
+       "cleared_by": null,
+       "active": true
+      }
+     ]
+    },
+    {
+     "node_id": "s2:t2:k_7f3a#b_evt_14",
+     "type": "attempt",
+     "session_id": "s2",
+     "label": "Attempt 2 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "b_evt_14"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s2:t2:k_7f3a#b_evt_18",
+     "type": "attempt",
+     "session_id": "s2",
+     "label": "Attempt 3 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "b_evt_18"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s2:t2:k_7f3a#b_evt_9",
+     "type": "attempt",
+     "session_id": "s2",
+     "label": "Attempt 1 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "b_evt_9"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s2:t2:k_lint",
+     "type": "check",
+     "session_id": "s2",
+     "label": "Task t2 · Lint passed",
+     "state": "passed",
+     "attempts": 1,
+     "evidence": [
+      "b_evt_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s2:t2:k_lint#b_evt_5",
+     "type": "attempt",
+     "session_id": "s2",
+     "label": "Attempt 1 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "b_evt_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s2:t3",
+     "type": "task",
+     "session_id": "s2",
+     "label": "Task t3",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s3",
+     "type": "session",
+     "session_id": "s3",
+     "label": "Session",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s3:t1",
+     "type": "task",
+     "session_id": "s3",
+     "label": "Task t1",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s3:t2",
+     "type": "task",
+     "session_id": "s3",
+     "label": "Task t2",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s3:t2:k_lint9",
+     "type": "check",
+     "session_id": "s3",
+     "label": "Task t2 · Lint passed",
+     "state": "passed",
+     "attempts": 1,
+     "evidence": [
+      "d3_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s3:t2:k_lint9#d3_5",
+     "type": "attempt",
+     "session_id": "s3",
+     "label": "Attempt 1 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "d3_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s3:t2:k_test9",
+     "type": "check",
+     "session_id": "s3",
+     "label": "Task t2 · Test passed",
+     "state": "passed",
+     "attempts": 1,
+     "evidence": [
+      "d3_8"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s3:t2:k_test9#d3_8",
+     "type": "attempt",
+     "session_id": "s3",
+     "label": "Attempt 1 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "d3_8"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s3:t3",
+     "type": "task",
+     "session_id": "s3",
+     "label": "Task t3",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s3:t4",
+     "type": "task",
+     "session_id": "s3",
+     "label": "Task t4",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s3@w1",
+     "type": "agent",
+     "session_id": "s3",
+     "label": "Agent worker",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4",
+     "type": "session",
+     "session_id": "s4",
+     "label": "Session",
+     "state": "waiting_for_user",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    }
+   ],
+   "edges": [
+    {
+     "from": "s1:t2:k_7f3a",
+     "to": "s1:t2:k_7f3a#evt_14",
+     "type": "contains"
+    },
+    {
+     "from": "s1:t2:k_7f3a",
+     "to": "s1:t2:k_7f3a#evt_18",
+     "type": "contains"
+    },
+    {
+     "from": "s1:t2:k_7f3a",
+     "to": "s1:t2:k_7f3a#evt_22",
+     "type": "contains"
+    },
+    {
+     "from": "s1:t2:k_7f3a",
+     "to": "s1:t2:k_7f3a#evt_9",
+     "type": "contains"
+    },
+    {
+     "from": "s1:t2:k_lint",
+     "to": "s1:t2:k_lint#evt_19",
+     "type": "contains"
+    },
+    {
+     "from": "s1:t2:k_lint",
+     "to": "s1:t2:k_lint#evt_5",
+     "type": "contains"
+    },
+    {
+     "from": "s1:t2",
+     "to": "s1:t2:k_7f3a",
+     "type": "contains"
+    },
+    {
+     "from": "s1:t2",
+     "to": "s1:t2:k_lint",
+     "type": "contains"
+    },
+    {
+     "from": "s1",
+     "to": "s1:t1",
+     "type": "contains"
+    },
+    {
+     "from": "s1",
+     "to": "s1:t2",
+     "type": "contains"
+    },
+    {
+     "from": "s1",
+     "to": "s1:t3",
+     "type": "contains"
+    },
+    {
+     "from": "s2:t2:k_7f3a",
+     "to": "s2:t2:k_7f3a#b_evt_14",
+     "type": "contains"
+    },
+    {
+     "from": "s2:t2:k_7f3a",
+     "to": "s2:t2:k_7f3a#b_evt_18",
+     "type": "contains"
+    },
+    {
+     "from": "s2:t2:k_7f3a",
+     "to": "s2:t2:k_7f3a#b_evt_9",
+     "type": "contains"
+    },
+    {
+     "from": "s2:t2:k_lint",
+     "to": "s2:t2:k_lint#b_evt_5",
+     "type": "contains"
+    },
+    {
+     "from": "s2:t2",
+     "to": "s2:t2:k_7f3a",
+     "type": "contains"
+    },
+    {
+     "from": "s2:t2",
+     "to": "s2:t2:k_lint",
+     "type": "contains"
+    },
+    {
+     "from": "s2",
+     "to": "s2:t1",
+     "type": "contains"
+    },
+    {
+     "from": "s2",
+     "to": "s2:t2",
+     "type": "contains"
+    },
+    {
+     "from": "s2",
+     "to": "s2:t3",
+     "type": "contains"
+    },
+    {
+     "from": "s3:t2:k_lint9",
+     "to": "s3:t2:k_lint9#d3_5",
+     "type": "contains"
+    },
+    {
+     "from": "s3:t2:k_test9",
+     "to": "s3:t2:k_test9#d3_8",
+     "type": "contains"
+    },
+    {
+     "from": "s3:t2",
+     "to": "s3:t2:k_lint9",
+     "type": "contains"
+    },
+    {
+     "from": "s3:t2",
+     "to": "s3:t2:k_test9",
+     "type": "contains"
+    },
+    {
+     "from": "s3",
+     "to": "s3:t1",
+     "type": "contains"
+    },
+    {
+     "from": "s3",
+     "to": "s3:t2",
+     "type": "contains"
+    },
+    {
+     "from": "s3",
+     "to": "s3:t3",
+     "type": "contains"
+    },
+    {
+     "from": "s3",
+     "to": "s3:t4",
+     "type": "contains"
+    },
+    {
+     "from": "s3",
+     "to": "s3@w1",
+     "type": "delegated_to"
+    },
+    {
+     "from": "s1:t2:k_7f3a#evt_14",
+     "to": "s1:t2:k_7f3a#evt_9",
+     "type": "retry_of"
+    },
+    {
+     "from": "s1:t2:k_7f3a#evt_18",
+     "to": "s1:t2:k_7f3a#evt_14",
+     "type": "retry_of"
+    },
+    {
+     "from": "s1:t2:k_7f3a#evt_22",
+     "to": "s1:t2:k_7f3a#evt_18",
+     "type": "retry_of"
+    },
+    {
+     "from": "s1:t2:k_lint#evt_19",
+     "to": "s1:t2:k_lint#evt_5",
+     "type": "retry_of"
+    },
+    {
+     "from": "s2:t2:k_7f3a#b_evt_14",
+     "to": "s2:t2:k_7f3a#b_evt_9",
+     "type": "retry_of"
+    },
+    {
+     "from": "s2:t2:k_7f3a#b_evt_18",
+     "to": "s2:t2:k_7f3a#b_evt_14",
+     "type": "retry_of"
+    },
+    {
+     "from": "s1:t2:k_7f3a",
+     "to": "s1:t2",
+     "type": "verifies"
+    },
+    {
+     "from": "s1:t2:k_lint",
+     "to": "s1:t2",
+     "type": "verifies"
+    },
+    {
+     "from": "s2:t2:k_7f3a",
+     "to": "s2:t2",
+     "type": "verifies"
+    },
+    {
+     "from": "s2:t2:k_lint",
+     "to": "s2:t2",
+     "type": "verifies"
+    },
+    {
+     "from": "s3:t2:k_lint9",
+     "to": "s3:t2",
+     "type": "verifies"
+    },
+    {
+     "from": "s3:t2:k_test9",
+     "to": "s3:t2",
+     "type": "verifies"
+    }
+   ]
+  },
+  "totals": {
+   "sessions": 4,
+   "active_ms": 1944000,
+   "worker_ms": 2715000,
+   "usage": {
+    "requests": 5,
+    "input": 16100,
+    "output": 2460,
+    "cache_read": 4400,
+    "cache_write": null,
+    "reasoning": 300,
+    "unknown_requests": {
+     "input": 0,
+     "output": 0,
+     "cache_read": 2,
+     "cache_write": 5,
+     "reasoning": 4
+    }
+   },
+   "cost": {
+    "billed_usd": 0,
+    "estimated_usd": 0.22,
+    "usd": 0.22,
+    "unknown_requests": 2
+   }
+  }
+ },
+ "phases": {
+  "version": 1,
+  "sessions": [
+   {
+    "session_id": "s1",
+    "lanes": [
+     {
+      "id": "s1@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": "turn_1",
+        "start": "2026-12-15T12:00:04Z",
+        "end": "2026-12-15T12:17:00Z",
+        "outcome": "ended"
+       }
+      ],
+      "phases": [
+       {
+        "id": "s1@root:t1:p1",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:00:30Z",
+        "end": "2026-12-15T12:00:30Z",
+        "count": 1,
+        "evidence": [
+         "evt_5"
+        ],
+        "category": "lint",
+        "check_id": "s1:t2:k_lint",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s1@root:t1:p2",
+        "kind": "compact",
+        "turn": 1,
+        "start": "2026-12-15T12:01:00Z",
+        "end": "2026-12-15T12:01:04Z",
+        "count": 1,
+        "evidence": [
+         "evt_6",
+         "evt_7"
+        ]
+       },
+       {
+        "id": "s1@root:t1:p3",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:02:00Z",
+        "end": "2026-12-15T12:02:00Z",
+        "count": 1,
+        "evidence": [
+         "evt_9"
+        ],
+        "category": "test",
+        "check_id": "s1:t2:k_7f3a",
+        "results": {
+         "passed": 0,
+         "failed": 1,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s1@root:t1:p4",
+        "kind": "wait",
+        "turn": 1,
+        "start": "2026-12-15T12:02:30Z",
+        "end": "2026-12-15T12:02:45Z",
+        "count": 1,
+        "evidence": [
+         "evt_11",
+         "evt_12"
+        ],
+        "input_kind": "permission"
+       },
+       {
+        "id": "s1@root:t1:p5",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:04:00Z",
+        "end": "2026-12-15T12:15:32Z",
+        "count": 2,
+        "evidence": [
+         "evt_14",
+         "evt_18"
+        ],
+        "category": "test",
+        "check_id": "s1:t2:k_7f3a",
+        "results": {
+         "passed": 0,
+         "failed": 2,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s1@root:t1:p6",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:15:40Z",
+        "end": "2026-12-15T12:15:40Z",
+        "count": 1,
+        "evidence": [
+         "evt_19"
+        ],
+        "category": "lint",
+        "check_id": "s1:t2:k_lint",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s1@root:t1:p7",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-15T12:16:05Z",
+        "end": "2026-12-15T12:16:05Z",
+        "count": 1,
+        "evidence": [
+         "evt_21"
+        ],
+        "files_changed": 1
+       },
+       {
+        "id": "s1@root:t1:p8",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:16:40Z",
+        "end": "2026-12-15T12:16:40Z",
+        "count": 1,
+        "evidence": [
+         "evt_22"
+        ],
+        "category": "test",
+        "check_id": "s1:t2:k_7f3a",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        },
+        "loop_count": 1
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "next",
+      "from": "s1@root:t1:p1",
+      "to": "s1@root:t1:p2"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p2",
+      "to": "s1@root:t1:p3"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p3",
+      "to": "s1@root:t1:p4"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p4",
+      "to": "s1@root:t1:p5"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p5",
+      "to": "s1@root:t1:p6"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p6",
+      "to": "s1@root:t1:p7"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p7",
+      "to": "s1@root:t1:p8"
+     }
+    ]
+   },
+   {
+    "session_id": "s2",
+    "lanes": [
+     {
+      "id": "s2@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": "turn_1",
+        "start": "2026-12-15T12:30:04Z",
+        "end": null,
+        "outcome": null
+       }
+      ],
+      "phases": [
+       {
+        "id": "s2@root:t1:p1",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:30:30Z",
+        "end": "2026-12-15T12:30:30Z",
+        "count": 1,
+        "evidence": [
+         "b_evt_5"
+        ],
+        "category": "lint",
+        "check_id": "s2:t2:k_lint",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s2@root:t1:p2",
+        "kind": "compact",
+        "turn": 1,
+        "start": "2026-12-15T12:31:00Z",
+        "end": "2026-12-15T12:31:04Z",
+        "count": 1,
+        "evidence": [
+         "b_evt_6",
+         "b_evt_7"
+        ]
+       },
+       {
+        "id": "s2@root:t1:p3",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:32:00Z",
+        "end": "2026-12-15T12:32:00Z",
+        "count": 1,
+        "evidence": [
+         "b_evt_9"
+        ],
+        "category": "test",
+        "check_id": "s2:t2:k_7f3a",
+        "results": {
+         "passed": 0,
+         "failed": 1,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s2@root:t1:p4",
+        "kind": "wait",
+        "turn": 1,
+        "start": "2026-12-15T12:32:30Z",
+        "end": "2026-12-15T12:32:45Z",
+        "count": 1,
+        "evidence": [
+         "b_evt_11",
+         "b_evt_12"
+        ],
+        "input_kind": "permission"
+       },
+       {
+        "id": "s2@root:t1:p5",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:34:00Z",
+        "end": null,
+        "count": 2,
+        "evidence": [
+         "b_evt_14",
+         "b_evt_18"
+        ],
+        "category": "test",
+        "check_id": "s2:t2:k_7f3a",
+        "results": {
+         "passed": 0,
+         "failed": 2,
+         "unknown": 0
+        }
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "next",
+      "from": "s2@root:t1:p1",
+      "to": "s2@root:t1:p2"
+     },
+     {
+      "type": "next",
+      "from": "s2@root:t1:p2",
+      "to": "s2@root:t1:p3"
+     },
+     {
+      "type": "next",
+      "from": "s2@root:t1:p3",
+      "to": "s2@root:t1:p4"
+     },
+     {
+      "type": "next",
+      "from": "s2@root:t1:p4",
+      "to": "s2@root:t1:p5"
+     }
+    ]
+   },
+   {
+    "session_id": "s3",
+    "lanes": [
+     {
+      "id": "s3@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": "turn_1",
+        "start": "2026-12-15T12:41:05Z",
+        "end": null,
+        "outcome": null
+       }
+      ],
+      "phases": [
+       {
+        "id": "s3@root:t1:p1",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-15T12:42:10Z",
+        "end": "2026-12-15T12:42:10Z",
+        "count": 1,
+        "evidence": [
+         "d3_4"
+        ],
+        "files_changed": 3
+       },
+       {
+        "id": "s3@root:t1:p2",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:42:40Z",
+        "end": "2026-12-15T12:42:40Z",
+        "count": 1,
+        "evidence": [
+         "d3_5"
+        ],
+        "category": "lint",
+        "check_id": "s3:t2:k_lint9",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s3@root:t1:p3",
+        "kind": "delegate",
+        "turn": 1,
+        "start": "2026-12-15T12:43:20Z",
+        "end": "2026-12-15T12:43:20Z",
+        "count": 1,
+        "evidence": [
+         "d3_7"
+        ]
+       },
+       {
+        "id": "s3@root:t1:p4",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-15T12:45:30Z",
+        "end": null,
+        "count": 1,
+        "evidence": [
+         "d3_10"
+        ],
+        "files_changed": 1
+       }
+      ]
+     },
+     {
+      "id": "s3@w1",
+      "agent_id": "w1",
+      "parent_agent_id": null,
+      "turns": [],
+      "phases": [
+       {
+        "id": "s3@w1:t0:p1",
+        "kind": "verify",
+        "turn": 0,
+        "start": "2026-12-15T12:44:10Z",
+        "end": null,
+        "count": 1,
+        "evidence": [
+         "d3_8"
+        ],
+        "category": "test",
+        "check_id": "s3:t2:k_test9",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "delegates_to",
+      "from": "s3@root:t1:p3",
+      "to": "s3@w1"
+     },
+     {
+      "type": "next",
+      "from": "s3@root:t1:p1",
+      "to": "s3@root:t1:p2"
+     },
+     {
+      "type": "next",
+      "from": "s3@root:t1:p2",
+      "to": "s3@root:t1:p3"
+     },
+     {
+      "type": "next",
+      "from": "s3@root:t1:p3",
+      "to": "s3@root:t1:p4"
+     }
+    ]
+   },
+   {
+    "session_id": "s4",
+    "lanes": [
+     {
+      "id": "s4@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": "turn_1",
+        "start": "2026-12-15T12:38:04Z",
+        "end": null,
+        "outcome": null
+       }
+      ],
+      "phases": [
+       {
+        "id": "s4@root:t1:p1",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-15T12:44:50Z",
+        "end": "2026-12-15T12:44:50Z",
+        "count": 1,
+        "evidence": [
+         "d4_4"
+        ],
+        "files_changed": 2
+       },
+       {
+        "id": "s4@root:t1:p2",
+        "kind": "wait",
+        "turn": 1,
+        "start": "2026-12-15T12:45:20Z",
+        "end": null,
+        "count": 1,
+        "evidence": [
+         "d4_5"
+        ],
+        "input_kind": "permission"
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "next",
+      "from": "s4@root:t1:p1",
+      "to": "s4@root:t1:p2"
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@aeb6f774 (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@bdc8a6fb (decision D2, ahood#2135); only the "./schema" import gains its NodeNext ".js" extension.
 /**
  * Pure, deterministic projection: events -> sessions, graph, totals.
  *
@@ -153,6 +153,14 @@ export interface SessionSummary {
   compactions: number;
   event_count: number;
   tool_counts: { completed: number; failed: number };
+  /**
+   * Check attempts (test/lint/build/typecheck runs) by result, counted per
+   * attempt, so a retry is another attempt: `failed` is failed attempts, not
+   * checks whose latest attempt failed (#2167). Optional on read: summaries
+   * stored before this field existed lack it until the session is next
+   * projected (an upload); readers show "unknown", never 0.
+   */
+  check_counts?: { attempts: number; failed: number; unknown: number };
   plan_status: "available" | "unavailable";
   /** null = no plan data: show counts only, never a percentage. */
   completion: Completion | null;
@@ -326,7 +334,7 @@ interface AgentAcc {
 }
 
 /** "unknown" = the harness reported no exit status for this attempt. */
-type AttemptResult = "passed" | "failed" | "unknown";
+export type AttemptResult = "passed" | "failed" | "unknown";
 
 interface AttemptAcc {
   event_id: string;
@@ -359,7 +367,28 @@ interface Tracker {
 }
 
 const iso = (ms: number): string => new Date(ms).toISOString().replace(/\.000Z$/, "Z");
-const CHECK_CATEGORIES: readonly ToolCategory[] = ["test", "lint", "build"];
+export const CHECK_CATEGORIES: readonly ToolCategory[] = ["test", "lint", "build"];
+
+/** The check node of a tool event: one per session, task (`_` for none) and check_key. Also what Flow's Verify phases link to. */
+export const checkNodeId = (sid: string, taskRef: string | null, checkKey: string): string => `${sid}:${taskRef ?? "_"}:${checkKey}`;
+
+/**
+ * The result of one finished tool event. A non-zero exit on a "completed" event is a failure (OpenCode
+ * reports failing shell commands as success with an exit code). An explicit null exit code means the
+ * harness could not report one (Codex shell hooks): "unknown", never a pass. A "failed" event with an
+ * explicit null exit code and the class "tool_error" is unknown too: a command that a sandbox or permission
+ * layer refused arrives that way, and it never ran (#2242). Another class (a timeout), or no exit_code at
+ * all (older trackers), stays a failure.
+ */
+export function toolResult(
+  event: "tool.completed" | "tool.failed",
+  tool: { exit_code?: number | null; failure_class?: string | null },
+): AttemptResult {
+  const exit = tool.exit_code;
+  if (event === "tool.failed") return exit === null && tool.failure_class === "tool_error" ? "unknown" : "failed";
+  if (typeof exit === "number" && exit !== 0) return "failed";
+  return exit === null ? "unknown" : "passed";
+}
 const cap = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 interface SessionProjection {
@@ -508,7 +537,7 @@ function projectSession(
           break;
         }
         if (!CHECK_CATEGORIES.includes(tool.category) || !tool.check_key) break;
-        const nodeId = `${sid}:${e.task_ref ?? "_"}:${tool.check_key}`;
+        const nodeId = checkNodeId(sid, e.task_ref, tool.check_key);
         let check = checks.get(nodeId);
         if (!check) {
           check = { node_id: nodeId, task_ref: e.task_ref, category: tool.category, label: null, attempts: [], alerts: [] };
@@ -516,13 +545,7 @@ function projectSession(
         }
         if (seenAttempts.has(e.event_id)) break;
         seenAttempts.add(e.event_id);
-        // A non-zero exit on a "completed" event is a failure (OpenCode reports
-        // failing shell commands as success with an exit code). An explicit
-        // null exit code means the harness could not report one (Codex shell
-        // hooks): the attempt is "unknown" and neither raises nor clears alerts.
-        const exit = tool.exit_code;
-        const result: AttemptResult =
-          failed || (typeof exit === "number" && exit !== 0) ? "failed" : exit === null ? "unknown" : "passed";
+        const result = toolResult(e.event, tool);
         check.attempts.push({ event_id: e.event_id, ts, result });
         if (check.label === null && tool.check_label) check.label = tool.check_label;
         let tr = trackers.get(nodeId);
@@ -601,6 +624,14 @@ function projectSession(
   const idle = now - lastSeen;
   const quietFor = now - lastEvent;
   const activeAlerts: (Alert & { node_id: string })[] = [];
+  const checkCounts = { attempts: 0, failed: 0, unknown: 0 };
+  for (const c of checks.values()) {
+    for (const a of c.attempts) {
+      checkCounts.attempts += 1;
+      if (a.result === "failed") checkCounts.failed += 1;
+      else if (a.result === "unknown") checkCounts.unknown += 1;
+    }
+  }
   for (const c of [...checks.values()].sort((a, b) => (a.node_id < b.node_id ? -1 : 1))) {
     for (const a of c.alerts) if (a.active) activeAlerts.push({ ...a, node_id: c.node_id });
   }
@@ -746,6 +777,7 @@ function projectSession(
     compactions,
     event_count: eventCount,
     tool_counts: toolCounts,
+    check_counts: checkCounts,
     plan_status: current ? "available" : "unavailable",
     completion,
     plan: current && original ? { original, current } : null,
