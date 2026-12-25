@@ -148,6 +148,7 @@ function generatedModule(): string {
 export const OPENCODE_PLUGIN_VENDORED = [
   "agent-activity/schema.ts",
   "classify.ts",
+  "shell-shape.ts",
   "redact.ts",
   "paths.ts",
   "queue-append.ts",

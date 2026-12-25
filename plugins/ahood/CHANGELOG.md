@@ -9,6 +9,24 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## Unreleased
+
+### Fixed
+
+- Activity tracking: a check whose exit code is hidden by the shape of its command (`npm test | tail`,
+  `|| true`, `; echo $?`, a background job), or that Claude Code only started in the background, is recorded as "result not reported" instead of passed,
+  on Claude Code and OpenCode. Output is still never read (#323).
+- Activity tracking: checks run through `flock`, `nice -n`, `bash -c`, or after a `$(...)` with a pipe in
+  it are recognised, and so are make targets and script files whose name says test, lint or build
+  (`make test-unit`, `bash scripts/lint.sh`). `make ci` and similar stay `other` (#322).
+- Activity tracking: model requests made by Claude Code subagents are recorded, once each and with their
+  agent id, so token totals include delegated work. They are read from the subagent's own transcript when
+  it stops or the session ends; sessions that already ended are not filled in afterwards (#321).
+- Activity tracking: a Claude Code command that timed out is recorded as `timeout`, apart from one that was
+  refused (AlexKay28/ahood#2242).
+- `ahood activity` reads a refused command as "result not reported", not as a failed check, and its JSON
+  has `check_counts` per session: the same projection as the web app (#318).
+
 ## 1.0.2
 
 ### Added

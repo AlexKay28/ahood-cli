@@ -1,5 +1,5 @@
 import { SCHEMA_VERSION, type AgentActivityEvent, type Cost, type ToolInfo, type Usage } from "../agent-activity/schema.js";
-import { failureClassFromExit, toolInfoFromShell } from "../classify.js";
+import { checkExitHidden, failureClassFromExit, toolInfoFromShell } from "../classify.js";
 import { opencodeToolKind } from "../tool-kinds.js";
 
 // OpenCode (v2 bus events) -> schema_version 1 events (ahood#2140). Pure: no disk, no clock unless asked, no
@@ -181,7 +181,7 @@ type SessionState = {
   compactionId: string | null;
 };
 
-type CallState = { base: ToolInfo; startedMs: number };
+type CallState = { base: ToolInfo; startedMs: number; exitHidden: boolean };
 
 const MAX_SESSIONS = 500;
 const MAX_CALLS = 500;
@@ -435,17 +435,19 @@ export class OpencodeMapper implements EventMapper {
     const kind = opencodeToolKind(name);
     const input = isRecord(data.input) ? data.input : {};
     let base: ToolInfo;
+    let exitHidden = false;
     // Every call is an event, by kind only (ahood#2178): the name, the input and the output never leave this function.
     if (kind === "shell" && typeof input.command === "string") {
       const info = toolInfoFromShell({ command: input.command }, this.opts.secret);
       delete info.exit_code;
       delete info.failure_class;
       base = info;
+      exitHidden = checkExitHidden(input.command);
     } else {
       base = { kind, category: kind === "edit" ? "file_change" : "other" };
     }
     if (this.calls.size >= MAX_CALLS) this.calls.delete(this.calls.keys().next().value as string);
-    this.calls.set(call, { base, startedMs: at });
+    this.calls.set(call, { base, startedMs: at, exitHidden });
     base.tool_ref = call;
     emit({ tool: { ...base } }, { tool: "observed:event", ...(base.kind === "shell" ? { category: "derived:command_pattern", check_label: "derived:command_pattern" } : { category: "derived:tool_name" }) });
   }
@@ -460,8 +462,12 @@ export class OpencodeMapper implements EventMapper {
     const tool: ToolInfo = { ...call.base };
     const shell = tool.kind === "shell";
     let exit: number | null = null;
+    let hidden = false;
     if (shell) {
       exit = intOf(metadata.exit);
+      // The code is another command's than the check's (ahood-cli#323): not reported, never a pass.
+      hidden = call.exitHidden && exit !== null;
+      if (hidden) exit = null;
       if (!failed) {
         tool.exit_code = exit;
         tool.failure_class = failureClassFromExit(exit);
@@ -480,7 +486,7 @@ export class OpencodeMapper implements EventMapper {
     }
     tool.duration_ms = at >= call.startedMs ? Math.round(at - call.startedMs) : null;
     const isFailure = failed || (shell && exit !== null && exit !== 0);
-    emit(isFailure ? "tool.failed" : "tool.completed", { tool }, { tool: "observed:event", ...(shell ? { exit_code: exit === null ? "inferred:unreported" : "observed:event_metadata" } : {}) });
+    emit(isFailure ? "tool.failed" : "tool.completed", { tool }, { tool: "observed:event", ...(shell ? { exit_code: hidden ? "derived:hidden_by_shape" : exit === null ? "inferred:unreported" : "observed:event_metadata" } : {}) });
   }
 
   /** At the end of a turn: the part of the session's usage total that no step accounts for, as one request. */
