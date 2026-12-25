@@ -146,6 +146,25 @@ describe("nothing is counted twice", () => {
     expect(requests(stop(state, "a1", over))).toEqual([]);
   });
 
+  it("a file that was rewritten shorter goes on with what is new, and never counts an old request again", () => {
+    const at = (s: string) => ({ timestamp: `2026-12-15T15:26:${s}Z` });
+    const [one, two] = [rec("msg_1", 5, at("01.000")), rec("msg_2", 6, at("02.500"))];
+    const { main, file } = session(one + two);
+    let state = newSessionState(ctx.now);
+    const over = { transcript_path: main, agent_transcript_path: file };
+    const ids = () => requests(stop(state, "a1", over)).map((e) => e.request_id);
+    expect(ids()).toEqual(["msg_1", "msg_2"]);
+    writeFileSync(file, one); // seen while it is being rewritten
+    expect(ids()).toEqual([]);
+    state = JSON.parse(JSON.stringify(state));
+    appendFileSync(file, two); // the old records are put back
+    expect(ids()).toEqual([]);
+    appendFileSync(file, rec("msg_3", 7, at("03")));
+    expect(ids()).toEqual(["msg_3"]);
+    writeFileSync(file, rec("msg_4", 8, at("04.000"))); // and once more, with a new request already in it
+    expect(ids()).toEqual(["msg_4"]);
+  });
+
   it("a record that names another agent is not this agent's", () => {
     const { file } = session(rec("msg_1", 5) + rec("msg_9", 9, { agentId: "a9" }));
     expect(readSubagentRequests(file, "a1").requests.map((r) => r.id)).toEqual(["msg_1"]);

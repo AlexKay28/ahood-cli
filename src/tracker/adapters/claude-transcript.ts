@@ -145,8 +145,14 @@ export function readTranscriptRequests(path: unknown, maxBytes: number = TAIL_BY
 // larger than TAIL_BYTES, and a stop is often the only read a file gets, so it is read from a cursor to its end and
 // not by its tail: the cursor is what makes a second read add nothing.
 
-/** How far a subagent transcript was read: the byte after the last whole line, and the last request id before it. */
-export type SubagentCursor = { at: number; last: string | null };
+/**
+ * How far a subagent transcript was read: the byte after the last whole line, the last request id before it, and the
+ * time (ms) of the newest record counted. `after` is set once the file was found SHORTER than `at`, i.e. rewritten: byte
+ * offsets then mean nothing, so it is read from the start and only records newer than `after` count, for good. Records
+ * of one file are in time order, so an old request can never count twice, even when it is put back later; at worst a
+ * request is missed (one without a timestamp, or in the same millisecond), which is the side to err on.
+ */
+export type SubagentCursor = { at: number; last: string | null; newest?: number; after?: number };
 
 /** A bound on one read, so that a hook cannot be held up by a runaway file. What is past it waits for the next read. */
 export const SUBAGENT_READ_BYTES = 64 * 1024 * 1024;
@@ -162,13 +168,16 @@ export function subagentTranscriptPath(mainPath: unknown, agentId: string): stri
 export function readSubagentRequests(path: unknown, agentId: string, cursor: SubagentCursor = { at: 0, last: null }): { requests: TranscriptRequest[]; cursor: SubagentCursor } {
   if (typeof path !== "string" || path === "") return { requests: [], cursor };
   const byId = new Map<string, TranscriptRequest>();
-  let { at, last } = cursor;
+  let { at, last, newest, after } = cursor;
   const take = (line: Buffer): boolean => {
     if (!line.includes('"assistant"')) return false;
     const found = requestOf(line.toString("utf-8"));
     if (!found) return false;
     const { sidechain: _sidechain, agent, ...request } = found;
     if (agent !== undefined && agent !== agentId) return true;
+    const time = request.timestamp === null ? undefined : Date.parse(request.timestamp);
+    if (after !== undefined && !(time !== undefined && time > after)) return true;
+    if (time !== undefined) newest = Math.max(newest ?? time, time);
     // One record per content block: a request that was counted in an earlier read may have another block after the cursor.
     if (request.id !== cursor.last) byId.set(request.id, request);
     last = request.id;
@@ -177,9 +186,15 @@ export function readSubagentRequests(path: unknown, agentId: string, cursor: Sub
   let fd: number | undefined;
   try {
     fd = openSync(path, "r");
-    const end = Math.min(fstatSync(fd).size, cursor.at + SUBAGENT_READ_BYTES);
+    const size = fstatSync(fd).size;
+    if (size < at) {
+      // Rewritten. Without a known time there is nothing to tell old from new by: only what is appended from here counts.
+      after = newest;
+      at = newest === undefined && last !== null ? size : 0;
+    }
     const parts: Buffer[] = []; // the pieces of a line that spans chunks
-    let pos = cursor.at;
+    let pos = at;
+    const end = Math.min(size, pos + SUBAGENT_READ_BYTES);
     while (pos < end) {
       const chunk = Buffer.allocUnsafe(Math.min(CHUNK_BYTES, end - pos));
       const got = readSync(fd, chunk, 0, chunk.length, pos);
@@ -202,5 +217,5 @@ export function readSubagentRequests(path: unknown, agentId: string, cursor: Sub
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
-  return { requests: [...byId.values()], cursor: { at, last } };
+  return { requests: [...byId.values()], cursor: { at, last, ...(newest !== undefined && { newest }), ...(after !== undefined && { after }) } };
 }

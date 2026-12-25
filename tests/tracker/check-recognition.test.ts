@@ -32,6 +32,8 @@ describe("wrappers no longer hide the check behind them", () => {
     ["flock /tmp/a.lock bash -c 'cd app && npm test'", "test"],
     ["make -C packages/app test", "test"],
     ["make -j 4 test", "test"],
+    ["command npm test", "test"],
+    ["command -p npm test", "test"],
   ])("%j is %s", (command, category) => {
     expect(classifyCommand(command)).toBe(category);
   });
@@ -114,6 +116,21 @@ describe("make targets and runner scripts: only a name that says test, lint or b
     "make test-db-up",
     "make test-clean",
     "make test-deps",
+    "make test-deploy",
+    "make test-db-create",
+    "make test-keys",
+    "make test-email",
+    "make test-connection",
+    "make build-push",
+    // make prints, asks or touches: no check runs
+    "make -n test",
+    "make -kn test",
+    "make --dry-run test",
+    "make -q test",
+    // a lookup, not a run
+    "command -v vitest",
+    "command -V eslint",
+    "command -pv npx",
     "make build-clean",
     "make rebuild",
     "make -f build.mk deploy",

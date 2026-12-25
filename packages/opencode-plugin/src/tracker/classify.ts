@@ -78,6 +78,7 @@ function unwrap(seg: Segment): Segment {
     }
     const exe = baseName(t[0]);
     const rest = t.slice(1);
+    if (exe === "command" && /^-[a-z]*v/i.test(rest[0] ?? "")) break; // a lookup: `command -v vitest` runs nothing
     const wrapper = Object.hasOwn(WRAPPERS, exe) ? WRAPPERS[exe] : undefined;
     if (wrapper) {
       const inner = skipFlags(rest, wrapper.valued).slice(wrapper.operands ?? 0);
@@ -108,6 +109,24 @@ function withoutMakeFolder(t: Segment): Segment {
     }
   }
   return out;
+}
+
+/** Whether make is called with a short flag among `letters` (alone or in a cluster) or one of the `long` ones. */
+function makeFlag(t: Segment, letters: RegExp, long: readonly string[]): boolean {
+  // A cluster that starts with a flag that takes a value (`-Cnative`, `-j4`) is that value, not more flags.
+  return t.some((a) => long.includes(a) || (/^-[A-Za-z]+$/.test(a) && !/^-[CfIjlOoW]/.test(a) && letters.test(a)));
+}
+
+/** `make -i` returns 0 whatever fails, and `flock -E 0` returns 0 without running anything when the lock is taken. */
+function forgivesFailure(words: Segment, bare: Segment): boolean {
+  if (/^g?make$/.test(baseName(bare[0] ?? ""))) return makeFlag(bare.slice(1), /i/, ["--ignore-errors"]);
+  const own = words.slice(0, words.length - bare.length);
+  const from = own.findIndex((w) => baseName(w) === "flock");
+  return from !== -1 && own.slice(from + 1).some((w, i, flags) => {
+    const attached = /^(?:-[A-Za-z]*E|--conflict-exit-code=)(\d+)$/.exec(w);
+    const code = attached ? attached[1] : /^(?:-[A-Za-z]*E|--conflict-exit-code)$/.test(w) ? flags[i + 1] : undefined;
+    return code !== undefined && Number(code) % 256 === 0;
+  });
 }
 
 const SHELLS: ReadonlySet<string> = new Set(["sh", "bash", "zsh", "dash"]);
@@ -164,7 +183,7 @@ function scriptCategory(script: string): ToolCategory {
 
 /** Words that say a target prepares, serves or describes a check and does not run it (`test-setup`, `build-clean`). */
 const NOT_A_RUN: ReadonlySet<string> = new Set(
-  "setup clean deps install up down start stop reset env data fixture fixtures seed image server watch list help logs report select".split(" "),
+  "setup clean deps install up down start stop reset env data fixture fixtures seed image server watch list help logs report select deploy create drop delete migrate init prepare config key keys secret secrets token tokens push pull publish release upload email mail sms webhook connect connection ping user users account accounts shell console docs".split(" "),
 );
 /** What may stand before `test` for the name to still mean "runs the tests"; `deploy-test` and `setup-tests` do not. */
 const TEST_KINDS: ReadonlySet<string> = new Set(["run", "all", "unit", "integration", "e2e", "smoke", "functional", "acceptance", "regression"]);
@@ -239,6 +258,7 @@ function categoryOfSegment(t: Segment): ToolCategory {
       return t.slice(1).includes("build") ? "build" : "other";
     case "make":
     case "gmake": {
+      if (makeFlag(t.slice(1), /[nqt]/, ["--dry-run", "--just-print", "--recon", "--question", "--touch"])) return "other";
       const target = t.slice(1).find((a) => !a.startsWith("-") && !a.includes("="));
       if (target === undefined || target === "all" || target === "build") return "build";
       return categoryOfName(target);
@@ -313,12 +333,14 @@ function firstSegment(list: ShellList): Segment | null {
 function classify(command: string): Classified {
   const list = parseShell(command);
   const hit = findCommand<{ category: ToolCategory; segment: Segment }>(list, ({ words }) => {
-    const bare = unwrap(words.map((w) => w.text));
+    const texts = words.map((w) => w.text);
+    const bare = unwrap(texts);
+    const forgives = forgivesFailure(texts, bare);
     const shell = shellCall(bare);
-    if (shell?.inline && !shell.noexec && bare[shell.operand] !== undefined) return { shell: words[words.length - bare.length + shell.operand], pipefail: shell.pipefail, errexit: shell.errexit };
+    if (shell?.inline && !shell.noexec && bare[shell.operand] !== undefined) return { shell: words[words.length - bare.length + shell.operand], bash: baseName(bare[0]) === "bash", pipefail: shell.pipefail, errexit: shell.errexit, forgives };
     const segment = withoutMakeFolder(bare);
     const category = categoryOfSegment(segment);
-    return category === "other" ? null : { value: { category, segment } };
+    return category === "other" ? null : { value: { category, segment }, forgives };
   });
   if (hit) return { ...hit.value, exitHidden: CHECKS.has(hit.value.category) && !hit.statusKept };
   const first = firstSegment(list);

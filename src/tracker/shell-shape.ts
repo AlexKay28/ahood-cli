@@ -287,9 +287,9 @@ class Parser {
     const next = this.src[this.i + 1];
     if (next === "(" && this.src[this.i + 2] === "(") {
       word.dynamic = true;
-      this.i++;
+      const from = this.i++;
       this.balanced("(", ")");
-      word.text += "$(())";
+      word.text += this.src.slice(from, this.i);
     } else if (next === "(") {
       word.dynamic = true;
       this.i += 2;
@@ -366,8 +366,13 @@ export function parseShell(command: string, depth = 0): ShellList {
 
 // --- what the exit code says --------------------------------------------------
 
-/** The shell options in force where a command runs, and whether an earlier command may have ended the shell already. */
-type Options = { pipefail: boolean; errexit: boolean; mayExitEarly: boolean };
+/**
+ * The shell options in force where a command runs, and whether an earlier command may have ended the shell already.
+ * `ownBash`: the command is inside a `bash -c "..."`, so how its shell was started is known. The outer line is not:
+ * Claude Code runs `eval '<command>' && pwd`, and on the left of `&&` bash ignores `set -e` in all of it; and the user's
+ * shell may be zsh, where `${PIPESTATUS[0]}` is empty and `exit ${PIPESTATUS[0]}` returns the last command's code.
+ */
+type Options = { pipefail: boolean; errexit: boolean; mayExitEarly: boolean; ownBash: boolean };
 
 const textOf = (c: Command): string[] => c.words.map((w) => w.text);
 const only = (item: Item | undefined): Command | null =>
@@ -408,6 +413,9 @@ function applySet(c: Command, options: Options, certain: boolean): void {
   }
 }
 
+/** Commands that can change any variable of the shell they run in. */
+const RUNS_ANYTHING: ReadonlySet<string> = new Set(["eval", "source", "."]);
+
 /** `rc=$?; ...; exit $rc`: items[from] saves the status `source` names and the list hands it back untouched. */
 function handsBack(items: Item[], from: number, source: string): boolean {
   const first = only(items[from]);
@@ -417,10 +425,12 @@ function handsBack(items: Item[], from: number, source: string): boolean {
   if (source === "$?" && first.words.length === 1 && first.words[0].text === "exit") return true;
   const m = first.words.length === 1 && first.words[0].dynamic ? /^([A-Za-z_]\w*)=(.*)$/.exec(first.words[0].text) : null;
   if (!m || m[2] !== source) return false;
+  // The variable named without a `$`: `rc=0`, `rc+=1`, `((rc=0))`, `$((rc=0))`, `read rc`. A mere mention counts too.
+  const named = new RegExp(`(^|[^$\\w{])${m[1]}(?!\\w)`);
   for (const item of items.slice(from + 1)) {
     const c = only(item);
     if (c && (isExit(c, `$${m[1]}`) || isExit(c, `\${${m[1]}}`))) return true;
-    for (const inner of commandsOf([item])) if (mayEndWithZero(inner) || inner.words.some((w) => w.text.startsWith(`${m[1]}=`) || w.text === m[1])) return false;
+    for (const inner of commandsOf([item])) if (mayEndWithZero(inner) || RUNS_ANYTHING.has(inner.words[0]?.text) || inner.words.some((w) => named.test(w.text))) return false;
   }
   return false;
 }
@@ -454,17 +464,20 @@ function speaksFor(items: Item[], i: number, k: number, c: number, options: Opti
   if (options.errexit && errexitWorks && direct && item.pipelines.length === 1) return true;
   if (kept && handsBack(items, i + 1, "$?")) return true;
   const failedPipeStatusIsSeen = item.ops.every((op) => op === "&&") && k === item.pipelines.length - 1;
-  return failedPipeStatusIsSeen && handsBack(items, i + 1, `\${PIPESTATUS[${c}]}`);
+  return options.ownBash && failedPipeStatusIsSeen && handsBack(items, i + 1, `\${PIPESTATUS[${c}]}`);
 }
 
-/** What a caller sees in a simple command: a match, or a shell line inside it (`bash -c "..."`) to look into. */
-export type Look<T> = { value: T } | { shell: Word; pipefail?: boolean; errexit?: boolean } | null;
+/**
+ * What a caller sees in a simple command: a match, or a shell line inside it (`bash -c "..."`) to look into. `forgives`:
+ * the command is told to return 0 although the check failed or never ran (`make -i`, `flock -E 0`).
+ */
+export type Look<T> = ({ value: T } | { shell: Word; bash: boolean; pipefail: boolean; errexit: boolean }) & { forgives?: boolean } | null;
 /** `statusKept`: the exit code of the whole command line is this command's own (never true on a guess). */
 export type Hit<T> = { value: T; statusKept: boolean };
 
 /** The first simple command `look` recognises, in reading order: a command, then the substitutions inside its words. */
 export function findCommand<T>(list: ShellList, look: (c: Command) => Look<T>): Hit<T> | null {
-  const hit = search(list, look, { pipefail: false, errexit: false, mayExitEarly: false }, true, 0);
+  const hit = search(list, look, { pipefail: false, errexit: false, mayExitEarly: false, ownBash: false }, false, 0);
   return hit && { value: hit.value, statusKept: hit.statusKept && !list.broken };
 }
 
@@ -498,18 +511,18 @@ function search<T>(list: ShellList, look: (c: Command) => Look<T>, options: Opti
 
 function searchSimple<T>(command: Command, look: (c: Command) => Look<T>, options: Options, depth: number): Hit<T> | null {
   const seen = look(command);
-  if (seen !== null && "value" in seen) return { value: seen.value, statusKept: true };
+  if (seen !== null && "value" in seen) return { value: seen.value, statusKept: seen.forgives !== true };
   if (seen !== null) {
     const list = parseShell(seen.shell.text, depth + 1);
-    const hit = search(list, look, { pipefail: seen.pipefail === true, errexit: seen.errexit === true, mayExitEarly: false }, true, depth + 1);
+    const hit = search(list, look, { pipefail: seen.pipefail, errexit: seen.errexit, mayExitEarly: false, ownBash: seen.bash }, true, depth + 1);
     // An expansion in the string was made by the OUTER shell (`bash -c "check; exit $?"`): what runs is not what is read here.
-    if (hit) return { value: hit.value, statusKept: hit.statusKept && !list.broken && !seen.shell.dynamic };
+    if (hit) return { value: hit.value, statusKept: hit.statusKept && !list.broken && !seen.shell.dynamic && seen.forgives !== true };
   }
   // `out=$(check)` has the status of its substitution. In any other place that status is lost.
   const assigns = command.words.length > 0 && command.words.every((w) => /^[A-Za-z_]\w*=/.test(w.text));
   const subs = command.words.flatMap((w) => w.subs);
   for (const sub of subs) {
-    const hit = search(sub, look, { ...options, errexit: false, mayExitEarly: false }, true, depth + 1);
+    const hit = search(sub, look, { ...options, errexit: false, mayExitEarly: false }, false, depth + 1);
     if (hit) return { value: hit.value, statusKept: hit.statusKept && !sub.broken && assigns && subs.length === 1 && command.words.some((w) => /^[A-Za-z_]\w*=\$\(\)$/.test(w.text)) };
   }
   return null;

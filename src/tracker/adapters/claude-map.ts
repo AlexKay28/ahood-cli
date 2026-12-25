@@ -15,6 +15,7 @@ import { readSubagentRequests, readTranscriptRequests, subagentTranscriptPath, t
 //   PostToolUse         tool.completed; a shell tool has exit_code 0 because Claude only reports a non-zero exit through
 //                       PostToolUseFailure. A check whose shape hides its exit (`... | tail`, `...; echo $?`) has
 //                       exit_code null, "not reported" (ahood-cli#323); output is never read to repair it.
+//                       So has a command that was started in the background: it has not ended yet.
 //   PostToolUseFailure  tool.failed; exit_code is the number in the first line "Exit code N", the rest is dropped.
 //                       When the shape hides the check's exit, N is another command's: tool.completed, exit_code null.
 //                       Without an exit code the class says why: "timeout" (the harness's own first line) or "tool_error".
@@ -127,6 +128,15 @@ export function exitCodeFromError(error: unknown): number | null {
  */
 function classOfError(error: unknown): "timeout" | "tool_error" {
   return typeof error === "string" && /^Command timed out(?:\s|$)/.test(error.slice(0, 40)) ? "timeout" : "tool_error";
+}
+
+/**
+ * A command Claude Code only STARTED: PostToolUse comes at once and says nothing about how it will end. It was asked for
+ * in the background, or moved there while it ran; of the response only the presence of a task id is looked at.
+ */
+function runsInBackground(input: Raw, response: unknown): boolean {
+  if (input.run_in_background === true || input.run_in_background === "true") return true;
+  return typeof response === "object" && response !== null && str((response as Raw).backgroundTaskId) !== null;
 }
 
 /** Maps one hook input to zero or more events, updating `state` (the caller persists it). Never throws on odd input. */
@@ -262,13 +272,16 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
       if (!ref) break;
       const input = (payload.tool_input ?? {}) as Raw;
       const duration = typeof payload.duration_ms === "number" ? payload.duration_ms : undefined;
-      const exit = failed ? exitCodeFromError(payload.error) : 0;
+      const background = !failed && tool.kind === "shell" && runsInBackground(input, payload.tool_response);
+      const exit = failed ? exitCodeFromError(payload.error) : background ? null : 0;
       let info: ToolInfo;
       const prov: Record<string, string> = { tool: "observed:hook" };
       if (tool.kind === "shell") {
         const command = str(input.command) ?? "";
         info = toolInfoFromShell({ command, exitCode: exit, durationMs: duration, attempt: open?.attempt ?? null }, ctx.secret);
-        if (exit !== null && checkExitHidden(command)) {
+        if (background) {
+          prov.exit_code = "derived:background";
+        } else if (exit !== null && checkExitHidden(command)) {
           failed = failed && payload.is_interrupt === true;
           if (failed) info.failure_class = "interrupted";
           prov.exit_code = "derived:hidden_by_shape";

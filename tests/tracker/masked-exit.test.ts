@@ -42,9 +42,13 @@ describe("shapes that keep the check's exit code", () => {
     "cd app && set -o pipefail && npm test | tail",
     "(set -o pipefail; npm test | tail)",
     "set -o pipefail; (npm test | tail)",
-    // set -e stops at the failing check
-    "set -e; npm test; echo done",
-    "set -eo pipefail; npm test | tail; echo done",
+    // set -e and PIPESTATUS count only in a bash of their own: see the hidden list
+    "bash -c 'set -e; npm test; echo done'",
+    "bash -ec 'npm test; echo done'",
+    "bash -c 'set -eo pipefail; npm test | tail; echo done'",
+    "bash -c 'npm test | tail; exit ${PIPESTATUS[0]}'",
+    "bash -c 'npm test 2>&1 | tail -5; rc=${PIPESTATUS[0]}; echo $rc; exit $rc'",
+    "bash -ec 'npm test; echo done' && echo ok",
     // a failure branch that cannot succeed
     "npm test || exit 1",
     "npm test || false",
@@ -54,9 +58,11 @@ describe("shapes that keep the check's exit code", () => {
     "npm test; exit $?",
     "npm test > out.log 2>&1; rc=$?; tail -5 out.log; exit $rc",
     'npm test > out.log; rc=$?; tail out.log; echo "exit=$rc"; exit "${rc}"',
-    "npm test | tail; exit ${PIPESTATUS[0]}",
-    "npm test 2>&1 | tail -5; rc=${PIPESTATUS[0]}; echo $rc; exit $rc",
-    // an assignment has the status of its substitution
+    "make -k test",
+    "make -Cnative test",
+    "flock -n /tmp/a.lock npm test",
+    "flock -E 5 /tmp/a.lock npm test",
+    // an assignment    // an assignment has the status of its substitution
     "out=$(npm test 2>&1)",
     'out="$(npm test 2>&1)"; rc=$?; echo "$out"; exit $rc',
   ])("%j", (command) => {
@@ -105,10 +111,38 @@ describe("shapes that hide the check's exit code", () => {
     "false && set -o pipefail; npm test | tail",
     "npm test | tail; set -o pipefail",
     "echo 'set -o pipefail'; npm test | tail",
+    // Claude Code runs `eval '<command>' && pwd`, and on the left of `&&` bash ignores set -e everywhere in it
+    "set -e; npm test; echo done",
+    "set -eo pipefail; npm test | tail; echo done",
+    "(set -e; npm test; echo done)",
+    "out=$(set -e; npm test; echo done)",
+    // zsh calls it pipestatus: there `exit ${PIPESTATUS[0]}` is a bare `exit`, with the last command's code
+    "npm test | tail; exit ${PIPESTATUS[0]}",
+    "npm test 2>&1 | tail -5; rc=${PIPESTATUS[0]}; echo $rc; exit $rc",
+    "zsh -c 'npm test | tail; exit ${PIPESTATUS[0]}'",
+    // the saved status is changed before it is handed back
+    "npm test; rc=$?; : $((rc=0)); exit $rc",
+    "npm test; rc=$?; ((rc=0)); exit $rc",
+    "npm test; rc=$?; rc+=0; exit $rc",
+    "npm test; rc=$?; let rc-=1; exit $rc",
+    "npm test; rc=$?; read -r rc < f; exit $rc",
+    "npm test; rc=$?; unset rc; exit $rc",
+    "npm test; rc=$?; . ./env.sh; exit $rc",
+    "npm test; rc=$?; eval \"$x\"; exit $rc",
+    "npm test || { rc=$?; ((rc=0)); exit $rc; }",
+    // the tool itself is told to say 0
+    "make -i test",
+    "make -ki test",
+    "make --ignore-errors test",
+    "flock -n -E 0 /tmp/a.lock npm test",
+    "flock -nE0 /tmp/a.lock npm test",
+    "flock -n --conflict-exit-code=0 /tmp/a.lock npm test",
+    "flock -n -E 0 /tmp/a.lock -c 'npm test'",
     // set -e does not reach a check on the left of an and-or list
     "set -e; npm test && echo ok; echo done",
     "set -e; npm test || true; echo done",
     "(set -e; npm test; echo done) && echo ok",
+    "bash -c '(set -e; npm test; echo done) && echo ok'",
     // the check may not have run at all
     "[ -f skip ] || npm test",
     "[ -f skip ] && exit 0; npm test",
@@ -177,6 +211,20 @@ describe("Claude Code", () => {
     expect(interrupted).toMatchObject({ event: "tool.failed", tool: { exit_code: null, failure_class: "interrupted" } });
     const refused = claude({ hook_event_name: "PostToolUseFailure", tool_input: { command: "npm test | tail" }, error: "refused" });
     expect(refused).toMatchObject({ event: "tool.failed", tool: { exit_code: null, failure_class: "tool_error" } });
+  });
+
+  it("a command that was only started in the background has no exit code yet", () => {
+    for (const over of [
+      { tool_input: { command: "npm test", run_in_background: true } },
+      { tool_input: { command: "npm test", run_in_background: "true" } },
+      { tool_input: { command: "npm test" }, tool_response: { backgroundTaskId: "b1", stdout: "" } },
+      { tool_input: { command: "sleep 100", run_in_background: true } },
+    ]) {
+      expect(claude({ hook_event_name: "PostToolUse", ...over })).toMatchObject({ event: "tool.completed", tool: { exit_code: null, failure_class: null }, provenance: { exit_code: "derived:background" } });
+    }
+    for (const tool_response of [undefined, "backgroundTaskId", { stdout: "backgroundTaskId" }, { backgroundTaskId: null }]) {
+      expect(claude({ hook_event_name: "PostToolUse", tool_input: { command: "npm test", run_in_background: false }, tool_response })).toMatchObject({ tool: { exit_code: 0 } });
+    }
   });
 
   it("plain checks and pipefail keep the real code", () => {
