@@ -13,6 +13,8 @@ import { findCommand, parseShell, type ShellList } from "./shell-shape.js";
 //   test       npm|pnpm|yarn|bun test / t, `run test*`; vitest, jest, mocha, pytest, py.test,
 //              python -m pytest|unittest, go test, cargo test|nextest, deno test, playwright test,
 //              rspec, phpunit, tox, dotnet test, mvn|gradle test, make test, `node --test`, and `node <script>` whose file name is a test (test.js, add.test.mjs).
+//   by name    a make target or a script file (node, tsx, ts-node, bash, sh, ./x.sh) counts only when its name says
+//              test, lint or build: see categoryOfName and categoryOfScript (ahood-cli#322).
 //   lint       eslint, ruff, flake8, pylint, mypy, pyright, prettier, biome, shellcheck, golangci-lint,
 //              go vet, cargo clippy|fmt, next lint, `tsc --noEmit` (a type check is static analysis,
 //              not a build: nothing is produced), npm/pnpm/yarn/bun `run lint*|typecheck*|type-check*|check-types`,
@@ -22,7 +24,7 @@ import { findCommand, parseShell, type ShellList } from "./shell-shape.js";
 //              make all|build, npm/pnpm/yarn/bun `run build*`.
 //   file_change  patch, git apply, sed -i, perl -pi; and (classifyToolKind) the edit/write tools of a harness.
 //   other      everything else.
-// Wrappers are looked through: sudo, time, env, nice, timeout, npx, bunx, pnpm|yarn dlx|exec,
+// Wrappers are looked through: flock, bash -c "...", and the WRAPPERS table (sudo, time, env, nice, timeout, ...), npx, bunx, pnpm|yarn dlx|exec,
 // uv|poetry|pipenv run, python -m, a path to a binary (node_modules/.bin/vitest), leading VAR=value.
 
 type Segment = string[];
@@ -37,33 +39,54 @@ const baseName = (token: string): string => {
   return (slash === -1 ? token : token.slice(slash + 1)).toLowerCase();
 };
 
-/** Strips env assignments and wrappers until the real executable is first. Returns the remaining tokens. */
+/** Drops leading flags; a flag in `valued` takes the next word with it. */
+function skipFlags(words: Segment, valued: readonly string[] = []): Segment {
+  let i = 0;
+  while (i < words.length && words[i].startsWith("-") && words[i] !== "--") i += valued.includes(words[i]) ? 2 : 1;
+  return words.slice(words[i] === "--" ? i + 1 : i);
+}
+
+/** Commands that run the rest of their line: the flags that take a value, and how many own words come before the command. */
+const WRAPPERS: Record<string, { valued?: readonly string[]; operands?: number }> = {
+  sudo: { valued: ["-u", "-g", "-h", "-p", "-C", "-D", "-R", "-T", "--user", "--group", "--chdir"] },
+  time: { valued: ["-f", "-o", "--format", "--output"] },
+  nice: { valued: ["-n", "--adjustment"] },
+  ionice: { valued: ["-c", "-n", "--class", "--classdata"] },
+  stdbuf: { valued: ["-i", "-o", "-e", "--input", "--output", "--error"] },
+  nohup: {},
+  command: {},
+  exec: { valued: ["-a"] },
+  "xvfb-run": { valued: ["-n", "-s", "-e", "-f", "-p", "-w"] },
+  env: { valued: ["-u", "-C", "--unset", "--chdir"] },
+  timeout: { valued: ["-k", "-s", "--kill-after", "--signal"], operands: 1 }, // the duration
+  flock: { valued: ["-w", "-E", "--wait", "--timeout", "--conflict-exit-code"], operands: 1 }, // the lock file
+  npx: { valued: ["-p", "--package"] },
+  bunx: { valued: ["-p", "--package"] },
+};
+const RUN_VALUED = ["--with", "--extra", "--group", "--python", "-p", "--directory", "--project", "--env-file"];
+
+/**
+ * Strips env assignments and wrappers until the real executable is first. What is left is always the END of the
+ * segment, word for word (classify() finds the quoted line of `bash -c` by counting from the end), except that `flock <file> -c "..."` reads as `sh -c "..."`.
+ */
 function unwrap(seg: Segment): Segment {
   let t = [...seg];
-  for (let guard = 0; guard < 8 && t.length > 0; guard++) {
+  for (let guard = 0; guard < 12 && t.length > 0; guard++) {
     if (ENV_ASSIGNMENT.test(t[0])) {
       t = t.slice(1);
       continue;
     }
     const exe = baseName(t[0]);
     const rest = t.slice(1);
-    const skipFlags = (xs: Segment) => {
-      let i = 0;
-      while (i < xs.length && xs[i].startsWith("-")) i++;
-      return xs.slice(i);
-    };
-    if (exe === "sudo" || exe === "time" || exe === "nice" || exe === "nohup" || exe === "command" || exe === "xvfb-run") {
-      t = skipFlags(rest);
-    } else if (exe === "env") {
-      t = skipFlags(rest);
-    } else if (exe === "timeout") {
-      t = skipFlags(rest).slice(1); // the duration
-    } else if (exe === "npx" || exe === "bunx") {
-      t = skipFlags(rest);
-    } else if ((exe === "pnpm" || exe === "yarn") && (rest[0] === "dlx" || rest[0] === "exec")) {
+    const wrapper = Object.hasOwn(WRAPPERS, exe) ? WRAPPERS[exe] : undefined;
+    if (wrapper) {
+      const inner = skipFlags(rest, wrapper.valued).slice(wrapper.operands ?? 0);
+      t = exe === "flock" && (inner[0] === "-c" || inner[0] === "--command") ? ["sh", "-c", ...inner.slice(1)] : inner;
+      if (exe === "flock" && t[0] === "sh") break;
+    } else if ((exe === "npm" || exe === "pnpm" || exe === "yarn") && (rest[0] === "exec" || (rest[0] === "dlx" && exe !== "npm"))) {
       t = skipFlags(rest.slice(1));
     } else if ((exe === "uv" || exe === "poetry" || exe === "pipenv") && rest[0] === "run") {
-      t = skipFlags(rest.slice(1));
+      t = skipFlags(rest.slice(1), RUN_VALUED);
     } else if ((exe === "python" || exe === "python3" || exe.startsWith("python3.")) && rest[0] === "-m" && rest[1]) {
       t = rest.slice(1);
     } else {
@@ -71,6 +94,41 @@ function unwrap(seg: Segment): Segment {
     }
   }
   return t;
+}
+
+/** `make -C app test` is `make test` run elsewhere, as `cd app && make test` is: the folder is not part of the check. */
+function withoutMakeFolder(t: Segment): Segment {
+  if (t.length === 0 || !/^g?make$/.test(baseName(t[0]))) return t;
+  const out: Segment = [t[0]];
+  for (let i = 1; i < t.length; i++) {
+    if (["-C", "-f", "--directory", "--file"].includes(t[i])) i++;
+    else {
+      out.push(t[i]);
+      if (t[i] === "-j" && /^\d+$/.test(t[i + 1] ?? "")) i++;
+    }
+  }
+  return out;
+}
+
+const SHELLS: ReadonlySet<string> = new Set(["sh", "bash", "zsh", "dash"]);
+
+/** The flags of `bash [flags] (-c "..." | script.sh)`: the options they turn on, and where the first operand is. */
+function shellCall(t: Segment): { inline: boolean; noexec: boolean; pipefail: boolean; errexit: boolean; operand: number } | null {
+  if (t.length === 0 || !SHELLS.has(baseName(t[0]))) return null;
+  const call = { inline: false, noexec: false, pipefail: false, errexit: false, operand: 1 };
+  for (; call.operand < t.length && /^[-+]/.test(t[call.operand]); call.operand++) {
+    const flag = t[call.operand];
+    if (!/^-[A-Za-z]+$/.test(flag)) continue;
+    if (flag.includes("c")) call.inline = true;
+    if (flag.includes("n")) call.noexec = true;
+    if (flag.includes("e")) call.errexit = true;
+    if (flag.endsWith("o")) {
+      const option = t[++call.operand];
+      if (option === "pipefail") call.pipefail = true;
+      if (option === "errexit") call.errexit = true;
+    }
+  }
+  return call;
 }
 
 /** `npm run test:unit`, `pnpm -r lint`, `yarn build`, `npm t`: the script name, or null when this is not a script run. */
@@ -104,6 +162,36 @@ function scriptCategory(script: string): ToolCategory {
   return "other";
 }
 
+/** Words that say a target prepares, serves or describes a check and does not run it (`test-setup`, `build-clean`). */
+const NOT_A_RUN: ReadonlySet<string> = new Set(
+  "setup clean deps install up down start stop reset env data fixture fixtures seed image server watch list help logs report select".split(" "),
+);
+/** What may stand before `test` for the name to still mean "runs the tests"; `deploy-test` and `setup-tests` do not. */
+const TEST_KINDS: ReadonlySet<string> = new Set(["run", "all", "unit", "integration", "e2e", "smoke", "functional", "acceptance", "regression"]);
+
+/**
+ * The category of a make target, by its NAME only (ahood-cli#322). A Makefile is never read, so a name has to say
+ * test, lint or build outright: `test-unit`, `unit-tests`, `typecheck`, `build-web`. `ci`, `check` and `verify` do
+ * not say which, and stay `other`: a missed check is better than an invented one.
+ */
+function categoryOfName(name: string): ToolCategory {
+  const parts = name.toLowerCase().split(/[-_.:/]+/).filter(Boolean);
+  if (parts.length === 0 || parts.some((p) => NOT_A_RUN.has(p))) return "other";
+  const isTest = (p: string) => p === "test" || p === "tests";
+  if (isTest(parts[0]) || (isTest(parts[parts.length - 1]) && parts.slice(0, -1).every((p) => TEST_KINDS.has(p)))) return "test";
+  if (parts[0] === "lint" || parts[0] === "typecheck" || /^(type-check|check-types)(-|$)/.test(parts.join("-"))) return "lint";
+  return parts[0] === "build" ? "build" : "other";
+}
+
+/** A script file someone wrote, by its name: stricter than a target, because `build-index.mjs` may build anything. */
+function categoryOfScript(path: string | undefined): ToolCategory {
+  if (path === undefined) return "other";
+  const name = baseName(path).replace(/\.[a-z0-9]+$/, "");
+  if (/[._](test|spec)$/.test(name)) return "test";
+  const category = categoryOfName(name);
+  return category === "test" || /^(lint|build|typecheck|type-check)$/.test(name) ? category : "other";
+}
+
 const FLAG = (t: Segment, ...names: string[]) => t.some((a) => names.includes(a) || names.some((n) => a.startsWith(`${n}=`)));
 
 /** The category of a command whose wrappers are already gone. */
@@ -113,6 +201,9 @@ function categoryOfSegment(t: Segment): ToolCategory {
   const sub = t[1]?.toLowerCase();
   const script = scriptOf(t);
   if (script) return scriptCategory(script);
+  const shell = shellCall(t);
+  if (shell) return shell.inline || shell.noexec ? "other" : categoryOfScript(t[shell.operand]);
+  if (exe.endsWith(".sh")) return categoryOfScript(exe);
   switch (exe) {
     case "vitest":
     case "jest":
@@ -150,8 +241,7 @@ function categoryOfSegment(t: Segment): ToolCategory {
     case "gmake": {
       const target = t.slice(1).find((a) => !a.startsWith("-") && !a.includes("="));
       if (target === undefined || target === "all" || target === "build") return "build";
-      if (target === "test" || target === "tests") return "test";
-      return target === "lint" ? "lint" : "other";
+      return categoryOfName(target);
     }
     case "eslint":
     case "ruff":
@@ -166,10 +256,15 @@ function categoryOfSegment(t: Segment): ToolCategory {
     case "oxlint":
     case "stylelint":
       return "lint";
-    case "node": {
-      if (t.slice(1).includes("--test")) return "test";
-      const script = t.slice(1).find((a) => !a.startsWith("-"));
-      return script !== undefined && /(^|[._-])tests?([._-]|$)/.test(baseName(script).replace(/\.[a-z0-9]+$/, "")) ? "test" : "other";
+    case "node":
+    case "tsx":
+    case "ts-node": {
+      const args = t.slice(1);
+      if (args.includes("--test")) return "test";
+      if (args.some((a) => ["-e", "-p", "--eval", "--print"].includes(a))) return "other";
+      const script = skipFlags(args, ["--import", "-r", "--require", "--loader", "--tsconfig"])[0];
+      if (exe === "node" && script !== undefined && /(^|[._-])tests?([._-]|$)/.test(baseName(script).replace(/\.[a-z0-9]+$/, ""))) return "test";
+      return categoryOfScript(script);
     }
     case "tsc":
       return FLAG(t, "--noEmit") ? "lint" : "build";
@@ -217,8 +312,11 @@ function firstSegment(list: ShellList): Segment | null {
 
 function classify(command: string): Classified {
   const list = parseShell(command);
-  const hit = findCommand(list, ({ words }) => {
-    const segment = unwrap(words.map((w) => w.text));
+  const hit = findCommand<{ category: ToolCategory; segment: Segment }>(list, ({ words }) => {
+    const bare = unwrap(words.map((w) => w.text));
+    const shell = shellCall(bare);
+    if (shell?.inline && !shell.noexec && bare[shell.operand] !== undefined) return { shell: words[words.length - bare.length + shell.operand], pipefail: shell.pipefail, errexit: shell.errexit };
+    const segment = withoutMakeFolder(bare);
     const category = categoryOfSegment(segment);
     return category === "other" ? null : { value: { category, segment } };
   });
@@ -348,7 +446,7 @@ export function checkLabel(command: string): CheckLabel {
   return labelOf(classify(command));
 }
 
-function labelOf({ segment }: Classified): CheckLabel {
+function labelOf({ category, segment }: Classified): CheckLabel {
   if (!segment || segment.length === 0) return FALLBACK_LABEL;
   const exeRaw = baseName(segment[0]);
   const exe = LABEL_ALIASES[exeRaw] ?? exeRaw;
@@ -366,7 +464,12 @@ function labelOf({ segment }: Classified): CheckLabel {
     const goal = ["test", "verify"].find((g) => rest.includes(g)) ?? (rest.includes("build") ? "build" : undefined);
     return (goal === "verify" ? pick("mvn test") : goal ? pick(`${exe} ${goal}`) : null) ?? FALLBACK_LABEL;
   }
-  if (exe === "make") return (sub ? pick(`make ${sub}`) : null) ?? (sub === undefined || sub === "all" ? pick("make") : null) ?? FALLBACK_LABEL;
+  if (exe === "make") {
+    if (sub === undefined || sub === "all") return "make";
+    // `make test-unit` is labelled by its kind, `make test`: the rest of the name is the project's own word.
+    const kind = category === "other" ? null : /^(test|lint|build)s?(?![a-z])/.exec(sub);
+    return (kind && pick(`make ${kind[1]}`)) ?? FALLBACK_LABEL;
+  }
   if (exe === "tsc") return pick("tsc") ?? FALLBACK_LABEL;
   return (sub ? pick(`${exe} ${sub}`) : null) ?? pick(exe) ?? FALLBACK_LABEL;
 }

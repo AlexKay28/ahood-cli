@@ -16,6 +16,9 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 - Activity tracking: a check whose exit code is hidden by the shape of its command (`npm test | tail`,
   `|| true`, `; echo $?`, a background job) is recorded as "result not reported" instead of passed,
   on Claude Code and OpenCode. Output is still never read (#323).
+- Activity tracking: checks run through `flock`, `nice -n`, `bash -c`, or after a `$(...)` with a pipe in
+  it are recognised, and so are make targets and script files whose name says test, lint or build
+  (`make test-unit`, `bash scripts/lint.sh`). `make ci` and similar stay `other` (#322).
 
 ## 1.0.2
 
