@@ -184,11 +184,24 @@ describe("mapper on recorded hook sequences", () => {
     expect(all.find((e) => e.event === "tool.failed")).toMatchObject({ tool: { exit_code: 2, check_label: "npm test" } });
   });
 
-  it("an unparseable error line leaves exit_code null (unknown), never zero", () => {
-    const state = newSessionState(new Date(T0));
-    const ctx = { now: new Date(T0), projectId: "prj_test", secret: SECRET, readRequests: () => [] };
-    const [e] = mapClaudeHook({ session_id: "s1", hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command: "make test" }, error: "Command timed out", is_interrupt: false }, state, ctx);
-    expect(e).toMatchObject({ event: "tool.failed", tool: { exit_code: null, failure_class: "tool_error", check_label: "make test" } });
+  it("an error without an exit code leaves it null, never zero, and tells a timeout from a refusal (ahood#2242)", () => {
+    const failed = (error: unknown, over: Record<string, unknown> = {}, command = "make test") => {
+      const state = newSessionState(new Date(T0));
+      const ctx = { now: new Date(T0), projectId: "prj_test", secret: SECRET, readRequests: () => [] };
+      const [e] = mapClaudeHook({ session_id: "s1", hook_event_name: "PostToolUseFailure", tool_name: "Bash", tool_use_id: "toolu_1", tool_input: { command }, error, is_interrupt: false, ...over }, state, ctx);
+      expect(validateEvent({ ...e, seq: 1 }).ok).toBe(true);
+      return e;
+    };
+    const as = (failure_class: string) => ({ event: "tool.failed", tool: { exit_code: null, failure_class, check_label: "make test" } });
+    expect(failed("Command timed out")).toMatchObject(as("timeout"));
+    expect(failed("Command timed out after 2m 0s\nsome output")).toMatchObject(as("timeout"));
+    expect(failed("Command timed out", {}, "make test | tail")).toMatchObject(as("timeout"));
+    expect(failed("Command timed out", { is_interrupt: true })).toMatchObject(as("interrupted"));
+    // Only the harness's own first line counts: the same words in output, or anywhere else, say nothing.
+    expect(failed("Permission denied\nCommand timed out")).toMatchObject(as("tool_error"));
+    expect(failed("refused: Command timed out")).toMatchObject(as("tool_error"));
+    expect(failed(undefined)).toMatchObject(as("tool_error"));
+    expect(failed("Exit code 1\nCommand timed out")).toMatchObject({ event: "tool.failed", tool: { exit_code: 1, failure_class: "exit_nonzero" } });
   });
 
   it("task hooks map to plan.updated only on a version where they were seen to fire (none today)", () => {

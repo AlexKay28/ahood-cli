@@ -17,6 +17,7 @@ import { readSubagentRequests, readTranscriptRequests, subagentTranscriptPath, t
 //                       exit_code null, "not reported" (ahood-cli#323); output is never read to repair it.
 //   PostToolUseFailure  tool.failed; exit_code is the number in the first line "Exit code N", the rest is dropped.
 //                       When the shape hides the check's exit, N is another command's: tool.completed, exit_code null.
+//                       Without an exit code the class says why: "timeout" (the harness's own first line) or "tool_error".
 //   PermissionRequest   input.requested. It has no tool id, so tool_ref is joined by order only when exactly one open
 //                       tool of that name could be the one; otherwise null. `Notification` arrives ~6 s late: ignored.
 //   SubagentStart/Stop  agent.started / agent.ended, and at its end the usage in the subagent's own transcript, read
@@ -117,6 +118,15 @@ export function exitCodeFromError(error: unknown): number | null {
   if (typeof error !== "string") return null;
   const m = /^Exit code (\d{1,3})(?:\s|$)/.exec(error.slice(0, 40));
   return m ? Number(m[1]) : null;
+}
+
+/**
+ * Why a shell call failed when the harness gave no exit code: "timeout" for its own first line "Command timed out",
+ * else "tool_error" (a refused command among them, which the projection reads as "unknown": ahood#2242). The same
+ * limit as above: the start of the first line, never the output.
+ */
+function classOfError(error: unknown): "timeout" | "tool_error" {
+  return typeof error === "string" && /^Command timed out(?:\s|$)/.test(error.slice(0, 40)) ? "timeout" : "tool_error";
 }
 
 /** Maps one hook input to zero or more events, updating `state` (the caller persists it). Never throws on odd input. */
@@ -264,7 +274,7 @@ export function mapClaudeHook(payload: Raw, state: ClaudeSessionState, ctx: MapC
           prov.exit_code = "derived:hidden_by_shape";
         } else if (failed) {
           if (payload.is_interrupt === true) info.failure_class = "interrupted";
-          else if (exit === null) info.failure_class = "tool_error";
+          else if (exit === null) info.failure_class = classOfError(payload.error);
           prov.exit_code = exit === null ? "derived:unavailable" : "derived:error_first_line";
         } else {
           prov.exit_code = "inferred:post_tool_use";

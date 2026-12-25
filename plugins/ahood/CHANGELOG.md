@@ -22,6 +22,8 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 - Activity tracking: model requests made by Claude Code subagents are recorded, once each and with their
   agent id, so token totals include delegated work. They are read from the subagent's own transcript when
   it stops or the session ends; sessions that already ended are not filled in afterwards (#321).
+- Activity tracking: a Claude Code command that timed out is recorded as `timeout`, apart from one that was
+  refused (AlexKay28/ahood#2242).
 
 ## 1.0.2
 
