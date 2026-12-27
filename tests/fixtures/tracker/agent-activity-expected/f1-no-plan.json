@@ -1,0 +1,477 @@
+{
+ "project": {
+  "schema_version": 1,
+  "sessions": [
+   {
+    "session_id": "s1",
+    "project_id": "p1",
+    "harness": "claude-code",
+    "state": "running",
+    "attention": null,
+    "started_at": "2026-12-15T12:00:00Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-15T12:01:15Z",
+    "last_seen_at": "2026-12-15T12:01:15Z",
+    "model": "claude-sonnet-4-5",
+    "connections": [
+     "c1",
+     "c2"
+    ],
+    "compactions": 1,
+    "event_count": 16,
+    "tool_counts": {
+     "completed": 7,
+     "failed": 0
+    },
+    "check_counts": {
+     "attempts": 3,
+     "failed": 0,
+     "unknown": 0
+    },
+    "plan_status": "unavailable",
+    "completion": null,
+    "plan": null,
+    "alerts": [],
+    "agents": [
+     {
+      "agent_id": "a1",
+      "parent_agent_id": null,
+      "agent_type": "explore",
+      "state": "ended",
+      "started_at": "2026-12-15T12:00:40Z",
+      "ended_at": "2026-12-15T12:00:55Z",
+      "worker_ms": 15000,
+      "own": {
+       "usage": {
+        "requests": 1,
+        "input": 500,
+        "output": 80,
+        "cache_read": 0,
+        "cache_write": null,
+        "reasoning": null,
+        "unknown_requests": {
+         "input": 0,
+         "output": 0,
+         "cache_read": 0,
+         "cache_write": 1,
+         "reasoning": 1
+        }
+       },
+       "cost": {
+        "billed_usd": 0,
+        "estimated_usd": 0.001,
+        "usd": 0.001,
+        "unknown_requests": 0
+       }
+      },
+      "rollup": {
+       "usage": {
+        "requests": 1,
+        "input": 500,
+        "output": 80,
+        "cache_read": 0,
+        "cache_write": null,
+        "reasoning": null,
+        "unknown_requests": {
+         "input": 0,
+         "output": 0,
+         "cache_read": 0,
+         "cache_write": 1,
+         "reasoning": 1
+        }
+       },
+       "cost": {
+        "billed_usd": 0,
+        "estimated_usd": 0.001,
+        "usd": 0.001,
+        "unknown_requests": 0
+       }
+      }
+     }
+    ],
+    "totals": {
+     "active_ms": 70000,
+     "worker_ms": 85000,
+     "usage": {
+      "requests": 2,
+      "input": 1700,
+      "output": 380,
+      "cache_read": 800,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 2,
+       "reasoning": 2
+      }
+     },
+     "cost": {
+      "billed_usd": 0,
+      "estimated_usd": 0.013,
+      "usd": 0.013,
+      "unknown_requests": 0
+     }
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "node_id": "s1",
+     "type": "session",
+     "session_id": "s1",
+     "label": "Session",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:_:k_build",
+     "type": "check",
+     "session_id": "s1",
+     "label": "Session · Build passed",
+     "state": "passed",
+     "attempts": 1,
+     "evidence": [
+      "evt_6"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:_:k_build#evt_6",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 1 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "evt_6"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:_:k_lint",
+     "type": "check",
+     "session_id": "s1",
+     "label": "Session · Lint passed",
+     "state": "passed",
+     "attempts": 1,
+     "evidence": [
+      "evt_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:_:k_lint#evt_5",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 1 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "evt_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:_:k_test",
+     "type": "check",
+     "session_id": "s1",
+     "label": "Session · Test passed",
+     "state": "passed",
+     "attempts": 1,
+     "evidence": [
+      "evt_7"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1:_:k_test#evt_7",
+     "type": "attempt",
+     "session_id": "s1",
+     "label": "Attempt 1 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "evt_7"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s1@a1",
+     "type": "agent",
+     "session_id": "s1",
+     "label": "Agent explore",
+     "state": "ended",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    }
+   ],
+   "edges": [
+    {
+     "from": "s1:_:k_build",
+     "to": "s1:_:k_build#evt_6",
+     "type": "contains"
+    },
+    {
+     "from": "s1:_:k_lint",
+     "to": "s1:_:k_lint#evt_5",
+     "type": "contains"
+    },
+    {
+     "from": "s1:_:k_test",
+     "to": "s1:_:k_test#evt_7",
+     "type": "contains"
+    },
+    {
+     "from": "s1",
+     "to": "s1:_:k_build",
+     "type": "contains"
+    },
+    {
+     "from": "s1",
+     "to": "s1:_:k_lint",
+     "type": "contains"
+    },
+    {
+     "from": "s1",
+     "to": "s1:_:k_test",
+     "type": "contains"
+    },
+    {
+     "from": "s1",
+     "to": "s1@a1",
+     "type": "delegated_to"
+    }
+   ]
+  },
+  "totals": {
+   "sessions": 1,
+   "active_ms": 70000,
+   "worker_ms": 85000,
+   "usage": {
+    "requests": 2,
+    "input": 1700,
+    "output": 380,
+    "cache_read": 800,
+    "cache_write": null,
+    "reasoning": null,
+    "unknown_requests": {
+     "input": 0,
+     "output": 0,
+     "cache_read": 0,
+     "cache_write": 2,
+     "reasoning": 2
+    }
+   },
+   "cost": {
+    "billed_usd": 0,
+    "estimated_usd": 0.013,
+    "usd": 0.013,
+    "unknown_requests": 0
+   }
+  }
+ },
+ "phases": {
+  "version": 1,
+  "sessions": [
+   {
+    "session_id": "s1",
+    "lanes": [
+     {
+      "id": "s1@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": "turn_1",
+        "start": "2026-12-15T12:00:05Z",
+        "end": "2026-12-15T12:01:15Z",
+        "outcome": "ended"
+       }
+      ],
+      "phases": [
+       {
+        "id": "s1@root:t1:p1",
+        "kind": "explore",
+        "turn": 1,
+        "start": "2026-12-15T12:00:08Z",
+        "end": "2026-12-15T12:00:08Z",
+        "count": 1,
+        "evidence": [
+         "evt_3"
+        ]
+       },
+       {
+        "id": "s1@root:t1:p2",
+        "kind": "other",
+        "turn": 1,
+        "start": "2026-12-15T12:00:10Z",
+        "end": "2026-12-15T12:00:10Z",
+        "count": 1,
+        "evidence": [
+         "evt_4"
+        ]
+       },
+       {
+        "id": "s1@root:t1:p3",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-15T12:00:20Z",
+        "end": "2026-12-15T12:00:20Z",
+        "count": 1,
+        "evidence": [
+         "evt_6"
+        ],
+        "files_changed": 2
+       },
+       {
+        "id": "s1@root:t1:p4",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:00:26Z",
+        "end": "2026-12-15T12:00:26Z",
+        "count": 1,
+        "evidence": [
+         "evt_7"
+        ],
+        "category": "test",
+        "check_id": "s1:_:k_test",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s1@root:t1:p5",
+        "kind": "compact",
+        "turn": 1,
+        "start": "2026-12-15T12:00:30Z",
+        "end": "2026-12-15T12:00:34Z",
+        "count": 1,
+        "evidence": [
+         "evt_8",
+         "evt_9"
+        ]
+       },
+       {
+        "id": "s1@root:t1:p6",
+        "kind": "delegate",
+        "turn": 1,
+        "start": "2026-12-15T12:00:40Z",
+        "end": "2026-12-15T12:00:40Z",
+        "count": 1,
+        "evidence": [
+         "evt_a1"
+        ]
+       },
+       {
+        "id": "s1@root:t1:p7",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:01:00Z",
+        "end": "2026-12-15T12:01:00Z",
+        "count": 1,
+        "evidence": [
+         "evt_5"
+        ],
+        "category": "lint",
+        "check_id": "s1:_:k_lint",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s1@root:t1:p8",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-15T12:01:06Z",
+        "end": "2026-12-15T12:01:06Z",
+        "count": 1,
+        "evidence": [
+         "evt_6"
+        ],
+        "category": "build",
+        "check_id": "s1:_:k_build",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       }
+      ]
+     },
+     {
+      "id": "s1@a1",
+      "agent_id": "a1",
+      "parent_agent_id": null,
+      "turns": [],
+      "phases": [
+       {
+        "id": "s1@a1:t0:p1",
+        "kind": "other",
+        "turn": 0,
+        "start": "2026-12-15T12:00:44Z",
+        "end": "2026-12-15T12:00:44Z",
+        "count": 1,
+        "evidence": [
+         "evt_a2"
+        ]
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "delegates_to",
+      "from": "s1@root:t1:p6",
+      "to": "s1@a1"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p1",
+      "to": "s1@root:t1:p2"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p2",
+      "to": "s1@root:t1:p3"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p3",
+      "to": "s1@root:t1:p4"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p4",
+      "to": "s1@root:t1:p5"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p5",
+      "to": "s1@root:t1:p6"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p6",
+      "to": "s1@root:t1:p7"
+     },
+     {
+      "type": "next",
+      "from": "s1@root:t1:p7",
+      "to": "s1@root:t1:p8"
+     }
+    ]
+   }
+  ]
+ }
+}

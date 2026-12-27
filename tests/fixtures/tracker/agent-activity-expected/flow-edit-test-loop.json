@@ -1,0 +1,381 @@
+{
+ "project": {
+  "schema_version": 1,
+  "sessions": [
+   {
+    "session_id": "s_loop",
+    "project_id": "p_flow",
+    "harness": "claude-code",
+    "state": "running",
+    "attention": null,
+    "started_at": "2026-12-18T09:00:00Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-18T09:00:56Z",
+    "last_seen_at": "2026-12-18T09:00:56Z",
+    "model": "claude-sonnet-4-5",
+    "connections": [
+     "c1"
+    ],
+    "compactions": 0,
+    "event_count": 16,
+    "tool_counts": {
+     "completed": 10,
+     "failed": 1
+    },
+    "check_counts": {
+     "attempts": 3,
+     "failed": 1,
+     "unknown": 0
+    },
+    "plan_status": "unavailable",
+    "completion": null,
+    "plan": null,
+    "alerts": [],
+    "agents": [],
+    "totals": {
+     "active_ms": 44000,
+     "worker_ms": 44000,
+     "usage": {
+      "requests": 0,
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 0,
+       "reasoning": 0
+      }
+     },
+     "cost": {
+      "billed_usd": null,
+      "estimated_usd": null,
+      "usd": null,
+      "unknown_requests": 0
+     }
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "node_id": "s_loop",
+     "type": "session",
+     "session_id": "s_loop",
+     "label": "Session",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s_loop:_:k_lint",
+     "type": "check",
+     "session_id": "s_loop",
+     "label": "Session · eslint passed",
+     "state": "passed",
+     "attempts": 1,
+     "evidence": [
+      "flow-edit-test-loop_11"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_loop:_:k_lint#flow-edit-test-loop_11",
+     "type": "attempt",
+     "session_id": "s_loop",
+     "label": "Attempt 1 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "flow-edit-test-loop_11"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_loop:_:k_unit",
+     "type": "check",
+     "session_id": "s_loop",
+     "label": "Session · vitest passed",
+     "state": "passed",
+     "attempts": 2,
+     "evidence": [
+      "flow-edit-test-loop_8",
+      "flow-edit-test-loop_10"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_loop:_:k_unit#flow-edit-test-loop_10",
+     "type": "attempt",
+     "session_id": "s_loop",
+     "label": "Attempt 2 · passed",
+     "state": "passed",
+     "attempts": null,
+     "evidence": [
+      "flow-edit-test-loop_10"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_loop:_:k_unit#flow-edit-test-loop_8",
+     "type": "attempt",
+     "session_id": "s_loop",
+     "label": "Attempt 1 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "flow-edit-test-loop_8"
+     ],
+     "alerts": []
+    }
+   ],
+   "edges": [
+    {
+     "from": "s_loop:_:k_lint",
+     "to": "s_loop:_:k_lint#flow-edit-test-loop_11",
+     "type": "contains"
+    },
+    {
+     "from": "s_loop:_:k_unit",
+     "to": "s_loop:_:k_unit#flow-edit-test-loop_10",
+     "type": "contains"
+    },
+    {
+     "from": "s_loop:_:k_unit",
+     "to": "s_loop:_:k_unit#flow-edit-test-loop_8",
+     "type": "contains"
+    },
+    {
+     "from": "s_loop",
+     "to": "s_loop:_:k_lint",
+     "type": "contains"
+    },
+    {
+     "from": "s_loop",
+     "to": "s_loop:_:k_unit",
+     "type": "contains"
+    },
+    {
+     "from": "s_loop:_:k_unit#flow-edit-test-loop_10",
+     "to": "s_loop:_:k_unit#flow-edit-test-loop_8",
+     "type": "retry_of"
+    }
+   ]
+  },
+  "totals": {
+   "sessions": 1,
+   "active_ms": 44000,
+   "worker_ms": 44000,
+   "usage": {
+    "requests": 0,
+    "input": null,
+    "output": null,
+    "cache_read": null,
+    "cache_write": null,
+    "reasoning": null,
+    "unknown_requests": {
+     "input": 0,
+     "output": 0,
+     "cache_read": 0,
+     "cache_write": 0,
+     "reasoning": 0
+    }
+   },
+   "cost": {
+    "billed_usd": null,
+    "estimated_usd": null,
+    "usd": null,
+    "unknown_requests": 0
+   }
+  }
+ },
+ "phases": {
+  "version": 1,
+  "sessions": [
+   {
+    "session_id": "s_loop",
+    "lanes": [
+     {
+      "id": "s_loop@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": "turn_1",
+        "start": "2026-12-18T09:00:02Z",
+        "end": "2026-12-18T09:00:40Z",
+        "outcome": "ended"
+       },
+       {
+        "turn": 2,
+        "turn_id": "turn_2",
+        "start": "2026-12-18T09:00:50Z",
+        "end": "2026-12-18T09:00:56Z",
+        "outcome": "ended"
+       }
+      ],
+      "phases": [
+       {
+        "id": "s_loop@root:t1:p1",
+        "kind": "explore",
+        "turn": 1,
+        "start": "2026-12-18T09:00:04Z",
+        "end": "2026-12-18T09:00:10Z",
+        "count": 4,
+        "evidence": [
+         "flow-edit-test-loop_3",
+         "flow-edit-test-loop_4",
+         "flow-edit-test-loop_5",
+         "flow-edit-test-loop_6"
+        ]
+       },
+       {
+        "id": "s_loop@root:t1:p2",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-18T09:00:14Z",
+        "end": "2026-12-18T09:00:14Z",
+        "count": 1,
+        "evidence": [
+         "flow-edit-test-loop_7"
+        ],
+        "files_changed": 2
+       },
+       {
+        "id": "s_loop@root:t1:p3",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-18T09:00:18Z",
+        "end": "2026-12-18T09:00:18Z",
+        "count": 1,
+        "evidence": [
+         "flow-edit-test-loop_8"
+        ],
+        "category": "test",
+        "check_id": "s_loop:_:k_unit",
+        "results": {
+         "passed": 0,
+         "failed": 1,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s_loop@root:t1:p4",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-18T09:00:24Z",
+        "end": "2026-12-18T09:00:24Z",
+        "count": 1,
+        "evidence": [
+         "flow-edit-test-loop_9"
+        ],
+        "files_changed": 1
+       },
+       {
+        "id": "s_loop@root:t1:p5",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-18T09:00:30Z",
+        "end": "2026-12-18T09:00:30Z",
+        "count": 1,
+        "evidence": [
+         "flow-edit-test-loop_10"
+        ],
+        "category": "test",
+        "check_id": "s_loop:_:k_unit",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        },
+        "loop_count": 1
+       },
+       {
+        "id": "s_loop@root:t1:p6",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-18T09:00:33Z",
+        "end": "2026-12-18T09:00:33Z",
+        "count": 1,
+        "evidence": [
+         "flow-edit-test-loop_11"
+        ],
+        "category": "lint",
+        "check_id": "s_loop:_:k_lint",
+        "results": {
+         "passed": 1,
+         "failed": 0,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s_loop@root:t1:p7",
+        "kind": "other",
+        "turn": 1,
+        "start": "2026-12-18T09:00:36Z",
+        "end": "2026-12-18T09:00:36Z",
+        "count": 1,
+        "evidence": [
+         "flow-edit-test-loop_12"
+        ]
+       },
+       {
+        "id": "s_loop@root:t2:p1",
+        "kind": "explore",
+        "turn": 2,
+        "start": "2026-12-18T09:00:52Z",
+        "end": "2026-12-18T09:00:52Z",
+        "count": 1,
+        "evidence": [
+         "flow-edit-test-loop_15"
+        ]
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "next",
+      "from": "s_loop@root:t1:p1",
+      "to": "s_loop@root:t1:p2"
+     },
+     {
+      "type": "next",
+      "from": "s_loop@root:t1:p2",
+      "to": "s_loop@root:t1:p3"
+     },
+     {
+      "type": "next",
+      "from": "s_loop@root:t1:p3",
+      "to": "s_loop@root:t1:p4"
+     },
+     {
+      "type": "next",
+      "from": "s_loop@root:t1:p4",
+      "to": "s_loop@root:t1:p5"
+     },
+     {
+      "type": "next",
+      "from": "s_loop@root:t1:p5",
+      "to": "s_loop@root:t1:p6"
+     },
+     {
+      "type": "next",
+      "from": "s_loop@root:t1:p6",
+      "to": "s_loop@root:t1:p7"
+     },
+     {
+      "type": "next",
+      "from": "s_loop@root:t1:p7",
+      "to": "s_loop@root:t2:p1"
+     }
+    ]
+   }
+  ]
+ }
+}

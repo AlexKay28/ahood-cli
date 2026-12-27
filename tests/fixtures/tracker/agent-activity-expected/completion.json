@@ -1,0 +1,791 @@
+{
+ "project": {
+  "schema_version": 1,
+  "sessions": [
+   {
+    "session_id": "s4",
+    "project_id": "p1",
+    "harness": "codex",
+    "state": "running",
+    "attention": null,
+    "started_at": "2026-12-15T12:00:00Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-15T12:01:00Z",
+    "last_seen_at": "2026-12-15T12:01:00Z",
+    "model": "gpt-5",
+    "connections": [
+     "c1"
+    ],
+    "compactions": 0,
+    "event_count": 7,
+    "tool_counts": {
+     "completed": 1,
+     "failed": 2
+    },
+    "check_counts": {
+     "attempts": 2,
+     "failed": 2,
+     "unknown": 0
+    },
+    "plan_status": "available",
+    "completion": {
+     "plan_version": 2,
+     "done": 7,
+     "total": 14,
+     "percent": 50,
+     "counts": {
+      "done": 7,
+      "running": 2,
+      "waiting": 0,
+      "blocked": 1,
+      "pending": 4,
+      "failed": 0
+     },
+     "tasks_added": 2,
+     "original_total": 12
+    },
+    "plan": {
+     "original": {
+      "version": 1,
+      "tasks": [
+       {
+        "task_ref": "t1",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t2",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t3",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t4",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t5",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t6",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t7",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t8",
+        "status": "running",
+        "required": true,
+        "parent_ref": "g1"
+       },
+       {
+        "task_ref": "t9",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t10",
+        "status": "blocked",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t11",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t12",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "g1",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t13",
+        "status": "canceled",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t14",
+        "status": "pending",
+        "required": false,
+        "parent_ref": null
+       }
+      ]
+     },
+     "current": {
+      "version": 2,
+      "tasks": [
+       {
+        "task_ref": "t1",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t2",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t3",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t4",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t5",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t6",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t7",
+        "status": "done",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t8",
+        "status": "running",
+        "required": true,
+        "parent_ref": "g1"
+       },
+       {
+        "task_ref": "t9",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t10",
+        "status": "blocked",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t11",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t12",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "g1",
+        "status": "running",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t13",
+        "status": "canceled",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t14",
+        "status": "pending",
+        "required": false,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t15",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       },
+       {
+        "task_ref": "t16",
+        "status": "pending",
+        "required": true,
+        "parent_ref": null
+       }
+      ]
+     }
+    },
+    "alerts": [],
+    "agents": [
+     {
+      "agent_id": "a1",
+      "parent_agent_id": null,
+      "agent_type": "worker",
+      "state": "running",
+      "started_at": "2026-12-15T12:00:40Z",
+      "ended_at": null,
+      "worker_ms": 5000,
+      "own": {
+       "usage": {
+        "requests": 0,
+        "input": null,
+        "output": null,
+        "cache_read": null,
+        "cache_write": null,
+        "reasoning": null,
+        "unknown_requests": {
+         "input": 0,
+         "output": 0,
+         "cache_read": 0,
+         "cache_write": 0,
+         "reasoning": 0
+        }
+       },
+       "cost": {
+        "billed_usd": null,
+        "estimated_usd": null,
+        "usd": null,
+        "unknown_requests": 0
+       }
+      },
+      "rollup": {
+       "usage": {
+        "requests": 0,
+        "input": null,
+        "output": null,
+        "cache_read": null,
+        "cache_write": null,
+        "reasoning": null,
+        "unknown_requests": {
+         "input": 0,
+         "output": 0,
+         "cache_read": 0,
+         "cache_write": 0,
+         "reasoning": 0
+        }
+       },
+       "cost": {
+        "billed_usd": null,
+        "estimated_usd": null,
+        "usd": null,
+        "unknown_requests": 0
+       }
+      }
+     }
+    ],
+    "totals": {
+     "active_ms": 5000,
+     "worker_ms": 5000,
+     "usage": {
+      "requests": 0,
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 0,
+       "reasoning": 0
+      }
+     },
+     "cost": {
+      "billed_usd": null,
+      "estimated_usd": null,
+      "usd": null,
+      "unknown_requests": 0
+     }
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "node_id": "s4",
+     "type": "session",
+     "session_id": "s4",
+     "label": "Session",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:g1",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task g1",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t1",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t1",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t10",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t10",
+     "state": "blocked",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t11",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t11",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t12",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t12",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t13",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t13",
+     "state": "canceled",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t14",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t14",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t15",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t15",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t16",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t16",
+     "state": "pending",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t2",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t2",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t3",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t3",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t4",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t4",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t5",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t5",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t6",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t6",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t7",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t7",
+     "state": "done",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t8",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t8",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t8:k_x",
+     "type": "check",
+     "session_id": "s4",
+     "label": "Task t8 · Test failed",
+     "state": "failed",
+     "attempts": 2,
+     "evidence": [
+      "evt_3",
+      "evt_4"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t8:k_x#evt_3",
+     "type": "attempt",
+     "session_id": "s4",
+     "label": "Attempt 1 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "evt_3"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t8:k_x#evt_4",
+     "type": "attempt",
+     "session_id": "s4",
+     "label": "Attempt 2 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "evt_4"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s4:t9",
+     "type": "task",
+     "session_id": "s4",
+     "label": "Task t9",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s4@a1",
+     "type": "agent",
+     "session_id": "s4",
+     "label": "Agent worker",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    }
+   ],
+   "edges": [
+    {
+     "from": "s4:g1",
+     "to": "s4:t8",
+     "type": "contains"
+    },
+    {
+     "from": "s4:t8:k_x",
+     "to": "s4:t8:k_x#evt_3",
+     "type": "contains"
+    },
+    {
+     "from": "s4:t8:k_x",
+     "to": "s4:t8:k_x#evt_4",
+     "type": "contains"
+    },
+    {
+     "from": "s4:t8",
+     "to": "s4:t8:k_x",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:g1",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t1",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t10",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t11",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t12",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t13",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t14",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t15",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t16",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t2",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t3",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t4",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t5",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t6",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t7",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4:t9",
+     "type": "contains"
+    },
+    {
+     "from": "s4",
+     "to": "s4@a1",
+     "type": "delegated_to"
+    },
+    {
+     "from": "s4:t8:k_x#evt_4",
+     "to": "s4:t8:k_x#evt_3",
+     "type": "retry_of"
+    },
+    {
+     "from": "s4:t8:k_x",
+     "to": "s4:t8",
+     "type": "verifies"
+    }
+   ]
+  },
+  "totals": {
+   "sessions": 1,
+   "active_ms": 5000,
+   "worker_ms": 5000,
+   "usage": {
+    "requests": 0,
+    "input": null,
+    "output": null,
+    "cache_read": null,
+    "cache_write": null,
+    "reasoning": null,
+    "unknown_requests": {
+     "input": 0,
+     "output": 0,
+     "cache_read": 0,
+     "cache_write": 0,
+     "reasoning": 0
+    }
+   },
+   "cost": {
+    "billed_usd": null,
+    "estimated_usd": null,
+    "usd": null,
+    "unknown_requests": 0
+   }
+  }
+ },
+ "phases": {
+  "version": 1,
+  "sessions": [
+   {
+    "session_id": "s4",
+    "lanes": [
+     {
+      "id": "s4@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [],
+      "phases": [
+       {
+        "id": "s4@root:t0:p1",
+        "kind": "verify",
+        "turn": 0,
+        "start": "2026-12-15T12:00:20Z",
+        "end": "2026-12-15T12:00:30Z",
+        "count": 2,
+        "evidence": [
+         "evt_3",
+         "evt_4"
+        ],
+        "category": "test",
+        "check_id": "s4:t8:k_x",
+        "results": {
+         "passed": 0,
+         "failed": 2,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s4@root:t0:p2",
+        "kind": "delegate",
+        "turn": 0,
+        "start": "2026-12-15T12:00:40Z",
+        "end": "2026-12-15T12:00:40Z",
+        "count": 1,
+        "evidence": [
+         "evt_5"
+        ]
+       }
+      ]
+     },
+     {
+      "id": "s4@a1",
+      "agent_id": "a1",
+      "parent_agent_id": null,
+      "turns": [],
+      "phases": [
+       {
+        "id": "s4@a1:t0:p1",
+        "kind": "edit",
+        "turn": 0,
+        "start": "2026-12-15T12:00:45Z",
+        "end": null,
+        "count": 1,
+        "evidence": [
+         "evt_6"
+        ],
+        "files_changed": 1
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "delegates_to",
+      "from": "s4@root:t0:p2",
+      "to": "s4@a1"
+     },
+     {
+      "type": "next",
+      "from": "s4@root:t0:p1",
+      "to": "s4@root:t0:p2"
+     }
+    ]
+   }
+  ]
+ }
+}

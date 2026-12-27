@@ -1,0 +1,632 @@
+{
+ "project": {
+  "schema_version": 1,
+  "sessions": [
+   {
+    "session_id": "s_refused",
+    "project_id": "p-ref",
+    "harness": "claude-code",
+    "state": "running",
+    "attention": "likely_blocked",
+    "started_at": "2026-12-24T09:00:10Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-24T09:02:30Z",
+    "last_seen_at": "2026-12-24T09:02:30Z",
+    "model": "claude-sonnet-4-5",
+    "connections": [
+     "c-ref"
+    ],
+    "compactions": 0,
+    "event_count": 15,
+    "tool_counts": {
+     "completed": 0,
+     "failed": 12
+    },
+    "check_counts": {
+     "attempts": 12,
+     "failed": 9,
+     "unknown": 3
+    },
+    "plan_status": "unavailable",
+    "completion": null,
+    "plan": null,
+    "alerts": [
+     {
+      "kind": "likely_blocked",
+      "reason": "3 equal failures, no change between",
+      "raised_by": "ref_14",
+      "cleared_by": null,
+      "active": true,
+      "node_id": "s_refused:t1:k_absent"
+     },
+     {
+      "kind": "likely_blocked",
+      "reason": "3 equal failures, no change between",
+      "raised_by": "ref_8",
+      "cleared_by": null,
+      "active": true,
+      "node_id": "s_refused:t1:k_exit"
+     },
+     {
+      "kind": "likely_blocked",
+      "reason": "3 equal failures, no change between",
+      "raised_by": "ref_11",
+      "cleared_by": null,
+      "active": true,
+      "node_id": "s_refused:t1:k_timeout"
+     }
+    ],
+    "agents": [],
+    "totals": {
+     "active_ms": 130000,
+     "worker_ms": 130000,
+     "usage": {
+      "requests": 0,
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 0,
+       "reasoning": 0
+      }
+     },
+     "cost": {
+      "billed_usd": null,
+      "estimated_usd": null,
+      "usd": null,
+      "unknown_requests": 0
+     }
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "node_id": "s_refused",
+     "type": "session",
+     "session_id": "s_refused",
+     "label": "Session",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1",
+     "type": "task",
+     "session_id": "s_refused",
+     "label": "Task t1",
+     "state": "observed",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_absent",
+     "type": "check",
+     "session_id": "s_refused",
+     "label": "Task t1 · make test failed",
+     "state": "failed",
+     "attempts": 3,
+     "evidence": [
+      "ref_12",
+      "ref_13",
+      "ref_14"
+     ],
+     "alerts": [
+      {
+       "kind": "likely_blocked",
+       "reason": "3 equal failures, no change between",
+       "raised_by": "ref_14",
+       "cleared_by": null,
+       "active": true
+      }
+     ]
+    },
+    {
+     "node_id": "s_refused:t1:k_absent#ref_12",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 1 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_12"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_absent#ref_13",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 2 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_13"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_absent#ref_14",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 3 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_14"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_exit",
+     "type": "check",
+     "session_id": "s_refused",
+     "label": "Task t1 · pytest failed",
+     "state": "failed",
+     "attempts": 3,
+     "evidence": [
+      "ref_6",
+      "ref_7",
+      "ref_8"
+     ],
+     "alerts": [
+      {
+       "kind": "likely_blocked",
+       "reason": "3 equal failures, no change between",
+       "raised_by": "ref_8",
+       "cleared_by": null,
+       "active": true
+      }
+     ]
+    },
+    {
+     "node_id": "s_refused:t1:k_exit#ref_6",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 1 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_6"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_exit#ref_7",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 2 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_7"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_exit#ref_8",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 3 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_8"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_refused",
+     "type": "check",
+     "session_id": "s_refused",
+     "label": "Task t1 · npm test result not reported",
+     "state": "unknown",
+     "attempts": 3,
+     "evidence": [
+      "ref_3",
+      "ref_4",
+      "ref_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_refused#ref_3",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 1 · result not reported",
+     "state": "unknown",
+     "attempts": null,
+     "evidence": [
+      "ref_3"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_refused#ref_4",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 2 · result not reported",
+     "state": "unknown",
+     "attempts": null,
+     "evidence": [
+      "ref_4"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_refused#ref_5",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 3 · result not reported",
+     "state": "unknown",
+     "attempts": null,
+     "evidence": [
+      "ref_5"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_timeout",
+     "type": "check",
+     "session_id": "s_refused",
+     "label": "Task t1 · go test failed",
+     "state": "failed",
+     "attempts": 3,
+     "evidence": [
+      "ref_9",
+      "ref_10",
+      "ref_11"
+     ],
+     "alerts": [
+      {
+       "kind": "likely_blocked",
+       "reason": "3 equal failures, no change between",
+       "raised_by": "ref_11",
+       "cleared_by": null,
+       "active": true
+      }
+     ]
+    },
+    {
+     "node_id": "s_refused:t1:k_timeout#ref_10",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 2 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_10"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_timeout#ref_11",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 3 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_11"
+     ],
+     "alerts": []
+    },
+    {
+     "node_id": "s_refused:t1:k_timeout#ref_9",
+     "type": "attempt",
+     "session_id": "s_refused",
+     "label": "Attempt 1 · failed",
+     "state": "failed",
+     "attempts": null,
+     "evidence": [
+      "ref_9"
+     ],
+     "alerts": []
+    }
+   ],
+   "edges": [
+    {
+     "from": "s_refused:t1:k_absent",
+     "to": "s_refused:t1:k_absent#ref_12",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_absent",
+     "to": "s_refused:t1:k_absent#ref_13",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_absent",
+     "to": "s_refused:t1:k_absent#ref_14",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_exit",
+     "to": "s_refused:t1:k_exit#ref_6",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_exit",
+     "to": "s_refused:t1:k_exit#ref_7",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_exit",
+     "to": "s_refused:t1:k_exit#ref_8",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_refused",
+     "to": "s_refused:t1:k_refused#ref_3",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_refused",
+     "to": "s_refused:t1:k_refused#ref_4",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_refused",
+     "to": "s_refused:t1:k_refused#ref_5",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_timeout",
+     "to": "s_refused:t1:k_timeout#ref_10",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_timeout",
+     "to": "s_refused:t1:k_timeout#ref_11",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_timeout",
+     "to": "s_refused:t1:k_timeout#ref_9",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1",
+     "to": "s_refused:t1:k_absent",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1",
+     "to": "s_refused:t1:k_exit",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1",
+     "to": "s_refused:t1:k_refused",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1",
+     "to": "s_refused:t1:k_timeout",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused",
+     "to": "s_refused:t1",
+     "type": "contains"
+    },
+    {
+     "from": "s_refused:t1:k_absent#ref_13",
+     "to": "s_refused:t1:k_absent#ref_12",
+     "type": "retry_of"
+    },
+    {
+     "from": "s_refused:t1:k_absent#ref_14",
+     "to": "s_refused:t1:k_absent#ref_13",
+     "type": "retry_of"
+    },
+    {
+     "from": "s_refused:t1:k_exit#ref_7",
+     "to": "s_refused:t1:k_exit#ref_6",
+     "type": "retry_of"
+    },
+    {
+     "from": "s_refused:t1:k_exit#ref_8",
+     "to": "s_refused:t1:k_exit#ref_7",
+     "type": "retry_of"
+    },
+    {
+     "from": "s_refused:t1:k_refused#ref_4",
+     "to": "s_refused:t1:k_refused#ref_3",
+     "type": "retry_of"
+    },
+    {
+     "from": "s_refused:t1:k_refused#ref_5",
+     "to": "s_refused:t1:k_refused#ref_4",
+     "type": "retry_of"
+    },
+    {
+     "from": "s_refused:t1:k_timeout#ref_10",
+     "to": "s_refused:t1:k_timeout#ref_9",
+     "type": "retry_of"
+    },
+    {
+     "from": "s_refused:t1:k_timeout#ref_11",
+     "to": "s_refused:t1:k_timeout#ref_10",
+     "type": "retry_of"
+    },
+    {
+     "from": "s_refused:t1:k_absent",
+     "to": "s_refused:t1",
+     "type": "verifies"
+    },
+    {
+     "from": "s_refused:t1:k_exit",
+     "to": "s_refused:t1",
+     "type": "verifies"
+    },
+    {
+     "from": "s_refused:t1:k_refused",
+     "to": "s_refused:t1",
+     "type": "verifies"
+    },
+    {
+     "from": "s_refused:t1:k_timeout",
+     "to": "s_refused:t1",
+     "type": "verifies"
+    }
+   ]
+  },
+  "totals": {
+   "sessions": 1,
+   "active_ms": 130000,
+   "worker_ms": 130000,
+   "usage": {
+    "requests": 0,
+    "input": null,
+    "output": null,
+    "cache_read": null,
+    "cache_write": null,
+    "reasoning": null,
+    "unknown_requests": {
+     "input": 0,
+     "output": 0,
+     "cache_read": 0,
+     "cache_write": 0,
+     "reasoning": 0
+    }
+   },
+   "cost": {
+    "billed_usd": null,
+    "estimated_usd": null,
+    "usd": null,
+    "unknown_requests": 0
+   }
+  }
+ },
+ "phases": {
+  "version": 1,
+  "sessions": [
+   {
+    "session_id": "s_refused",
+    "lanes": [
+     {
+      "id": "s_refused@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": "turn_1",
+        "start": "2026-12-24T09:00:20Z",
+        "end": "2026-12-24T09:02:30Z",
+        "outcome": "ended"
+       }
+      ],
+      "phases": [
+       {
+        "id": "s_refused@root:t1:p1",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-24T09:00:30Z",
+        "end": "2026-12-24T09:00:50Z",
+        "count": 3,
+        "evidence": [
+         "ref_3",
+         "ref_4",
+         "ref_5"
+        ],
+        "category": "test",
+        "check_id": "s_refused:t1:k_refused",
+        "results": {
+         "passed": 0,
+         "failed": 0,
+         "unknown": 3
+        }
+       },
+       {
+        "id": "s_refused@root:t1:p2",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-24T09:01:00Z",
+        "end": "2026-12-24T09:01:20Z",
+        "count": 3,
+        "evidence": [
+         "ref_6",
+         "ref_7",
+         "ref_8"
+        ],
+        "category": "test",
+        "check_id": "s_refused:t1:k_exit",
+        "results": {
+         "passed": 0,
+         "failed": 3,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s_refused@root:t1:p3",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-24T09:01:30Z",
+        "end": "2026-12-24T09:01:50Z",
+        "count": 3,
+        "evidence": [
+         "ref_9",
+         "ref_10",
+         "ref_11"
+        ],
+        "category": "test",
+        "check_id": "s_refused:t1:k_timeout",
+        "results": {
+         "passed": 0,
+         "failed": 3,
+         "unknown": 0
+        }
+       },
+       {
+        "id": "s_refused@root:t1:p4",
+        "kind": "verify",
+        "turn": 1,
+        "start": "2026-12-24T09:02:00Z",
+        "end": "2026-12-24T09:02:20Z",
+        "count": 3,
+        "evidence": [
+         "ref_12",
+         "ref_13",
+         "ref_14"
+        ],
+        "category": "test",
+        "check_id": "s_refused:t1:k_absent",
+        "results": {
+         "passed": 0,
+         "failed": 3,
+         "unknown": 0
+        }
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "next",
+      "from": "s_refused@root:t1:p1",
+      "to": "s_refused@root:t1:p2"
+     },
+     {
+      "type": "next",
+      "from": "s_refused@root:t1:p2",
+      "to": "s_refused@root:t1:p3"
+     },
+     {
+      "type": "next",
+      "from": "s_refused@root:t1:p3",
+      "to": "s_refused@root:t1:p4"
+     }
+    ]
+   }
+  ]
+ }
+}

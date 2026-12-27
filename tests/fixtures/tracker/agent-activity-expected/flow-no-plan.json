@@ -1,0 +1,176 @@
+{
+ "project": {
+  "schema_version": 1,
+  "sessions": [
+   {
+    "session_id": "s_np",
+    "project_id": "p_flow",
+    "harness": "codex",
+    "state": "running",
+    "attention": null,
+    "started_at": "2026-12-18T09:00:00Z",
+    "ended_at": null,
+    "last_event_at": "2026-12-18T09:00:15Z",
+    "last_seen_at": "2026-12-18T09:00:15Z",
+    "model": null,
+    "connections": [
+     "c1"
+    ],
+    "compactions": 0,
+    "event_count": 7,
+    "tool_counts": {
+     "completed": 4,
+     "failed": 0
+    },
+    "check_counts": {
+     "attempts": 0,
+     "failed": 0,
+     "unknown": 0
+    },
+    "plan_status": "unavailable",
+    "completion": null,
+    "plan": null,
+    "alerts": [],
+    "agents": [],
+    "totals": {
+     "active_ms": 14000,
+     "worker_ms": 14000,
+     "usage": {
+      "requests": 0,
+      "input": null,
+      "output": null,
+      "cache_read": null,
+      "cache_write": null,
+      "reasoning": null,
+      "unknown_requests": {
+       "input": 0,
+       "output": 0,
+       "cache_read": 0,
+       "cache_write": 0,
+       "reasoning": 0
+      }
+     },
+     "cost": {
+      "billed_usd": null,
+      "estimated_usd": null,
+      "usd": null,
+      "unknown_requests": 0
+     }
+    }
+   }
+  ],
+  "graph": {
+   "nodes": [
+    {
+     "node_id": "s_np",
+     "type": "session",
+     "session_id": "s_np",
+     "label": "Session",
+     "state": "running",
+     "attempts": null,
+     "evidence": [],
+     "alerts": []
+    }
+   ],
+   "edges": []
+  },
+  "totals": {
+   "sessions": 1,
+   "active_ms": 14000,
+   "worker_ms": 14000,
+   "usage": {
+    "requests": 0,
+    "input": null,
+    "output": null,
+    "cache_read": null,
+    "cache_write": null,
+    "reasoning": null,
+    "unknown_requests": {
+     "input": 0,
+     "output": 0,
+     "cache_read": 0,
+     "cache_write": 0,
+     "reasoning": 0
+    }
+   },
+   "cost": {
+    "billed_usd": null,
+    "estimated_usd": null,
+    "usd": null,
+    "unknown_requests": 0
+   }
+  }
+ },
+ "phases": {
+  "version": 1,
+  "sessions": [
+   {
+    "session_id": "s_np",
+    "lanes": [
+     {
+      "id": "s_np@root",
+      "agent_id": null,
+      "parent_agent_id": null,
+      "turns": [
+       {
+        "turn": 1,
+        "turn_id": null,
+        "start": "2026-12-18T09:00:01Z",
+        "end": "2026-12-18T09:00:15Z",
+        "outcome": "ended"
+       }
+      ],
+      "phases": [
+       {
+        "id": "s_np@root:t1:p1",
+        "kind": "other",
+        "turn": 1,
+        "start": "2026-12-18T09:00:03Z",
+        "end": "2026-12-18T09:00:05Z",
+        "count": 2,
+        "evidence": [
+         "flow-no-plan_3",
+         "flow-no-plan_4"
+        ]
+       },
+       {
+        "id": "s_np@root:t1:p2",
+        "kind": "edit",
+        "turn": 1,
+        "start": "2026-12-18T09:00:08Z",
+        "end": "2026-12-18T09:00:08Z",
+        "count": 1,
+        "evidence": [
+         "flow-no-plan_5"
+        ]
+       },
+       {
+        "id": "s_np@root:t1:p3",
+        "kind": "other",
+        "turn": 1,
+        "start": "2026-12-18T09:00:11Z",
+        "end": "2026-12-18T09:00:11Z",
+        "count": 1,
+        "evidence": [
+         "flow-no-plan_6"
+        ]
+       }
+      ]
+     }
+    ],
+    "edges": [
+     {
+      "type": "next",
+      "from": "s_np@root:t1:p1",
+      "to": "s_np@root:t1:p2"
+     },
+     {
+      "type": "next",
+      "from": "s_np@root:t1:p2",
+      "to": "s_np@root:t1:p3"
+     }
+    ]
+   }
+  ]
+ }
+}

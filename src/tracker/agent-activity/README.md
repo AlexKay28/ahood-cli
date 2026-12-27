@@ -1,9 +1,16 @@
 # agent-activity: event contract and projection
 
+> **This is a copy. The canonical source is the web repo** (`lib/agent-activity/` in AlexKay28/ahood), copied at
+> `33c0fc96`. "This repository" below means the web repo. `schema.ts`, `project.ts`, `phases.ts` and `fixtures/` are
+> never changed here first: change them there, copy them, and record the expected output again.
+> `tests/tracker/agent-activity-parity.test.ts` compares this copy with the output the web code gives for every
+> shared fixture. The web-only files named at the end do not exist here.
+
 `schema_version: 1`. Two files and a fixtures folder:
 
 - `schema.ts`: the normalized event union, the closed-object validator (`validateEvent`, `parseEventsJsonl`).
 - `project.ts`: `project(events, options) -> { sessions, graph, totals }`, pure and deterministic.
+- `phases.ts`: `phases(events) -> { version, sessions }`, the Flow (see "Flow" below), pure and deterministic; it imports only `schema.ts` and `project.ts`.
 - `fixtures/*.jsonl`: plain JSONL replayed by `tests/lib/agent-activity-*.test.ts`.
 
 **Copy-to-CLI note.** This folder is written to be copied verbatim into `ahood-cli` (`src/tracker/`): no Next, no Supabase, no `@/` imports, no Node-only APIs, no dependencies. Only the tests touch `node:fs`. The canonical source is this repository until decision D2 (#2135) says otherwise; the CLI copy must pass the same fixtures and produce the same JSON.
@@ -36,9 +43,13 @@ Per (task, `check_key`). The 3rd failure of the same `check_key` in the same tas
 
 Each check attempt is `passed`, `failed` or `unknown` (added after the R0 spike, #2137):
 
-- `tool.failed` is `failed`. So is `tool.completed` with a non-zero `exit_code` (OpenCode reports failing shell commands that way).
-- `tool.completed` with `exit_code: null` is `unknown`, labelled "result not reported" (Codex shell hooks carry no exit code; see #2151). It never counts as a pass, and it neither raises nor clears `likely_blocked`.
+- `tool.failed` is `failed`, with one exception: an explicit `exit_code: null` with `failure_class: "tool_error"` is `unknown` (#2242). A command refused by a sandbox or permission layer arrives that way, and it never ran. Another class (a timeout) or an absent `exit_code` (older trackers) stays `failed`. `tool_counts.failed` counts events, not results, so it still includes the refused call.
+- `failed` is also `tool.completed` with a non-zero `exit_code` (OpenCode reports failing shell commands that way).
+- `tool.completed` with `exit_code: null` is `unknown` (Codex shell hooks carry no exit code; see #2151).
+- `unknown` is labelled "result not reported". It never counts as a pass, and it neither raises nor clears `likely_blocked`.
 - Otherwise `passed`.
+
+A rule change here reaches a stored session's summary, graph and alerts only when new events re-project it; Flow and Insights are computed from the events at read time and change at once. The two can disagree on an old session until it is purged.
 
 Check node labels use `check_label` (closed `CHECK_LABELS` vocabulary, never free text) when sent, else the category.
 
@@ -69,23 +80,55 @@ Reconciliation fixture: parent 0 to 10 min, child 3 to 7, requests of $0.20 and 
 
 Events are sorted by (timestamp, seq, connection_id, event_id) and deduplicated by (`connection_id`, `event_id`) before anything is computed, so delivery order, duplicates and late arrival cannot change the result. `seq` restarts per connection.
 
+## Flow (#2178)
+
+`phases(events)` folds the same sorted, de-duplicated events (`normalizeEvents`) into **phases per agent lane**, one `SessionFlow` per session: the work the Graph does not draw (reads, searches, edits, waits, delegations, compactions, turns), so a session with no plan and no test runs is not empty. `PHASES_VERSION` changes when the meaning of a kind or an id changes. No free text: every string is an opaque id, a timestamp or a member of a closed set.
+
+| Phase | From |
+|---|---|
+| `explore` | `tool.completed`/`tool.failed` of kind `read`, `search`, `web` |
+| `edit` | kind `edit`, `patch`, or category `file_change`; `files_changed` is the sum of what the tracker reported (absent when it reported none) |
+| `verify` | category `test`, `lint`, `build`; `check_id` is the Graph's check node (`S:<task_ref\|_>:<check_key>`, absent without a `check_key`), `results` counts passed, failed and unknown with project.ts's own rule (`toolResult`) |
+| `wait` | `input.requested` to `input.resolved`; with no resolve it ends at the same agent's next event, the rule the session state uses |
+| `delegate` | an instant marker: `agent.started` in the parent's lane (with a `delegates_to` edge to the child's lane `<session>@<agent>`), or an `agent`-kind tool event with no child seen. A child's own `agent` tool event is the same delegation and adds nothing |
+| `compact` | `compaction.started` to `compaction.ended`, or to the next event if it never ends |
+| `other` | anything else, including tool kinds this table does not know |
+
+The kind table is one place, `phaseKindOf` (`CATEGORY_PHASE` first, then `KIND_PHASE`, else `other`), so a new tool kind is one row. Consecutive events of the same kind in one turn are one phase; a Verify merges only with the same check, so a different check is a different phase. A phase never spans two turns: `turn.started`, `turn.ended`, `turn.failed`, `turn.interrupted` and `session.ended` close it. Each lane carries its `turns` (ordinal, outcome).
+
+**Ids and openness.** Phase ids are structural, `<session>@<agent|root>:t<turn ordinal>:p<k>` (turn 0 is before the first `turn.started`; k counts the lane's phases in that turn). Only the newest phase of a lane is open (`end: null`); a closed phase never changes when later events arrive, which `tests/lib/agent-activity-phases.test.ts` checks on every prefix of every fixture. A run ends at its last event, a wait or compaction at the event that closes it. Delegate markers are instants. `evidence` holds at most 50 event ids per phase (`count` stays exact).
+
+**Loops.** Within a turn, Edit then a failed Verify then Edit then the same Verify counts a retry round: the later Verify phase carries `loop_count` (1, 2, ...) and the earlier ones none. It is fixed when the phase opens.
+
+Edges: `next` (a lane's consecutive phases) and `delegates_to`; nothing else.
+
+**How it reaches the client.** `GET .../sessions/[id]/graph` returns `phases` (the lane's `SessionFlow`, or null) beside `nodes`. The snapshot path already reads every stored event of the session (`listSessionEvents`, bounded by the ingest's per-session cap) to build the evidence records, so Flow is one more linear fold over that array at read time: no new query, no new table and no migration, and nothing to keep in step with `agent_session_graphs`. The cost is one extra O(n) pass (plus the sort `normalizeEvents` does) on a request that already does the same for the evidence; if that ever shows in the route's timing, the next step is to store `phases` next to the graph at ingest and bump `PHASES_VERSION` to re-fold. The demo builds it the same way from its events (`buildSessionViews`).
+
+The adapters only emit `tool.*` for the kinds they map (CLI finding on #2178): until a tracker sends `read`, `search`, `web` and `agent` tool events, Explore stays empty for that harness and Other holds what arrives as `other`.
+
 ## The read side (#2144, #2145)
 
 Stored rows are the source: `agent_sessions.summary` is the projection's `SessionSummary` as of the last upload, `agent_session_graphs.graph` its nodes and edges, `agent_overlays` the user's marks (kept apart, never read by `project()`). The routes, all session-only, 404 outside the cohort or with `AGENT_ACTIVITY_UI_ENABLED` off, and limited per instance (`gate.ts`):
 
 | Route | Answers |
 |---|---|
-| `GET /api/v1/activity/live[?after=]` | The caller's sessions (state evaluated at the server's `now`), freshness per connection, `ids` still in the window and a cursor. With `after`, only sessions written since (5 s overlap, see `DELTA_OVERLAP_MS`). |
-| `GET /api/v1/activity/sessions/[id]/graph` | Snapshot: summary, nodes, edges, evidence records, overlays, `revision`. `[id]` is the session's own uuid. |
+| `GET /api/v1/activity/live[?after=]` | The caller's sessions (state evaluated at the server's `now`), freshness per connection, `ids` still in the window, a cursor and `older` (see next row). With `after`, only sessions written since (5 s overlap, see `DELTA_OVERLAP_MS`). |
+| `GET /api/v1/activity/sessions?before=<cursor>` | #2166: one page (50) of sessions older than the 50-session window, newest first, and `next`. The cursor is an opaque `(last_event_at, id)` keyset position, minted as `older` by `/live` and as `next` by the previous page; ties on `last_event_at` break by `id`. A missing or foreign cursor is 400 `invalid_cursor`. The Sessions table appends these pages ("Load more") and never re-polls them. |
+| `GET /api/v1/activity/sessions/[id]/graph` | Snapshot: summary, nodes, edges, evidence records, `phases` (Flow), overlays, `revision`. `[id]` is the session's own uuid. |
 | `GET .../changes?after=<revision>` | `{ revision, changed, reload }`. Any movement is `reload: true`: the server holds snapshots, not deltas. |
 | `PATCH .../labels` | `{ node_id, label?, intentional?, expected_version }`. Stale `expected_version` (the overlay's own `version`, null for none) is a 409 with the current overlay. |
+| `PUT /api/v1/activity/projects/[projectId]/name` | `{ name: string \| null }` (#2168): the owner's name for a project, 1 to 60 characters after trimming, no control characters (`project-names.ts`); null or empty clears it. A project the caller has no session or connection in is a 404. Last write wins; the project's sessions are touched (`updated_at` only) so the next delta carries the name. |
 
 `live-state.ts` is the client-safe half: `stateAt()` moves a stored state down by silence (running, quiet, stale, ended_inferred; never up), poll cadence (2.5 s while any session is live, 20 s idle, 60 s cap on backoff) and `describeLiveStatus()`, which tells nothing attached, paused, quiet, tracker silent and updates delayed apart.
 
+## Project names (#2168)
+
+The Project column, the session page and Insights show `project_name ?? alias` (`projectLabel` in `components/agent-activity/view-model.ts`; the alias is `project-<id>`). The name is typed on ahood and stored in `agent_project_names` (0235), keyed by (owner, project); the tracker never sends one and the ingest never reads it. `GET /live` and `GET .../graph` carry `project_name` (nullable) per session, `GET /insights` a `project_names` map. Names are deleted with the activity and with the account, and are **not** purged at 30 days: a name is account configuration, not session data. `project-names.ts` is the client-safe rule, `rename-project.ts` the server reads and the write.
+
 ## Insights (#2149)
 
-`insights/` holds three deterministic, versioned detectors (`repeated-failure.ts`, `cost-concentration.ts`, `missing-verification.ts`: no model call, no clock read) over the caller's stored sessions, the card model (`types.ts`), and the feedback rules (`feedback.ts`: a mark is per project, detector, detector version and finding key, and hides a card only while its `evidence_digest` is unchanged). Each detector states its rule, version, minimum data and suppressions in its header, and has a match fixture and an intentional counterexample under `insights/fixtures/`. `load.ts` / `queries.ts` / `params.ts` are the web side: `GET /api/v1/activity/insights?from&to&project&include_hidden` (at most 40 sessions and 50,000 events read per request, the answer says how many were skipped) and `POST .../insights/feedback`, behind the same switch, cohort and per-instance limit as the Live routes (`gate.ts`, buckets `insights` and `feedback`). Marks live in `agent_insight_feedback` (0233), are deleted with the activity and the account, and are purged by `purgeAgentActivityBefore`. Raising a detector's version starts its feedback afresh.
+`insights/` holds three deterministic, versioned detectors (`repeated-failure.ts`, `cost-concentration.ts`, `missing-verification.ts`: no model call, no clock read) over the caller's stored sessions, the card model (`types.ts`), and the feedback rules (`feedback.ts`: a mark is per project, detector, detector version and finding key, and hides a card only while its `evidence_digest` is unchanged). Each detector states its rule, version, minimum data and suppressions in its header, and has a match fixture and an intentional counterexample under `insights/fixtures/`. `load.ts` / `queries.ts` / `params.ts` are the web side: `GET /api/v1/activity/insights?from&to&project&include_hidden` (at most 40 sessions and 50,000 events read per request, the answer says how many were skipped) and `POST .../insights/feedback`, behind the same switch, cohort and per-instance limit as the Live routes (`gate.ts`, buckets `insights` and `feedback`). Marks live in `agent_insight_feedback` (0233), are deleted with the activity and the account or when you clear them, and are **not** purged by age (0241, #2162): a mark holds no session content. An account keeps at most `INSIGHT_FEEDBACK_MAX_ROWS` (2,000): a new mark past that evicts the oldest by `updated_at`, after the write and without a lock, so a mark is never refused; the read pages through all of them within PostgREST's 1,000-row limit. Raising a detector's version starts its feedback afresh, so cards hidden on the old version return (by design). `missing_verification` needs an observed `session.started`; the purge deletes events by age, so it falls back to the stored `started_at` for sessions older than the retention (#2154). A re-projection never moves the stored `started_at` forward (#2241), so it survives the purge of its events until the whole session row is purged.
 
 ## Web-only files (not part of the copied contract)
 
-`schema.ts`, `project.ts` and `fixtures/` are the contract the CLI copies. Everything else in this folder is the web side of the pipeline (#2142) and is never copied: `index.ts` (client-safe barrel), `server.ts` (server-only barrel), `validation.ts` (batch envelope, per-record reason codes), `mutations.ts` (the ingest, `POST /api/v1/activity/batches`), `queries.ts` (database reads and the purge helper), `cohort.ts` (who sees Live), `retention.ts` (the 30-day window), `live-state.ts` (client-safe Live logic and wire types), `read.ts` / `overlays.ts` / `gate.ts` (the Live read API, overlay writes, switch + cohort + per-instance limit), `paths.ts`, `insights/` (see above). `seq` starts at 1 per connection; the upload response's `cursor` is the highest N with seq 1..N all stored.
+`schema.ts`, `project.ts`, `phases.ts` and `fixtures/` are the contract the CLI copies. Everything else in this folder is the web side of the pipeline (#2142) and is never copied: `index.ts` (client-safe barrel), `server.ts` (server-only barrel), `validation.ts` (batch envelope, per-record reason codes), `mutations.ts` (the ingest, `POST /api/v1/activity/batches`), `queries.ts` (database reads and the purge helper), `cohort.ts` (who sees Live), `retention.ts` (the 30-day window), `live-state.ts` (client-safe Live logic and wire types), `read.ts` / `overlays.ts` / `gate.ts` (the Live read API, overlay writes, switch + cohort + per-instance limit), `project-names.ts` / `rename-project.ts` (project names, see above), `paths.ts`, `insights/` (see above). `seq` starts at 1 per connection; the upload response's `cursor` is the highest N with seq 1..N all stored.
