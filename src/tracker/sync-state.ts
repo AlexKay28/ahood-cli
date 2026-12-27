@@ -1,9 +1,9 @@
-import { chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { join } from "node:path";
 import { withLock, writeJsonFileAtomic } from "../lockfile.js";
 import type { Harness } from "./agent-activity/schema.js";
-import { ensureDir, FILE_MODE, inflightFile, queueDir, syncStateFile } from "./paths.js";
+import { deleteInside, ensureDir, FILE_MODE, inflightFile, queueDir, syncStateFile } from "./paths.js";
 import type { Cursor } from "./queue.js";
 
 // Upload progress of one project (ahood#2143): everything the uploader must remember across a crash, in two
@@ -151,7 +151,7 @@ export function writeInflight(projectId: string, batch: InflightBatch): void {
 }
 
 export function clearInflight(projectId: string): void {
-  rmSync(inflightFile(projectId), { force: true });
+  deleteInside(queueDir(projectId), inflightFile(projectId));
 }
 
 /**

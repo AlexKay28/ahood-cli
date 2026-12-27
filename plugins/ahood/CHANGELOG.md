@@ -24,6 +24,9 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 - `ahood track disable --delete-data` deletes everything recorded for the project on this machine, as the
   consent text says, and not only its queue: also upload state, what the hooks remember of its sessions,
   and the note of its folder. A hook or an upload running at that moment does not write it back.
+  If something cannot be deleted, the command says so and a second run finishes the job.
+- Activity tracking: a project id in `consent.json` that ahood did not make is refused, and nothing is read,
+  written or deleted under it. An edited id such as `../..` could name a folder outside the tracker's.
 
 ## 1.0.3
 

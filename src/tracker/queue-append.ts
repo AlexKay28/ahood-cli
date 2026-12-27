@@ -7,13 +7,12 @@ import {
   readSync,
   readdirSync,
   readFileSync,
-  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
-import { join } from "node:path";
-import { ensureDir, FILE_MODE, queueDir } from "./paths.js";
+import { dirname, join } from "node:path";
+import { deleteInside, ensureDir, FILE_MODE, queueDir } from "./paths.js";
 import { admitEvent, type DropReason } from "./redact.js";
 
 // The WRITE half of the local event queue (ahood#2139): everything an adapter needs to put one validated event
@@ -163,12 +162,10 @@ export function appendEventWith(projectId: string, raw: unknown, now: Date, lock
   return { status: "queued", bytes };
 }
 
-/** Deletes one project's queue folder and nothing else. Retries when another process puts a file in it meanwhile. */
+/** Deletes one project's queue folder and nothing else. */
 export function deleteQueue(projectId: string): boolean {
   const dir = queueDir(projectId);
-  if (!existsSync(dir)) return false;
-  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
-  return true;
+  return deleteInside(dirname(dir), dir);
 }
 
 // --- caps ---------------------------------------------------------------------------

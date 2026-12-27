@@ -86,7 +86,7 @@ function mutate(change: (projects: ProjectConsent[]) => ProjectConsent[]): void 
     if (current.unreadable) {
       throw new Error(`The tracker consent file ${path} is unreadable. Fix or remove it, then try again; nothing was changed.`);
     }
-    const file: ConsentFile = { version: 1, projects: change(current.projects) };
+    const file: ConsentFile = { version: 1, projects: [...change(current.projects), ...current.invalid] };
     writeJsonFileAtomic(path, file, FILE_MODE);
   });
 }
@@ -112,7 +112,7 @@ export function enableProject(root: string): EnableResult {
       return projects;
     }
     const consent: ProjectConsent = {
-      project_id: existing?.project_id ?? newProjectId(),
+      project_id: existing && !existing.deleting ? existing.project_id : newProjectId(),
       root,
       mode: "local",
       enabled: true,
@@ -193,6 +193,25 @@ export function disableProject(root: string, keepRecord: boolean): ProjectConsen
       : projects.filter((p) => p.root !== root),
   );
   return before;
+}
+
+/** Turns tracking off for `root` and marks its record: from here on nobody keeps anything for it (projectForgotten). */
+export function markDeleting(root: string): void {
+  mutate((projects) =>
+    projects.map((p) => (p.root === root ? { ...withoutSync(p), mode: "local" as const, enabled: false, paused: false, paused_at: null, disabled_at: p.disabled_at ?? now(), updated_at: now(), deleting: true as const } : p)),
+  );
+}
+
+/** Refuses to act on a project whose record has no valid id: nothing can be said to belong to it. */
+export function assertConsentUsable(cwd: string = process.cwd()): void {
+  const { projects, invalid } = readConsent();
+  if (invalid.length === 0) return;
+  const root = consentRootWith(cwd, (r) => [...projects, ...invalid].find((p) => p.root === r));
+  const bad = invalid.find((p) => p.root === root);
+  if (!bad) return;
+  throw new Error(
+    `The record of this project in ${consentFile()} has the id ${JSON.stringify(bad.project_id).slice(0, 100)}, which is not a project id ahood made. Correct it or remove the record, then try again; nothing was changed or deleted.`,
+  );
 }
 
 // --- the device secret ------------------------------------------------------

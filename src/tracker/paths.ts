@@ -1,6 +1,6 @@
-import { chmodSync, existsSync, mkdirSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 
 // The one state home for the local tracker (ahood#2139): everything the
 // tracker keeps -- consent, the device secret, queued events -- lives under
@@ -28,11 +28,37 @@ export function trackerHome(env: NodeJS.ProcessEnv = process.env): string {
 
 export const consentFile = () => join(trackerHome(), "consent.json");
 export const secretFile = () => join(trackerHome(), "device.key");
+
+/** The form of every project id `enable` ever made. */
+export const isProjectId = (v: unknown): v is string => typeof v === "string" && /^prj_[0-9a-f]{24}$/.test(v) && v.length === 28;
+
+/**
+ * The one place a project id becomes part of a path. Ids are read back from consent.json, a file anyone may edit, and
+ * they name what is deleted: `../..` must never get this far.
+ */
+function pathOfProject(folder: "queue" | "connections", projectId: string, extension = ""): string {
+  if (!isProjectId(projectId)) throw new Error(`${JSON.stringify(projectId)} is not a project id.`);
+  return join(trackerHome(), folder, projectId + extension);
+}
+
+/**
+ * Deletes `path`, which must be directly inside `folder`, links resolved. Everything the tracker deletes under a name
+ * that was read from a file goes through here. Whether there was anything; throws when it could not be deleted.
+ */
+export function deleteInside(folder: string, path: string): boolean {
+  if (dirname(resolve(path)) !== resolve(folder)) throw new Error(`${path} is outside ${folder}, so it was not deleted.`);
+  if (!existsSync(path)) return false;
+  if (realpathSync(path) !== join(realpathSync(folder), basename(path))) throw new Error(`${path} leads outside ${folder}, so it was not deleted.`);
+  // Retries when another process puts a file in a folder meanwhile.
+  rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+  return true;
+}
+
 /** Queue folder of one project: segments, cursor and drop counters. */
-export const queueDir = (projectId: string) => join(trackerHome(), "queue", projectId);
+export const queueDir = (projectId: string) => pathOfProject("queue", projectId);
 
 /** Where one project's upload credential lives: the tracker token, separate from `credentials.json`. */
-export const connectionFile = (projectId: string) => join(trackerHome(), "connections", `${projectId}.json`);
+export const connectionFile = (projectId: string) => pathOfProject("connections", projectId, ".json");
 /** Upload progress of one project (connection ids, seq counters, last contact), next to its queue. */
 export const syncStateFile = (projectId: string) => join(queueDir(projectId), "sync.json");
 /** The batch that was built (seq assigned) and not yet acknowledged. A resend sends exactly these bytes. */

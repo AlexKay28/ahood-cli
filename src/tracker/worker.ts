@@ -262,8 +262,9 @@ export async function runWorker(options: WorkerOptions = {}): Promise<WorkerExit
           // A local failure on one project (a full disk, a file another process held) must not stop the others;
           // it is retried on the next pass, and the worker counts it as busy so it does not idle out mid-problem.
           busy = true;
+        } finally {
+          dropForgotten(project.project_id); // deleted while an upload was on its way
         }
-        dropForgotten(project.project_id); // deleted while an upload was on its way
       }
       options.onPass?.();
       if (busy) lastBusyAt = now().getTime();

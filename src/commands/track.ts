@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { confirm, isInteractive } from "../confirm.js";
 import { parseArgs } from "../flags.js";
 import { trackUsage } from "../help.js";
@@ -5,11 +6,13 @@ import { printJson } from "../json-output.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
 import {
+  assertConsentUsable,
   CONSENT_TEXT,
   CONSENT_VERSION,
   consentFor,
   disableProject,
   enableProject,
+  markDeleting,
   readConsent,
   resolveConsentRoot,
   resolveProjectRoot,
@@ -17,8 +20,8 @@ import {
   type ProjectConsent,
 } from "../tracker/consent.js";
 import { deleteConnection } from "../tracker/connection.js";
-import { trackerHome } from "../tracker/paths.js";
-import { deleteProjectData } from "../tracker/project-data.js";
+import { connectionFile, trackerHome } from "../tracker/paths.js";
+import { forgetProject } from "../tracker/project-data.js";
 import { clearSkippedRoot, describeNotTracked, notTrackedRoots, type SkippedRoot } from "../tracker/skipped.js";
 import { discardPending, queueStats, readDropped, readEvents } from "../tracker/queue.js";
 import { abandonInflight } from "../tracker/sync-state.js";
@@ -83,7 +86,7 @@ export function trackStatus(root: string = resolveConsentRoot()): TrackStatus {
     capture: enabled ? inspectCaptures(root) : [],
     sync: consent ? syncStatus(consent) : null,
     state_home: trackerHome(),
-    consent_file_unreadable: read.unreadable,
+    consent_file_unreadable: read.unreadable || read.invalid.length > 0,
     not_tracked: notTrackedRoots(),
   };
 }
@@ -163,6 +166,7 @@ async function enable(args: string[]): Promise<void> {
     });
     return;
   }
+  if (existing?.deleting) forgetProject(root, existing.project_id); // a deletion that failed comes first
   if (!p.has("--consent")) {
     if (json || !isInteractive()) {
       throw new UsageError(
@@ -289,15 +293,15 @@ function disable(args: string[]): void {
   // Syncing ends first and completely: the upload credential is deleted from this machine and a worker that has
   // nothing left to sync is told to stop. The recorded data is a separate choice (--delete-data).
   const wasSync = before.mode === "sync";
-  const keep = hasData && !wipe;
-  disableProject(root, keep);
-  const tokenDeleted = deleteConnection(before.project_id);
-  if (wasSync) abandonInflight(before.project_id);
+  // Without a record nothing could reach what is left, so when nothing is queued the rest goes too.
+  const keep = hasData && !wipe && !before.deleting;
+  if (keep) disableProject(root, true);
+  else markDeleting(root);
+  const tokenDeleted = keep ? deleteConnection(before.project_id) : existsSync(connectionFile(before.project_id)); // forgetProject deletes it
+  if (wasSync && keep) abandonInflight(before.project_id);
   const workerStopped = syncProjects().length === 0 ? stopWorker() : false;
-  // Without a record nothing could reach what is left, so then it goes too, also when nothing was queued. After the
-  // record: whoever is still writing sees that it is gone (project-data.ts).
-  const removed = keep ? false : deleteProjectData(before.project_id);
   if (wipe) clearSkippedRoot(root);
+  const removed = keep ? false : forgetProject(root, before.project_id);
   const deleted = wipe && (removed || tokenDeleted);
   out(
     p.has("--json"),
@@ -323,6 +327,7 @@ export async function track(args: string[]): Promise<void> {
     return statusVerb(p.has("--json"));
   }
   if (!isVerb(first)) throw new UsageError(`Unknown track command: ${first}\n${trackUsage()}`);
+  if (first !== "status" && first !== "preview") assertConsentUsable();
   switch (first) {
     case "status": {
       const p = parseArgs(rest, { usage: trackUsage("status"), booleans: ["--json"], max: 0 });
