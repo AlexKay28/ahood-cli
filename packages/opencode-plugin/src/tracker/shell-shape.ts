@@ -17,9 +17,11 @@ export type Word = {
   subs: ShellList[];
 };
 export type Command = {
-  /** The words of a simple command, redirects left out. Empty for a group. */
+  /** The words of a simple command, redirects left out. Empty for a group and for a line of redirects only. */
   words: Word[];
   group: { kind: "subshell" | "brace"; list: ShellList } | null;
+  /** Text the shell expands for this command outside its words: redirect targets, heredoc bodies, `[[ ... ]]`, `(( ... ))`. */
+  beside: string[];
   /** Part of an if/for/while/case: it may run never, once or many times. */
   compound: boolean;
 };
@@ -41,7 +43,7 @@ const TEST_END = /[\s\S]*?\s\]\](?=[\s;&|)]|$)/y;
 class Parser {
   private i = 0;
   private broken = false;
-  private heredocs: { end: string; tabs: boolean }[] = [];
+  private heredocs: { end: string; tabs: boolean; quoted: boolean; beside: string[] }[] = [];
   constructor(
     private readonly src: string,
     private depth: number,
@@ -131,15 +133,18 @@ class Parser {
           break;
         } else this.broken = true;
       } else if (wantCommand && c === "(") {
-        this.i++;
+        const from = this.i++;
         const list = this.list(")");
-        add({ words: [], group: { kind: "subshell", list }, compound: nesting > 0 });
-        this.tail();
+        // `((rc=0))` is read as a subshell in a subshell, which loses what follows a `<` or `>` in it.
+        const beside = next === "(" ? [`$${this.src.slice(from, this.i)}`] : [];
+        add({ words: [], group: { kind: "subshell", list }, compound: nesting > 0, beside });
+        this.tail(beside);
       } else if (wantCommand && c === "{" && /\s/.test(next ?? "")) {
         this.i++;
         const list = this.list("}");
-        add({ words: [], group: { kind: "brace", list }, compound: nesting > 0 });
-        this.tail();
+        const beside: string[] = [];
+        add({ words: [], group: { kind: "brace", list }, compound: nesting > 0, beside });
+        this.tail(beside);
       } else if (wantCommand && c === "}") {
         this.i++;
         if (end === "}") {
@@ -153,8 +158,9 @@ class Parser {
       } else if (wantCommand && (closer = this.match(CLOSER)) !== null) {
         if (closer === "esac") cases = Math.max(0, cases - 1);
         nesting = Math.max(0, nesting - 1);
-        add({ words: [], group: null, compound: true });
-        this.tail();
+        const beside: string[] = [];
+        add({ words: [], group: null, compound: true, beside });
+        this.tail(beside);
       } else {
         const start = this.i;
         const keyword = wantCommand ? this.match(KEYWORD) : null;
@@ -164,13 +170,16 @@ class Parser {
           // `for x in ...` and `case x in` have a header of plain words; the others are followed by a command.
           if (["for", "select", "case"].includes(keyword)) {
             this.i = start;
-            add({ words: this.words(), group: null, compound: true });
+            const beside: string[] = [];
+            add({ words: this.words(beside), group: null, compound: true, beside });
           }
           continue;
         }
-        const words = this.words();
-        if (words.length > 0) add({ words, group: null, compound: nesting > 0 });
-        if (this.i === start) {
+        const beside: string[] = [];
+        const words = this.words(beside);
+        // Without words it is redirects only (`check; > log`), a command that succeeds.
+        if (this.i > start) add({ words, group: null, compound: nesting > 0, beside });
+        else {
           this.i++;
           this.broken = true;
         }
@@ -183,11 +192,11 @@ class Parser {
   }
 
   /** What may follow a group or a closing keyword: redirects only. */
-  private tail(): void {
-    if (this.words().length > 0) this.broken = true;
+  private tail(beside: string[]): void {
+    if (this.words(beside).length > 0) this.broken = true;
   }
 
-  private words(): Word[] {
+  private words(beside: string[]): Word[] {
     const words: Word[] = [];
     while (true) {
       this.match(BLANK);
@@ -203,8 +212,12 @@ class Parser {
       const redirect = this.match(REDIRECT);
       if (redirect !== null) {
         this.match(BLANK);
+        const from = this.i;
         const target = this.word();
-        if (/<<-?$/.test(redirect) && target) this.heredocs.push({ end: target.text, tabs: redirect.endsWith("-") });
+        if (!target) continue;
+        // In a heredoc whose end is written with quotes nothing is expanded.
+        if (/(?:^|[^<])<<-?$/.test(redirect)) this.heredocs.push({ end: target.text, tabs: redirect.endsWith("-"), quoted: /['"\\]/.test(this.src.slice(from, this.i)), beside });
+        else beside.push(target.text);
         continue;
       }
       const word = this.word();
@@ -214,9 +227,12 @@ class Parser {
         continue;
       }
       words.push(word);
-      if (words.length === 1 && word.text === "[[" && this.match(TEST_END) === null) {
-        this.broken = true;
-        this.i = this.src.length;
+      if (words.length === 1 && word.text === "[[") {
+        const test = this.match(TEST_END);
+        if (test === null) {
+          this.broken = true;
+          this.i = this.src.length;
+        } else beside.push(`$((${test}))`); // `-eq` and the like evaluate their operands as arithmetic
       }
     }
   }
@@ -233,7 +249,8 @@ class Parser {
           word.text += this.src[this.i + 1] ?? "";
           this.i += 2;
         }
-      } else if (c === "$") this.dollar(word);
+      } else if (c === "$" && this.src[this.i + 1] === "'") this.ansi(word);
+      else if (c === "$") this.dollar(word);
       else if (c === "`") this.backtick(word);
       else if ((c === "<" || c === ">") && this.src[this.i + 1] === "(" && this.i === start) {
         this.i += 2;
@@ -242,8 +259,9 @@ class Parser {
       } else if (c === "(" && this.i > start) {
         // `a=(1 2)` is an array; `f()` and an extended glob are not followed.
         if (!/=$/.test(word.text)) this.broken = true;
+        const from = this.i;
         this.balanced("(", ")");
-        word.text += "()";
+        word.text += this.src.slice(from, this.i);
       } else if (/[\s;&|()<>]/.test(c)) break;
       else {
         word.text += c;
@@ -258,6 +276,18 @@ class Parser {
     if (close === -1) this.broken = true;
     const to = close === -1 ? this.src.length : close;
     word.text += this.src.slice(this.i + 1, to);
+    this.i = to + 1;
+  }
+
+  /** `$'...'`, where a backslash escapes the next character, the quote too. The escapes are not decoded. */
+  private ansi(word: Word): void {
+    const from = this.i + 2;
+    let to = from;
+    while (to < this.src.length && this.src[to] !== "'") to += this.src[to] === "\\" ? 2 : 1;
+    if (to >= this.src.length) this.broken = true;
+    const inner = this.src.slice(from, to);
+    if (/\\[^nrt'"]/.test(inner)) word.dynamic = true; // it may stand for any character
+    word.text += `$${inner}`;
     this.i = to + 1;
   }
 
@@ -295,10 +325,11 @@ class Parser {
       this.i += 2;
       word.subs.push(this.list(")"));
       word.text += "$()";
-    } else if (next === "{") {
+    } else if (next === "{" || next === "[") {
       word.dynamic = true;
       const from = this.i++;
-      this.balanced("{", "}");
+      if (next === "{") this.balanced("{", "}");
+      else this.balanced("[", "]"); // `$[1 + 1]`, the old form of `$((1 + 1))`
       word.text += this.src.slice(from, this.i);
     } else {
       this.i++;
@@ -320,7 +351,7 @@ class Parser {
   }
 
   /** Skips from an opening bracket to the one that closes it, quotes respected. */
-  private balanced(open: string, close: string): void {
+  private balanced(open: "(" | "{" | "[", close: ")" | "}" | "]"): void {
     let level = 0;
     const scratch: Word = { text: "", dynamic: false, subs: [] };
     while (this.i < this.src.length) {
@@ -341,7 +372,8 @@ class Parser {
   }
 
   private skipHeredocs(): void {
-    for (const { end, tabs } of this.heredocs.splice(0)) {
+    for (const { end, tabs, quoted, beside } of this.heredocs.splice(0)) {
+      const from = this.i;
       let found = false;
       while (this.i < this.src.length && !found) {
         const nl = this.src.indexOf("\n", this.i);
@@ -351,6 +383,7 @@ class Parser {
         this.i = nl === -1 ? to : to + 1;
       }
       if (!found) this.broken = true;
+      if (!quoted) beside.push(this.src.slice(from, this.i));
     }
   }
 }
@@ -389,11 +422,23 @@ function* commandsOf(items: Item[]): Generator<Command> {
       }
 }
 
-/** `exit`, `return` and `trap` can end the shell with a code of their own; `exit 1` cannot make a failure look like a pass. */
-const mayEndWithZero = (c: Command): boolean => {
-  const [name, code] = textOf(c);
-  return name === "trap" || ((name === "exit" || name === "return") && !isNonZero(code));
-};
+/** The words of a command without what may stand before a builtin: `X=1 exit`, `$unset exit`, `builtin exit`, `command -p exec x`. */
+function builtinCall(c: Command): string[] {
+  const words = textOf(c);
+  let i = 0;
+  while (i < words.length && /^(?:[A-Za-z_]\w*\+?=.*|\$.*|command|builtin|time|-p)$/s.test(words[i])) i++;
+  return words.slice(i);
+}
+
+/**
+ * Commands after which the rest of the line may not run, although the shell ends with 0: `exit`, `return`, `trap`,
+ * `exec cmd` and `set -n`. `exit 1` cannot make a failure look like a pass, and `exec > log` only redirects.
+ */
+function mayEndWithZero(c: Command): boolean {
+  const [name, ...args] = builtinCall(c);
+  if (name === "exit" || name === "return") return !isNonZero(args[0]);
+  return name === "trap" || (name === "exec" && args.length > 0) || (name === "set" && args.some((a) => /^-[A-Za-z]*n|^noexec$/.test(a)));
+}
 
 function applySet(c: Command, options: Options, certain: boolean): void {
   const args = textOf(c);
@@ -416,19 +461,65 @@ function applySet(c: Command, options: Options, certain: boolean): void {
 /** Commands that can change any variable of the shell they run in. */
 const RUNS_ANYTHING: ReadonlySet<string> = new Set(["eval", "source", "."]);
 
+/** Builtins that also take a variable's name attached to a flag (`printf -vrc 0`) or in braces (`export {rc,x}=0`). */
+const NAMES_VARIABLES: ReadonlySet<string> = new Set(["printf", "read", "wait", "mapfile", "readarray", "export", "declare", "typeset", "local", "readonly", "unset"]);
+/** Variables the shell itself writes: a status saved in one does not stay there. */
+const SHELL_WRITES = /^(?:_|RANDOM|SRANDOM|SECONDS|LINENO|BASH\w*|EPOCH\w*|PIPESTATUS|REPLY|OPT\w+)$/;
+
+/** Where an expansion that evaluates arithmetic starts: `$((`, `$[`, and `${x[...` or `${x:offset` (not `${x:-...}`). */
+const ARITHMETIC = /\$(?:\(\(|\[|\{[#!]?(?:\w+|[@*#?!$-])(?:\[|:(?![-=?+])))/g;
+
+/** The parts of a text that the shell evaluates as arithmetic, where `rc=0` assigns. */
+function arithmeticIn(text: string): string {
+  let out = "";
+  ARITHMETIC.lastIndex = 0;
+  for (let m = ARITHMETIC.exec(text); m !== null; m = ARITHMETIC.exec(text)) {
+    const open = text[m.index + 1];
+    const close = open === "(" ? ")" : open === "[" ? "]" : "}";
+    let to = m.index + 1;
+    for (let level = 0; to < text.length; to++) {
+      if (text[to] === open) level++;
+      else if (text[to] === close && --level === 0) break;
+    }
+    const part = text.slice(m.index, to);
+    // With a quote in it, the bracket found may not be the one that closes it: take the rest.
+    if (to >= text.length || /['"`\\]/.test(part)) return out + text.slice(m.index);
+    out += `${part}\n`;
+    ARITHMETIC.lastIndex = to;
+  }
+  return out;
+}
+
+/** Whether `printf` may write a variable through `%n`: any argument may name it, so only the format is asked. */
+function printfWrites(format: Word | undefined, args: Word[], name: string): boolean {
+  if (format === undefined || args.length === 0) return false;
+  if (/%[^A-Za-z%\\]*[hlLjzt]*n/.test(format.text.replace(/%%/g, ""))) return true;
+  // `$f` may hold a `%n`; `printf "$fmt" "rc=$rc"` names no variable.
+  return format.dynamic && args.some((a) => a.text === name || a.text.startsWith(`${name}[`));
+}
+
 /**
  * Whether a command may change the variable: it names it without a `$` (`rc=0`, `rc+=1`, `((rc=0))`, `read rc`), and a
  * mere mention counts too. Except in what `echo` and `printf` print (`echo "rc $rc"`): there only an expansion that
- * assigns counts, or `printf -v` and `%n`, or a word with a substitution in it, which is not looked into.
+ * assigns counts, or a word with a substitution in it, which is not looked into.
  */
 function changerOf(name: string): (c: Command) => boolean {
   const named = new RegExp(`(^|[^$\\w{])${name}(?!\\w)`);
-  const assigned = new RegExp(`\\$\\{${name}:?=`);
-  const arithmetic = /\$(?:\(\(|\[)[\s\S]*/;
+  const attached = new RegExp(`^-\\w*${name}(?!\\w)|(^|[^$])\\{${name}(?!\\w)`);
+  const assigned = new RegExp(`\\$\\{${name}:{0,2}=`); // `::=` is zsh
+  const evaluated = (text: string) => assigned.test(text) || named.test(arithmeticIn(text));
   return (c) => {
-    const [command, ...rest] = textOf(c);
-    const prints = command === "echo" || (command === "printf" && !rest[0]?.startsWith("-") && !rest.some((a) => /%[-+ #0-9.*]*n/.test(a)));
-    return c.words.some((w) => assigned.test(w.text) || named.test(prints && w.subs.length === 0 ? (arithmetic.exec(w.text)?.[0] ?? "") : w.text));
+    if (c.beside.some(evaluated) || c.words.some((w) => evaluated(w.text))) return true;
+    const command = builtinCall(c)[0];
+    if (NAMES_VARIABLES.has(command) && c.words.some((w) => attached.test(w.text))) return true;
+    if (command === "echo" || command === "printf") {
+      if (c.words.some((w) => w.subs.length > 0 && named.test(w.text))) return true;
+      if (command === "echo") return false;
+      const args = c.words.slice(c.words.findIndex((w) => w.text === "printf") + 1);
+      if (args[0]?.text === "--") args.shift();
+      if (!args[0]?.text.startsWith("-v")) return printfWrites(args[0], args.slice(1), name);
+    }
+    return c.words.some((w) => named.test(w.text));
   };
 }
 
@@ -440,8 +531,9 @@ function handsBack(items: Item[], from: number, source: string): boolean {
   if (isExit(first, source)) return true;
   if (source === "$?" && first.words.length === 1 && first.words[0].text === "exit") return true;
   const m = first.words.length === 1 && first.words[0].dynamic ? /^([A-Za-z_]\w*)=(.*)$/.exec(first.words[0].text) : null;
-  if (!m || m[2] !== source) return false;
+  if (!m || m[2] !== source || SHELL_WRITES.test(m[1])) return false;
   const changes = changerOf(m[1]);
+  if (changes({ ...first, words: [] })) return false; // `rc=$? <<< $((rc=0))`
   for (const item of items.slice(from + 1)) {
     const c = only(item);
     if (c && (isExit(c, `$${m[1]}`) || isExit(c, `\${${m[1]}}`))) return true;

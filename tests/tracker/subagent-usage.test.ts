@@ -165,6 +165,44 @@ describe("nothing is counted twice", () => {
     expect(ids()).toEqual(["msg_4"]);
   });
 
+  it("a file that was rewritten longer than before counts each request once (ahood-cli#328)", () => {
+    const at = (s: string) => ({ timestamp: `2026-12-15T15:26:${s}Z` });
+    const [one, two] = [rec("msg_1", 5, at("01.000")), rec("msg_2", 6, at("02.000"))];
+    const note = `${JSON.stringify({ type: "user", isSidechain: true, message: { content: "x".repeat(5000) } })}\n`;
+    const { main, file } = session(one + two);
+    let state = newSessionState(ctx.now);
+    const over = { transcript_path: main, agent_transcript_path: file };
+    const ids = () => requests(stop(state, "a1", over)).map((e) => e.request_id);
+    expect(ids()).toEqual(["msg_1", "msg_2"]);
+    state = JSON.parse(JSON.stringify(state));
+    writeFileSync(file, note + one + two + rec("msg_3", 7, at("03.000"))); // everything moved past the cursor
+    expect(ids()).toEqual(["msg_3"]);
+    appendFileSync(file, rec("msg_4", 8, at("04.000")));
+    expect(ids()).toEqual(["msg_4"]);
+  });
+
+  it("a file rewritten longer whose requests have no time counts only what is appended after that", () => {
+    const untimed = (id: string) => rec(id, 5, { timestamp: null });
+    const { main, file } = session(untimed("msg_1") + untimed("msg_2"));
+    const state = newSessionState(ctx.now);
+    const ids = () => requests(stop(state, "a1", { transcript_path: main, agent_transcript_path: file })).map((e) => e.request_id);
+    expect(ids()).toEqual(["msg_1", "msg_2"]);
+    writeFileSync(file, `{"note":"${"x".repeat(3000)}"}\n${untimed("msg_1")}${untimed("msg_2")}`);
+    expect(ids()).toEqual([]);
+    appendFileSync(file, untimed("msg_3"));
+    expect(ids()).toEqual(["msg_3"]);
+  });
+
+  it("a cursor written by 1.0.3, which has no mark, goes on where it was", () => {
+    const { file } = session(rec("msg_1", 5) + rec("msg_2", 6));
+    const { mark, ...old } = readSubagentRequests(file, "a1").cursor;
+    expect(mark).toMatch(/^[0-9a-f]{16}$/);
+    appendFileSync(file, rec("msg_3", 7));
+    const next = readSubagentRequests(file, "a1", old);
+    expect(next.requests.map((r) => r.id)).toEqual(["msg_3"]);
+    expect(next.cursor.mark).toMatch(/^[0-9a-f]{16}$/);
+  });
+
   it("a record that names another agent is not this agent's", () => {
     const { file } = session(rec("msg_1", 5) + rec("msg_9", 9, { agentId: "a9" }));
     expect(readSubagentRequests(file, "a1").requests.map((r) => r.id)).toEqual(["msg_1"]);
