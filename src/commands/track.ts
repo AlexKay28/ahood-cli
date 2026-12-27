@@ -7,6 +7,7 @@ import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
 import {
   assertConsentUsable,
+  consentProblem,
   CONSENT_TEXT,
   CONSENT_VERSION,
   consentFor,
@@ -24,7 +25,7 @@ import { deleteConnection } from "../tracker/connection.js";
 import { connectionFile, trackerHome } from "../tracker/paths.js";
 import { forgetProject } from "../tracker/project-data.js";
 import { clearSkippedRoot, describeNotTracked, notTrackedRoots, type SkippedRoot } from "../tracker/skipped.js";
-import { discardPending, queueStats, readDropped, readEvents } from "../tracker/queue.js";
+import { discardPending, pendingCount, queueStats, readDropped, readEvents } from "../tracker/queue.js";
 import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
@@ -96,6 +97,12 @@ function printStatus(s: TrackStatus): void {
   const state = !s.enabled ? "off" : `${s.mode}${s.paused ? " (paused)" : ""}`;
   console.log(`Tracking: ${state}`);
   console.log(`Project:  ${sanitizeForTerminal(s.project.root, 300)}${s.project.id ? ` (${s.project.id})` : ""}`);
+  const problem = consentProblem();
+  if (problem) {
+    // Whatever else could be printed here (no consent, an empty queue) would be a guess.
+    console.log(`Consent:  unknown. ${problem}`);
+    return;
+  }
   if (s.consent) {
     const fields = Object.entries(s.consent.fields)
       .filter(([, on]) => on)
@@ -105,7 +112,7 @@ function printStatus(s: TrackStatus): void {
   } else {
     console.log("Consent:  none for this project -- `ahood track enable --local` turns local tracking on");
   }
-  if (s.consent_file_unreadable) console.log("Warning:  the tracker consent file is unreadable, so nothing is recorded until it is fixed or removed.");
+  if (s.consent_file_unreadable) console.log("Warning:  the tracker consent file has a record of another folder that cannot be used; `ahood doctor` says more.");
   console.log(`Queue:    ${s.queue.events} event(s) in ${s.queue.segments} segment(s), ${s.queue.bytes} bytes${s.queue.corrupt_lines ? `, ${s.queue.corrupt_lines} unreadable line(s)` : ""}`);
   const reasons = Object.entries(s.dropped).filter(([k, n]) => k !== "total" && n > 0);
   console.log(`Dropped:  ${s.dropped.total}${reasons.length ? ` (${reasons.map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
@@ -251,7 +258,7 @@ function preview(args: string[]): void {
       console.log(JSON.stringify(event, null, 2));
       console.log(`\nFields: ${fields.join(", ")}`);
       console.log(`Never recorded: ${NEVER_RECORDED.join(", ")}.`);
-      console.log(consent?.enabled ? `Written to: ${trackerHome()}` : "Tracking is off for this project, so nothing is written.");
+      console.log(consentProblem() ?? (consent?.enabled ? `Written to: ${trackerHome()}` : "Tracking is off for this project, so nothing is written."));
     },
   );
 }
@@ -265,15 +272,19 @@ function pauseResume(verb: "pause" | "resume", args: string[]): void {
   }
   // Pause means nothing recorded around it is ever sent: what was queued and unsent is dropped now, and a worker
   // that still holds a built batch lets it go (it also re-checks consent before every send).
+  // Not where another folder has the same id: what waits may be that folder's.
   let dropped = 0;
-  if (paused && consent.mode === "sync") {
+  const shared = paused && idIsShared(consent.root);
+  const kept = shared ? pendingCount(consent.project_id) : 0;
+  if (paused && !shared && consent.mode === "sync") {
     dropped = discardPending(consent.project_id, "paused");
     abandonInflight(consent.project_id);
   }
-  out(p.has("--json"), { project_id: consent.project_id, paused: consent.paused, mode: consent.mode, unsent_dropped: dropped }, () =>
+  out(p.has("--json"), { project_id: consent.project_id, paused: consent.paused, mode: consent.mode, unsent_dropped: dropped, ...(shared && { unsent_kept: kept, shared_id: true }) }, () =>
     console.log(
       paused
-        ? `Tracking paused: nothing is recorded or uploaded until \`ahood track resume\`.${dropped ? ` ${dropped} recorded event(s) that had not been uploaded were dropped.` : ""}`
+        ? `Tracking paused: nothing is recorded or uploaded until \`ahood track resume\`.${dropped ? ` ${dropped} recorded event(s) that had not been uploaded were dropped.` : ""}` +
+          (shared ? ` Another folder in consent.json has the same project id (${consent.project_id}), so ${kept} recorded event(s) that had not been uploaded were kept; they may be from either folder and are uploaded if that one is syncing.` : "")
         : "Tracking resumed.",
     ),
   );

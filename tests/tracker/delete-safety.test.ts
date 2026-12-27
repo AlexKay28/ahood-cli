@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { activity } from "../../src/commands/activity.js";
 import { track } from "../../src/commands/track.js";
 import { recordInstall } from "../../src/tracker/adapters/capture-state.js";
 import { deleteConnection, writeConnection } from "../../src/tracker/connection.js";
@@ -9,9 +10,9 @@ import { consentFor, enableProject, readConsent } from "../../src/tracker/consen
 import { trackingChecks } from "../../src/tracker/doctor.js";
 import { connectionFile, consentFile, inflightFile, isProjectId, queueDir, syncStateFile, trackerHome } from "../../src/tracker/paths.js";
 import * as projectData from "../../src/tracker/project-data.js";
-import { appendEvent, deleteQueue, readEvents } from "../../src/tracker/queue.js";
+import { appendEvent, deleteQueue, pendingCount, readEvents } from "../../src/tracker/queue.js";
 import { recordEvent } from "../../src/tracker/record.js";
-import { tuning } from "../../src/tracker/uploader.js";
+import { tuning, uploadTick } from "../../src/tracker/uploader.js";
 import { runWorker } from "../../src/tracker/worker.js";
 import { fakeRunner, setupHomeEnv } from "../helpers/harness-env.js";
 import { startFakeServer } from "./fake-server.js";
@@ -87,6 +88,83 @@ describe("what a project id may delete", () => {
     process.chdir(mine);
     await track(["status", "--json"]);
     expect(JSON.parse(out.at(-1)!)).toMatchObject({ enabled: false, consent_file_unreadable: true });
+  });
+
+  describe("a consent file that cannot be used is never read as \"not enabled\"", () => {
+    const VERBS = [["disable", "--delete-data"], ["disable"], ["pause"], ["resume"], ["enable", "--local", "--consent"], ["enable", "--local", "--consent", "--json"], ["connect", "--consent"]];
+
+    it.each(["[]", "{ not json", "", "null", '{"projects":{}}'])("%j: every command fails, says where things are, and changes nothing", async (text) => {
+      const { project_id: id } = enableProject(mine).consent;
+      appendEvent(id, makeEvent(id));
+      writeFileSync(consentFile(), text);
+      const before = allFiles(sandbox);
+      for (const args of VERBS) {
+        const failed = expect(track(args), args.join(" ")).rejects;
+        await failed.toThrow(/cannot be read.*nothing was changed or deleted.*queue/is);
+        await expect(track(args)).rejects.toThrow(consentFile());
+        await expect(track(args)).rejects.toThrow(join(trackerHome(), "queue"));
+      }
+      for (const args of [[], ["show", "evt_1"], ["--json"]]) await expect(activity(args), `activity ${args}`).rejects.toThrow(/cannot be read/);
+      expect(allFiles(sandbox)).toEqual(before);
+      out = [];
+      await track(["status"]);
+      expect(out.join("\n")).toMatch(/cannot be read/);
+      expect(out.join("\n")).not.toMatch(/none for this project|turns local tracking on|0 event/);
+      out = [];
+      await track(["preview"]);
+      expect(out.join("\n")).toMatch(/cannot be read/);
+    });
+
+    it("a record of a form this version does not know is neither ignored nor dropped by the next change", async () => {
+      const { project_id: id } = enableProject(mine).consent;
+      const theirs = enableProject(newRepo()).consent;
+      const file = JSON.parse(readFileSync(consentFile(), "utf-8"));
+      const strange = { ...file.projects[0], mode: "later" };
+      writeFileSync(consentFile(), JSON.stringify({ ...file, projects: [strange, file.projects[1], null] }));
+      for (const args of VERBS) await expect(track(args), args.join(" ")).rejects.toThrow(/record of this project.*does not know.*nothing was changed or deleted/is);
+      process.chdir(theirs.root);
+      await track(["pause"]);
+      expect(JSON.parse(readFileSync(consentFile(), "utf-8")).projects).toEqual([expect.objectContaining({ paused: true }), strange, null]);
+      expect(strange.project_id).toBe(id);
+    });
+
+    it("no file at all still means that tracking was never enabled", async () => {
+      await track(["disable", "--delete-data"]);
+      expect(out.at(-1)).toMatch(/Tracking was not enabled for this project; nothing to remove/);
+      await expect(track(["pause"])).rejects.toThrow(/not enabled for this project/);
+      expect(existsSync(trackerHome())).toBe(false);
+    });
+  });
+
+  it.each([true, false])("pause where another folder has the same id keeps what waits, for the worker too (paused record first: %s)", async (first) => {
+    const server = await startFakeServer();
+    try {
+      const { projectId: id } = syncedProject(mine, server);
+      const other = newRepo();
+      const file = JSON.parse(readFileSync(consentFile(), "utf-8"));
+      const records = [file.projects[0], { ...file.projects[0], root: other }];
+      writeFileSync(consentFile(), JSON.stringify({ ...file, projects: first ? records : records.reverse() }));
+      const at = Date.now();
+      for (let i = 0; i < 2; i++) appendEvent(id, tev(id, "tool.failed", at), new Date(at));
+      await track(["pause"]);
+      expect(out.at(-1)).toMatch(/Tracking paused.*another folder.*same project id.*2 recorded event\(s\).*kept/is);
+      await track(["pause", "--json"]);
+      expect(JSON.parse(out.at(-1)!)).toMatchObject({ paused: true, unsent_dropped: 0, unsent_kept: 2, shared_id: true });
+      expect(consentFor(mine)?.paused).toBe(true);
+      expect(consentFor(other)?.paused).toBe(false);
+      expect(pendingCount(id)).toBe(2);
+      expect((await uploadTick(id, { now: () => new Date(at + 1000), tuning: tuning({}) })).status).toBe("sent");
+      expect(server.allStored()).toHaveLength(2);
+      // Both paused: now nothing that waits may be sent.
+      appendEvent(id, tev(id, "tool.failed", at), new Date(at));
+      process.chdir(other);
+      await track(["pause", "--json"]);
+      expect((await uploadTick(id, { now: () => new Date(at + 2000), tuning: tuning({}) })).status).toBe("paused");
+      expect(pendingCount(id)).toBe(0);
+      expect(server.allStored()).toHaveLength(2);
+    } finally {
+      await server.stop();
+    }
   });
 
   it("a queue folder that is a link to somewhere else is not followed or removed", () => {

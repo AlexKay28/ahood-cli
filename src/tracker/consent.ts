@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, statSync, writeFileSync } from "node:fs";
 import { withLock, writeJsonFileAtomic } from "../lockfile.js";
-import { consentFile, ensureDir, FILE_MODE, secretFile, trackerHome } from "./paths.js";
+import { join } from "node:path";
+import { consentFile, ensureDir, FILE_MODE, isProjectId, secretFile, trackerHome } from "./paths.js";
 import { clearSkippedRoot } from "./skipped.js";
 import { consentRootWith, readConsent, readDeviceSecret, type EnabledFields, type ProjectConsent } from "./consent-read.js";
 
@@ -31,7 +32,7 @@ export const CONSENT_VERSION = 1;
 /** Version of the words the user agrees to for `ahood track connect` (SYNC_CONSENT_TEXT). Sent with every upload. */
 export const SYNC_CONSENT_VERSION = 1;
 
-type ConsentFile = { version: 1; projects: ProjectConsent[] };
+type ConsentFile = { version: 1; projects: unknown[] };
 
 export const DEFAULT_FIELDS: EnabledFields = { metadata: true, sanitized_names: false };
 
@@ -209,16 +210,28 @@ export function markDeleting(root: string): void {
   );
 }
 
-/** Refuses to act on a project whose record has no valid id: nothing can be said to belong to it. */
-export function assertConsentUsable(cwd: string = process.cwd()): void {
-  const { projects, invalid } = readConsent();
-  if (invalid.length === 0) return;
-  const root = consentRootWith(cwd, (r) => [...projects, ...invalid].find((p) => p.root === r));
-  const bad = invalid.find((p) => p.root === root);
-  if (!bad) return;
-  throw new Error(
-    `The record of this project in ${consentFile()} has the id ${JSON.stringify(bad.project_id).slice(0, 100)}, which is not a project id ahood made. Correct it or remove the record, then try again; nothing was changed or deleted.`,
-  );
+/**
+ * Why it cannot be said whether tracking is on for the project of `cwd`, or null: the consent file cannot be read, or its
+ * record of this project cannot be used. Never to be taken for "not enabled". A file that does not exist is no problem.
+ */
+export function consentProblem(cwd: string = process.cwd()): string | null {
+  const { projects, invalid, unreadable } = readConsent();
+  const data = `What was recorded is in ${join(trackerHome(), "queue")}.`;
+  if (unreadable) {
+    return `${consentFile()} cannot be read as a consent file, so it is not known whether tracking is on for this project. Nothing is recorded meanwhile, and nothing was changed or deleted. ${data} Repair the file and try again, or move it away and enable tracking anew: that starts under a new id, and the old data stays there until you delete it.`;
+  }
+  const rootOf = (record: unknown) => (record as { root?: unknown } | null)?.root;
+  const root = consentRootWith(cwd, (r) => [...projects, ...invalid].find((p) => rootOf(p) === r));
+  const bad = invalid.find((p) => rootOf(p) === root) as { project_id?: unknown } | undefined;
+  if (!bad) return null;
+  const why = isProjectId(bad.project_id) ? "has a form this version of ahood does not know" : `has the id ${JSON.stringify(bad.project_id)?.slice(0, 100)}, which is not a project id ahood made`;
+  return `The record of this project in ${consentFile()} ${why}. Correct it or remove the record, then try again; nothing was changed or deleted. ${data}`;
+}
+
+/** Refuses to act where consentProblem has something to say. */
+export function assertConsentUsable(cwd?: string): void {
+  const problem = consentProblem(cwd);
+  if (problem) throw new Error(problem);
 }
 
 // --- the device secret ------------------------------------------------------

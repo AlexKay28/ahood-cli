@@ -31,8 +31,8 @@ export type ProjectConsent = {
   deleting?: true;
 };
 
-/** `invalid`: records whose project_id is none. They count as no consent and are kept in the file as they are. */
-export type ConsentRead = { projects: ProjectConsent[]; invalid: ProjectConsent[]; present: boolean; unreadable: boolean };
+/** `invalid`: every other record: one whose project_id is none, or of a form this version does not know. Nothing is recorded for it and it stays in the file as it is. */
+export type ConsentRead = { projects: ProjectConsent[]; invalid: unknown[]; present: boolean; unreadable: boolean };
 
 const NONE: ConsentRead = { projects: [], invalid: [], present: false, unreadable: false };
 const UNREADABLE: ConsentRead = { projects: [], invalid: [], present: true, unreadable: true };
@@ -58,8 +58,12 @@ export function parseConsent(text: string): ConsentRead {
   try {
     const parsed = JSON.parse(text) as { projects?: unknown };
     if (!parsed || !Array.isArray(parsed.projects)) return UNREADABLE;
-    const records = parsed.projects.filter(isProject);
-    return { projects: records.filter((p) => isProjectId(p.project_id)), invalid: records.filter((p) => !isProjectId(p.project_id)), present: true, unreadable: false };
+    const read: ConsentRead = { projects: [], invalid: [], present: true, unreadable: false };
+    for (const record of parsed.projects) {
+      if (isProject(record) && isProjectId(record.project_id)) read.projects.push(record);
+      else read.invalid.push(record);
+    }
+    return read;
   } catch {
     return UNREADABLE;
   }
