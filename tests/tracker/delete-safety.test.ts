@@ -32,6 +32,7 @@ describe("what a project id may delete", () => {
   beforeEach(() => {
     homeEnv = setupHomeEnv();
     runner = fakeRunner({});
+    process.env.AHOOD_API_URL = "http://127.0.0.1:9"; // restored by homeEnv; for `connect`
     sandbox = mkdtempSync(join(tmpdir(), "ahood-delete-safety-"));
     process.env.AHOOD_TRACKER_HOME = join(sandbox, "a", "b", "c", "ahood", "tracker");
     mine = newRepo();
@@ -113,6 +114,25 @@ describe("what a project id may delete", () => {
       out = [];
       await track(["preview"]);
       expect(out.join("\n")).toMatch(/cannot be read/);
+      await track(["status", "--json"]);
+      expect(JSON.parse(out.at(-1)!)).toMatchObject({ mode: "unknown", enabled: false, consent: null, consent_file_unreadable: true });
+    });
+
+    it.each(["tracker", "ahood"])("neither is a folder that may not be read (%s)", async (which) => {
+      const { project_id: id } = enableProject(mine).consent;
+      appendEvent(id, makeEvent(id));
+      const before = allFiles(sandbox);
+      const folder = which === "tracker" ? trackerHome() : dirname(trackerHome());
+      chmodSync(folder, 0o000);
+      try {
+        for (const args of VERBS) await expect(track(args), args.join(" ")).rejects.toThrow(/cannot be read.*nothing was changed or deleted/is);
+        await track(["status", "--json"]);
+        expect(JSON.parse(out.at(-1)!)).toMatchObject({ mode: "unknown" });
+        expect(trackingChecks()[0]).toMatchObject({ status: "warn", detail: expect.stringMatching(/unreadable/) });
+      } finally {
+        chmodSync(folder, 0o700);
+      }
+      expect(allFiles(sandbox)).toEqual(before);
     });
 
     it("a record of a form this version does not know is neither ignored nor dropped by the next change", async () => {
@@ -147,7 +167,8 @@ describe("what a project id may delete", () => {
       const at = Date.now();
       for (let i = 0; i < 2; i++) appendEvent(id, tev(id, "tool.failed", at), new Date(at));
       await track(["pause"]);
-      expect(out.at(-1)).toMatch(/Tracking paused.*another folder.*same project id.*2 recorded event\(s\).*kept/is);
+      expect(out.at(-1)).toMatch(/^Tracking paused for this folder\. Another folder .* has the same project id .*\. Nothing new is recorded here\. 2 earlier events may still be uploaded through the other folder\.$/);
+      expect(out.at(-1)).not.toMatch(/nothing is recorded or uploaded/);
       await track(["pause", "--json"]);
       expect(JSON.parse(out.at(-1)!)).toMatchObject({ paused: true, unsent_dropped: 0, unsent_kept: 2, shared_id: true });
       expect(consentFor(mine)?.paused).toBe(true);
@@ -162,6 +183,42 @@ describe("what a project id may delete", () => {
       expect((await uploadTick(id, { now: () => new Date(at + 2000), tuning: tuning({}) })).status).toBe("paused");
       expect(pendingCount(id)).toBe(0);
       expect(server.allStored()).toHaveLength(2);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("an id shared with a record of unknown form is shared all the same", async () => {
+    const { project_id: id } = enableProject(mine).consent;
+    appendEvent(id, makeEvent(id));
+    const file = JSON.parse(readFileSync(consentFile(), "utf-8"));
+    const strange = { ...file.projects[0], root: "/work/later", mode: "later" };
+    writeFileSync(consentFile(), JSON.stringify({ ...file, projects: [...file.projects, strange] }));
+    await track(["disable", "--delete-data", "--json"]);
+    expect(JSON.parse(out.at(-1)!)).toMatchObject({ shared_id: true, data_deleted: false });
+    expect(readEvents(id).events).toHaveLength(1);
+    expect(JSON.parse(readFileSync(consentFile(), "utf-8")).projects).toEqual([strange]);
+    // Nor does a writer take it for deleted because the one record it understands is.
+    writeFileSync(consentFile(), JSON.stringify({ ...file, projects: [{ ...file.projects[0], enabled: false, deleting: true }, strange] }));
+    projectData.dropForgotten(id);
+    expect(readEvents(id).events).toHaveLength(1);
+  });
+
+  it("pause where the other folder with the same id does not sync drops what waits, and says so", async () => {
+    const server = await startFakeServer();
+    try {
+      const { projectId: id } = syncedProject(mine, server);
+      const file = JSON.parse(readFileSync(consentFile(), "utf-8"));
+      const { sync, ...local } = file.projects[0];
+      expect(sync).toBeTruthy();
+      writeFileSync(consentFile(), JSON.stringify({ ...file, projects: [...file.projects, { ...local, root: newRepo(), mode: "local" }] }));
+      const at = Date.now();
+      appendEvent(id, tev(id, "tool.failed", at), new Date(at));
+      await track(["pause"]);
+      expect(out.at(-1)).toMatch(/1 recorded event\(s\) that had not been uploaded were dropped/);
+      expect(out.at(-1)).not.toMatch(/kept|may still be uploaded/);
+      expect(pendingCount(id)).toBe(0);
+      expect(readEvents(id).events).toHaveLength(1); // on this machine it stays
     } finally {
       await server.stop();
     }
@@ -233,6 +290,23 @@ describe("what a project id may delete", () => {
       expect(JSON.parse(out.at(-1)!)).toMatchObject({ disabled: true, data_deleted: true });
       expect(existsSync(queueDir(id))).toBe(false);
       expect(consentFor(mine)).toBeNull();
+    });
+
+    it.each(["queue", "connections", "hooks/codex-state"])("because the folder %s may not be read is not taken for an empty one", async (name) => {
+      const { project_id: id } = enableProject(mine).consent;
+      appendEvent(id, makeEvent(id));
+      writeConnection({ version: 1, project_id: id, token: "t", api_url: "http://127.0.0.1:9", account: null, created_at: "" });
+      put(join(trackerHome(), "hooks", "codex-state", "s1.json"), JSON.stringify({ projects: [id] }));
+      const folder = join(trackerHome(), name);
+      chmodSync(folder, 0o000);
+      try {
+        await expect(track(["disable", "--delete-data"])).rejects.toThrow(/could not be deleted/);
+      } finally {
+        chmodSync(folder, 0o700);
+      }
+      await track(["disable", "--delete-data"]);
+      expect(consentFor(mine)).toBeNull();
+      expect(allFiles(trackerHome()).filter((f) => f.path.includes(id) || f.text.includes(id))).toEqual([]);
     });
 
     it("of session state is a failure too", async () => {

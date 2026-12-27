@@ -19,6 +19,7 @@ import {
   resolveConsentRoot,
   resolveProjectRoot,
   setPaused,
+  sharedIdUploads,
   type ProjectConsent,
 } from "../tracker/consent.js";
 import { deleteConnection } from "../tracker/connection.js";
@@ -50,7 +51,8 @@ function isVerb(word: string): word is Verb {
 
 /** Status of this project, as the --json document and the source of the prose. */
 export type TrackStatus = {
-  mode: "off" | "local" | "sync";
+  /** "unknown" when the consent file, or its record of this project, cannot be read: neither on nor off can be said. */
+  mode: "off" | "local" | "sync" | "unknown";
   enabled: boolean;
   paused: boolean;
   project: { id: string | null; root: string };
@@ -77,7 +79,7 @@ export function trackStatus(root: string = resolveConsentRoot()): TrackStatus {
   const dropped = id ? readDropped(id) : { total: 0 };
   const enabled = Boolean(consent?.enabled);
   return {
-    mode: enabled ? (consent?.mode ?? "local") : "off",
+    mode: consentProblem(root) ? "unknown" : enabled ? (consent?.mode ?? "local") : "off",
     enabled,
     paused: Boolean(consent?.enabled && consent.paused),
     project: { id, root },
@@ -94,7 +96,7 @@ export function trackStatus(root: string = resolveConsentRoot()): TrackStatus {
 }
 
 function printStatus(s: TrackStatus): void {
-  const state = !s.enabled ? "off" : `${s.mode}${s.paused ? " (paused)" : ""}`;
+  const state = !s.enabled ? s.mode : `${s.mode}${s.paused ? " (paused)" : ""}`;
   console.log(`Tracking: ${state}`);
   console.log(`Project:  ${sanitizeForTerminal(s.project.root, 300)}${s.project.id ? ` (${s.project.id})` : ""}`);
   const problem = consentProblem();
@@ -272,9 +274,9 @@ function pauseResume(verb: "pause" | "resume", args: string[]): void {
   }
   // Pause means nothing recorded around it is ever sent: what was queued and unsent is dropped now, and a worker
   // that still holds a built batch lets it go (it also re-checks consent before every send).
-  // Not where another folder has the same id: what waits may be that folder's.
+  // Not where another folder uploads under the same id: what waits may be that folder's.
   let dropped = 0;
-  const shared = paused && idIsShared(consent.root);
+  const shared = paused && sharedIdUploads(consent.root);
   const kept = shared ? pendingCount(consent.project_id) : 0;
   if (paused && !shared && consent.mode === "sync") {
     dropped = discardPending(consent.project_id, "paused");
@@ -282,9 +284,10 @@ function pauseResume(verb: "pause" | "resume", args: string[]): void {
   }
   out(p.has("--json"), { project_id: consent.project_id, paused: consent.paused, mode: consent.mode, unsent_dropped: dropped, ...(shared && { unsent_kept: kept, shared_id: true }) }, () =>
     console.log(
-      paused
-        ? `Tracking paused: nothing is recorded or uploaded until \`ahood track resume\`.${dropped ? ` ${dropped} recorded event(s) that had not been uploaded were dropped.` : ""}` +
-          (shared ? ` Another folder in consent.json has the same project id (${consent.project_id}), so ${kept} recorded event(s) that had not been uploaded were kept; they may be from either folder and are uploaded if that one is syncing.` : "")
+      shared
+        ? `Tracking paused for this folder. Another folder in consent.json has the same project id (${consent.project_id}). Nothing new is recorded here.${kept ? ` ${kept} earlier event${kept === 1 ? "" : "s"} may still be uploaded through the other folder.` : ""}`
+        : paused
+        ? `Tracking paused: nothing is recorded or uploaded until \`ahood track resume\`.${dropped ? ` ${dropped} recorded event(s) that had not been uploaded were dropped.` : ""}`
         : "Tracking resumed.",
     ),
   );

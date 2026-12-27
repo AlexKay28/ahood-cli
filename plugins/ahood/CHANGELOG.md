@@ -28,10 +28,11 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 - Activity tracking: a project id in `consent.json` that ahood did not make is refused, and nothing is read,
   written or deleted under it. An edited id such as `../..` could name a folder outside the tracker's.
   When two folders share an id, disabling one no longer deletes the other's data and credential.
-  Pausing one no longer drops what the other has waiting to be uploaded.
-- Activity tracking: when `consent.json` cannot be read, `ahood track disable --delete-data` and the other
+  Pausing one no longer drops what waits to be uploaded while the other is syncing.
+- Activity tracking: when `consent.json` or its folder cannot be read, `ahood track disable --delete-data` and the other
   commands no longer say that tracking was not enabled. They fail, say where the file and the data are, and
   change nothing. A record of an unknown form is no longer dropped when another project changes.
+  `ahood track status --json` has a new value for that case, `mode: "unknown"`.
 
 ## 1.0.3
 

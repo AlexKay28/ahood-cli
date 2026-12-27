@@ -43,6 +43,7 @@ describe("ahood track / ahood activity", () => {
     homeEnv = setupHomeEnv();
     runner = fakeRunner({});
     process.env.AHOOD_TRACKER_HOME = tempTrackerHome();
+    process.env.AHOOD_API_URL = "http://127.0.0.1:9"; // restored by homeEnv
     repo = newRepo();
     process.chdir(repo);
     ui.interactive = false;

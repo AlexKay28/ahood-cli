@@ -15,6 +15,15 @@ process.env.AHOOD_INSTALLED_FILE = join(mkdtempSync(join(tmpdir(), "ahood-instal
 import { setReleaseProbeForTests } from "../src/setup/release-channel.js";
 setReleaseProbeForTests(async () => true);
 
+// No test talks to the live site. A test that needs a server starts a fake one or stubs fetch; child processes get
+// AHOOD_API_URL from the test that starts them.
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const host = new URL(input instanceof Request ? input.url : String(input)).hostname;
+  if (/(^|\.)ahood\.dev$/.test(host)) return Promise.reject(new Error(`A test tried to reach ${host}.`));
+  return realFetch(input, init);
+};
+
 // ahood#2139: the local tracker keeps consent, a device secret and a queue under
 // its own state home. Each worker gets a folder that does not exist yet, so a
 // test that expects "nothing was created" is checking the real default, and a

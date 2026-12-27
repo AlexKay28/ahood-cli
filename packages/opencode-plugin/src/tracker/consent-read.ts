@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, parse, resolve } from "node:path";
-import { consentFile, isProjectId, secretFile } from "./paths.js";
+import { consentFile, isMissing, isProjectId, secretFile } from "./paths.js";
 
 // The READ half of local-tracking consent (ahood#2139): what a consent record is and how to read one, with no
 // writer and no lock. consent.ts (the CLI's side, which writes) re-exports it; @ahood/opencode-plugin ships a
@@ -69,16 +69,17 @@ export function parseConsent(text: string): ConsentRead {
   }
 }
 
-/** Never creates anything. A file that does not parse reads as "no consent" (fail closed) and says so. */
+/** Never creates anything. A file that does not parse, or may not be read, reads as "no consent" (fail closed) and says so. */
 export function readConsent(): ConsentRead {
-  const path = consentFile();
-  if (!existsSync(path)) return NONE;
   try {
-    return parseConsent(readFileSync(path, "utf-8"));
-  } catch {
-    return UNREADABLE;
+    return parseConsent(readFileSync(consentFile(), "utf-8"));
+  } catch (error) {
+    return isMissing(error) ? NONE : UNREADABLE;
   }
 }
+
+/** The project id a record of any form gives, for `invalid` ones too. */
+export const recordId = (record: unknown): unknown => (record as { project_id?: unknown } | null)?.project_id;
 
 /**
  * Whether a project's record is gone from the consent file, or marked as being deleted, so nothing may be kept for it
@@ -91,7 +92,7 @@ export function projectForgotten(projectId: string): boolean {
     const read = parseConsent(text);
     if (read.unreadable) return false;
     const records = read.projects.filter((p) => p.project_id === projectId);
-    return !text.includes(projectId) || (records.length > 0 && records.every((p) => p.deleting === true));
+    return !text.includes(projectId) || (records.length > 0 && records.every((p) => p.deleting === true) && !read.invalid.some((r) => recordId(r) === projectId));
   } catch {
     return false;
   }

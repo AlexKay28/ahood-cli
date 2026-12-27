@@ -5,7 +5,7 @@ import type { Harness } from "./agent-activity/schema.js";
 import { deleteConnection } from "./connection.js";
 import { disableProject, idIsShared, markDeleting } from "./consent.js";
 import { projectForgotten, readConsent } from "./consent-read.js";
-import { deleteInside, FILE_MODE, hookStateDir, isProjectId, trackerHome } from "./paths.js";
+import { deleteInside, FILE_MODE, hookStateDir, isMissing, isProjectId, trackerHome } from "./paths.js";
 import { deleteQueue, readEvents } from "./queue.js";
 
 // Everything the tracker keeps on this machine for ONE project, and how it goes away (`track disable --delete-data`):
@@ -57,8 +57,8 @@ function deleteSessionStates(projectId: string, failed: (path: string, error: un
     let names: string[] = [];
     try {
       names = readdirSync(dir, { withFileTypes: true }).filter((e) => e.isFile() && e.name.endsWith(".json")).map((e) => e.name);
-    } catch {
-      // this harness never kept any
+    } catch (error) {
+      if (!isMissing(error)) failed(dir, error); // else this harness never kept any
     }
     for (const name of names) {
       const file = join(dir, name);

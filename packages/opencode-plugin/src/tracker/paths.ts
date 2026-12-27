@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, realpathSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, realpathSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 
@@ -41,13 +41,21 @@ function pathOfProject(folder: "queue" | "connections", projectId: string, exten
   return join(trackerHome(), folder, projectId + extension);
 }
 
+/** Whether an error says that a file does not exist, and not that it may not be looked at. */
+export const isMissing = (error: unknown): boolean => ["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException | null)?.code ?? "");
+
 /**
  * Deletes `path`, which must be directly inside `folder`, links resolved. Everything the tracker deletes under a name
  * that was read from a file goes through here. Whether there was anything; throws when it could not be deleted.
  */
 export function deleteInside(folder: string, path: string): boolean {
   if (dirname(resolve(path)) !== resolve(folder)) throw new Error(`${path} is outside ${folder}, so it was not deleted.`);
-  if (!existsSync(path)) return false;
+  try {
+    lstatSync(path);
+  } catch (error) {
+    if (isMissing(error)) return false;
+    throw error;
+  }
   if (realpathSync(path) !== join(realpathSync(folder), basename(path))) throw new Error(`${path} leads outside ${folder}, so it was not deleted.`);
   // Retries when another process puts a file in a folder meanwhile.
   rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });

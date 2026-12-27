@@ -1,10 +1,10 @@
 import { randomBytes } from "node:crypto";
-import { chmodSync, existsSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, statSync, writeFileSync } from "node:fs";
 import { withLock, writeJsonFileAtomic } from "../lockfile.js";
 import { join } from "node:path";
 import { consentFile, ensureDir, FILE_MODE, isProjectId, secretFile, trackerHome } from "./paths.js";
 import { clearSkippedRoot } from "./skipped.js";
-import { consentRootWith, readConsent, readDeviceSecret, type EnabledFields, type ProjectConsent } from "./consent-read.js";
+import { consentRootWith, readConsent, readDeviceSecret, recordId, type EnabledFields, type ProjectConsent } from "./consent-read.js";
 
 // The record types and the read side live in consent-read.ts (the opencode plugin ships a copy of it).
 export {
@@ -74,9 +74,9 @@ export function consentFor(root: string): ProjectConsent | null {
   return readConsent().projects.find((p) => p.root === root) ?? null;
 }
 
-/** Whether a consent file exists at all -- what `ahood doctor` keys on. */
+/** Whether a consent file exists at all, or may, where its folder cannot be read -- what `ahood doctor` keys on. */
 export function consentFileExists(): boolean {
-  return existsSync(consentFile());
+  return readConsent().present;
 }
 
 function mutate(change: (projects: ProjectConsent[]) => ProjectConsent[]): void {
@@ -198,9 +198,16 @@ export function disableProject(root: string, keepRecord: boolean): ProjectConsen
 
 /** Whether another folder's record has the same project id (a record copied by hand): what is kept under it is not only `root`'s. */
 export function idIsShared(root: string): boolean {
+  const { projects, invalid } = readConsent();
+  const id = projects.find((p) => p.root === root)?.project_id;
+  return id !== undefined && (projects.some((p) => p.root !== root && p.project_id === id) || invalid.some((r) => recordId(r) === id));
+}
+
+/** Whether another folder with the same project id is uploading, so that what waits in the queue still goes out through it. */
+export function sharedIdUploads(root: string): boolean {
   const { projects } = readConsent();
   const id = projects.find((p) => p.root === root)?.project_id;
-  return projects.some((p) => p.root !== root && p.project_id === id);
+  return projects.some((p) => p.root !== root && p.project_id === id && p.enabled && !p.paused && p.mode === "sync" && p.sync);
 }
 
 /** Turns tracking off for `root` and marks its record: from here on nobody keeps anything for it (projectForgotten). */
@@ -218,13 +225,13 @@ export function consentProblem(cwd: string = process.cwd()): string | null {
   const { projects, invalid, unreadable } = readConsent();
   const data = `What was recorded is in ${join(trackerHome(), "queue")}.`;
   if (unreadable) {
-    return `${consentFile()} cannot be read as a consent file, so it is not known whether tracking is on for this project. Nothing is recorded meanwhile, and nothing was changed or deleted. ${data} Repair the file and try again, or move it away and enable tracking anew: that starts under a new id, and the old data stays there until you delete it.`;
+    return `${consentFile()} cannot be read as a consent file, so it is not known whether tracking is on for this project. Nothing is recorded meanwhile, and nothing was changed or deleted. ${data} Repair the file, or the permissions of its folder, and try again, or move it away and enable tracking anew: that starts under a new id, and the old data stays there until you delete it.`;
   }
   const rootOf = (record: unknown) => (record as { root?: unknown } | null)?.root;
   const root = consentRootWith(cwd, (r) => [...projects, ...invalid].find((p) => rootOf(p) === r));
-  const bad = invalid.find((p) => rootOf(p) === root) as { project_id?: unknown } | undefined;
-  if (!bad) return null;
-  const why = isProjectId(bad.project_id) ? "has a form this version of ahood does not know" : `has the id ${JSON.stringify(bad.project_id)?.slice(0, 100)}, which is not a project id ahood made`;
+  const bad = invalid.find((p) => rootOf(p) === root);
+  if (bad === undefined) return null;
+  const why = isProjectId(recordId(bad)) ? "has a form this version of ahood does not know" : `has the id ${JSON.stringify(recordId(bad))?.slice(0, 100)}, which is not a project id ahood made`;
   return `The record of this project in ${consentFile()} ${why}. Correct it or remove the record, then try again; nothing was changed or deleted. ${data}`;
 }
 
