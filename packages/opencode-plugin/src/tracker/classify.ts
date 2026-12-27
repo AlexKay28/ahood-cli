@@ -1,6 +1,7 @@
 import { createHmac } from "node:crypto";
 import { CHECK_LABELS, type CheckLabel, type ToolCategory, type ToolInfo } from "./agent-activity/schema.js";
-import { findCommand, parseShell, type ShellList } from "./shell-shape.js";
+import { parseShell, type ShellList } from "./shell-parse.js";
+import { findCommand } from "./shell-shape.js";
 
 // Turns what a harness reports about a shell command into the closed, metadata
 // -only ToolInfo the event schema allows (ahood#2139). The command text is read
