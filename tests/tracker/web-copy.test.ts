@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { appendFileSync, cpSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -36,10 +36,26 @@ describe("an edit made here is found", () => {
     expect(problems(root)).toEqual([`${COPY}/phases.ts is missing`, `${COPY}/fixtures/completion.jsonl is missing`, `${COPY}/fixtures/other.jsonl is not in ${COPY}/web-copy.json`]);
   });
 
-  it("a header that no longer names its source", () => {
+  it("a header that is gone, or says anything else than the script writes", () => {
     const file = join(root, COPY, "project.ts");
-    writeFileSync(file, readFileSync(file, "utf-8").replace(/^.*\n/, ""));
-    expect(problems(root)).toEqual([`${COPY}/project.ts: its first line no longer says where it was copied from`]);
+    const text = readFileSync(file, "utf-8");
+    for (const [from, to] of [[/^.*\n/, ""], [/@[0-9a-f]{8}/, "@00000000"], [/\.\n/, ", mostly.\n"]] as const) {
+      writeFileSync(file, text.replace(from, to));
+      expect(problems(root)).toEqual([`${COPY}/project.ts: its first line no longer says where it was copied from`]);
+    }
+  });
+
+  it("an import written the web's way, which hashes the same but does not build", () => {
+    const file = join(root, COPY, "phases.ts");
+    writeFileSync(file, readFileSync(file, "utf-8").replace('"./schema.js"', '"./schema"'));
+    expect(problems(root)).toEqual([`${COPY}/phases.ts was edited here`]);
+  });
+
+  it("a file or folder nobody copied", () => {
+    writeFileSync(join(root, COPY, "helpers.ts"), "");
+    mkdirSync(join(root, COPY, "more"));
+    writeFileSync(join(root, EXPECTED, "x.json"), "{}");
+    expect(problems(root)).toEqual([`${COPY}/helpers.ts is not in ${COPY}/web-copy.json`, `${COPY}/more is not in ${COPY}/web-copy.json`, `${EXPECTED}/x.json is not in ${COPY}/web-copy.json`]);
   });
 
   it("the command fails, names the file and says what to do", () => {
@@ -55,6 +71,5 @@ it("a copy and its web file turn into each other", () => {
   const web = 'import { a } from "./schema";\nexport * from "./project";\nimport x from "node:fs";\n';
   const copy = toCopy("phases.ts", web, "0123456789abcdef");
   expect(copy).toContain('from "./schema.js";\nexport * from "./project.js";\nimport x from "node:fs";');
-  expect(toWeb("phases.ts", copy)).toBe(web);
-  expect(toWeb("schema.ts", copy)).toBeNull();
+  expect(toWeb(copy)).toBe(web);
 });

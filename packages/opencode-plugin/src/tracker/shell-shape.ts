@@ -31,7 +31,7 @@ function* commandsOf(items: Item[]): Generator<Command> {
 /** The words of a command without what may stand before a builtin: `X=1 exit`, `$unset exit`, `builtin exit`, `command -p exec x`. */
 function builtinCall(c: Command): string[] {
   // `$x` may be empty: `${x}exit` and `exit$x` are then `exit`.
-  const words = textOf(c).map((w) => w.replace(/\$(?:\w+|\{[^}]*\}|\(\))/g, ""));
+  const words = textOf(c).map((w) => w.replace(/\$(?:\w+|\{[^}$]*\}|\(\))/g, ""));
   let i = 0;
   while (i < words.length && /^(?:|[A-Za-z_]\w*\+?=.*|command|builtin|time|-p)$/s.test(words[i])) i++;
   return words.slice(i);
@@ -39,10 +39,12 @@ function builtinCall(c: Command): string[] {
 
 /**
  * Commands after which the rest of the line may not run, although the shell ends with 0: `exit`, `return`, `trap`,
- * `exec cmd`, `set -n` and an `eval` that names one of them. `exit 1` cannot make a failure look like a pass, and `exec > log` only redirects.
+ * `exec cmd`, `set -n`, an `eval` that names one
+ * of them, and `e=exit`. `exit 1` cannot make a failure look like a pass, and `exec > log` only redirects.
  */
 function mayEndWithZero(c: Command): boolean {
   const [name, ...args] = builtinCall(c);
+  if (name === undefined) return c.words.some((w) => /^\w+=(?:exit|return|exec)(?!\w)/.test(w.text)); // for a later `$e 0`
   if (name === "exit" || name === "return") return !isNonZero(args[0]);
   if (name === "eval") return args.some((a) => /\b(?:exit|return|exec|trap)\b/.test(a));
   return name === "trap" || (name === "exec" && args.length > 0) || (name === "set" && args.some((a) => /^-[A-Za-z]*n|^noexec$/.test(a)));

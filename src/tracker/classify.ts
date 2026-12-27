@@ -319,7 +319,7 @@ function categoryOfSegment(t: Segment): ToolCategory {
 type Classified = {
   category: ToolCategory;
   segment: Segment | null;
-  /** The check's own status is not what the harness reports (ahood-cli#323). Always false when there is no check. */
+  /** The check's own status is not what the harness reports (ahood-cli#323). Without a check: only when the command was not read. */
   exitHidden: boolean;
 };
 
@@ -344,6 +344,8 @@ function classify(command: string): Classified {
     return category === "other" ? null : { value: { category, segment }, forgives };
   });
   if (hit) return { ...hit.value, exitHidden: CHECKS.has(hit.value.category) && !hit.statusKept };
+  // Not read at all (too long, or nested too deeply): nothing is known, a check in it included.
+  if (list.broken && list.items.length === 0) return { category: "other", segment: null, exitHidden: true };
   const first = firstSegment(list);
   return { category: "other", segment: first && unwrap(first), exitHidden: false };
 }

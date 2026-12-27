@@ -12,7 +12,7 @@
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -25,7 +25,7 @@ const EXPECTED_DIR = "tests/fixtures/tracker/agent-activity-expected";
 const MANIFEST = `${COPY_DIR}/web-copy.json`;
 
 const sha256 = (text) => createHash("sha256").update(text).digest("hex");
-const HEADER = /^\/\/ Verbatim copy of lib\/agent-activity\/(\S+) from AlexKay28\/ahood@[0-9a-f]{8} .*\n/;
+const HEADER = /^\/\/ Verbatim copy of .*\n/;
 const WEB_IMPORT = /(\bfrom ")(\.\/[\w-]+)(";)/g;
 const COPY_IMPORT = /(\bfrom ")(\.\/[\w-]+)\.js(";)/g;
 
@@ -36,33 +36,39 @@ export function toCopy(name, webText, commit) {
   return `// Verbatim copy of ${WEB_DIR}/${name} from ${REPO}@${commit.slice(0, 8)} (decision D2, ahood#2135); ${change}.\n${text}`;
 }
 
-/** The web module a copy was made from, or null when its header line is not the one toCopy writes. */
-export function toWeb(name, copyText) {
-  const header = HEADER.exec(copyText);
-  return header?.[1] === name ? copyText.slice(header[0].length).replace(COPY_IMPORT, "$1$2$3") : null;
-}
+/** The web module in a copy: toCopy undone. */
+export const toWeb = (copyText) => copyText.replace(HEADER, "").replace(COPY_IMPORT, "$1$2$3");
 
 /** What is wrong with the copy under `root`, one line per file; empty when it is what web-copy.json recorded. */
 export function checkWebCopy(root) {
   const manifest = JSON.parse(readFileSync(path.join(root, MANIFEST), "utf8"));
   const problems = [];
-  const compare = (dir, recorded, present, read) => {
+  /** `problemOf` says what is wrong with a file that is there and recorded; `own` is what else belongs in the folder. */
+  const compare = (dir, recorded, problemOf, own = []) => {
+    const present = readdirSync(path.join(root, dir)).sort().filter((name) => !own.includes(name));
     for (const name of new Set([...Object.keys(recorded), ...present])) {
       const file = `${dir}/${name}`;
       if (!Object.hasOwn(recorded, name)) problems.push(`${file} is not in ${MANIFEST}`);
       else if (!present.includes(name)) problems.push(`${file} is missing`);
       else {
-        const text = read(name, readFileSync(path.join(root, file), "utf8"));
-        if (text === null) problems.push(`${file}: its first line no longer says where it was copied from`);
-        else if (sha256(text) !== recorded[name]) problems.push(`${file} was edited here`);
+        const problem = problemOf(name, readFileSync(path.join(root, file), "utf8"), recorded[name]);
+        if (problem) problems.push(`${file}${problem}`);
       }
     }
   };
-  const list = (dir) => readdirSync(path.join(root, dir)).sort();
-  const same = (_name, text) => text;
-  compare(COPY_DIR, manifest.modules, MODULES.filter((name) => existsSync(path.join(root, COPY_DIR, name))), toWeb);
-  compare(`${COPY_DIR}/fixtures`, manifest.fixtures, list(`${COPY_DIR}/fixtures`), same);
-  compare(EXPECTED_DIR, manifest.expected, list(EXPECTED_DIR), same);
+  const edited = " was edited here";
+  const verbatim = (_name, text, hash) => (sha256(text) === hash ? null : edited);
+  const module = (name, text, hash) => {
+    const web = toWeb(text);
+    if (sha256(web) !== hash) return edited;
+    const copy = toCopy(name, web, manifest.commit);
+    if (text === copy) return null;
+    const body = (t) => t.replace(HEADER, "");
+    return body(text) === body(copy) ? ": its first line no longer says where it was copied from" : edited;
+  };
+  compare(COPY_DIR, manifest.modules, module, ["README.md", "fixtures", path.basename(MANIFEST)]);
+  compare(`${COPY_DIR}/fixtures`, manifest.fixtures, verbatim);
+  compare(EXPECTED_DIR, manifest.expected, verbatim);
   return { commit: manifest.commit, problems };
 }
 

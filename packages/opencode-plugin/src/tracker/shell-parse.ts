@@ -31,7 +31,9 @@ export type Item = { pipelines: Pipeline[]; ops: ("&&" | "||")[]; background: bo
 export type ShellList = { items: Item[]; broken: boolean };
 
 export const MAX_DEPTH = 20;
-class TooDeep extends Error {}
+/** The longest command that is read, heredoc bodies not counted. Linux passes no single argument over 128 KB. */
+export const MAX_COMMAND_CHARS = 64 * 1024;
+class TooMuch extends Error {}
 
 const BLANK = /(?:[ \t\r]|\\\r?\n)+/y;
 const REDIRECT = /(?:\d+|\{\w+\})?(?:<<<|<<-?|<>|<&|>>|>&|>\||&>>|&>|<(?!\()|>(?!\())/y;
@@ -43,6 +45,7 @@ const TEST_END = /[\s\S]*?\s\]\](?=[\s;&|)]|$)/y;
 class Parser {
   private i = 0;
   private broken = false;
+  private inHeredocs = 0;
   private heredocs: { end: string; tabs: boolean; quoted: boolean; beside: string[] }[] = [];
   constructor(
     private readonly src: string,
@@ -64,7 +67,7 @@ class Parser {
 
   /** Commands up to `end` (consumed), or to the end of the text. */
   private list(end: "" | ")" | "}"): ShellList {
-    if (++this.depth > MAX_DEPTH) throw new TooDeep();
+    if (++this.depth > MAX_DEPTH) throw new TooMuch();
     const items: Item[] = [];
     let item: Item = { pipelines: [], ops: [], background: false };
     let pipe: Pipeline = { negated: false, commands: [] };
@@ -96,6 +99,7 @@ class Parser {
     };
 
     while (true) {
+      if (this.i - this.inHeredocs > MAX_COMMAND_CHARS) throw new TooMuch();
       this.match(BLANK);
       if (this.i >= this.src.length) break;
       const c = this.src[this.i];
@@ -107,7 +111,7 @@ class Parser {
         this.i++;
         this.skipHeredocs();
         // A line that ends in `|`, `&&` or `||` goes on.
-        const goesOn = wantCommand && (pipe.commands.length > 0 || (item.ops.length > 0 && item.ops.length === item.pipelines.length));
+        const goesOn = wantCommand && !bang && (pipe.commands.length > 0 || (item.ops.length > 0 && item.ops.length === item.pipelines.length));
         if (!goesOn) endItem();
       } else if (c === ";") {
         this.i++;
@@ -232,6 +236,8 @@ class Parser {
         continue;
       }
       words.push(word);
+      // `function npm`, whose body may be on the next line. Function definitions are not followed.
+      if (words.length === 1 && word.text === "function") this.broken = true;
       if (words.length === 1 && word.text === "[[") {
         const test = this.match(TEST_END);
         if (test === null) {
@@ -388,16 +394,18 @@ class Parser {
         this.i = nl === -1 ? to : to + 1;
       }
       if (!found) this.broken = true;
+      this.inHeredocs += this.i - from;
       if (!quoted) beside.push(this.src.slice(from, this.i));
     }
   }
 }
 
+/** The tree of a command. One that is nested too deeply or too long is `broken` and has no items. */
 export function parseShell(command: string, depth = 0): ShellList {
   try {
     return new Parser(command, depth).parse();
   } catch (error) {
-    if (error instanceof TooDeep || error instanceof RangeError) return { items: [], broken: true };
+    if (error instanceof TooMuch || error instanceof RangeError) return { items: [], broken: true };
     throw error;
   }
 }

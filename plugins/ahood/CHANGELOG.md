@@ -17,6 +17,8 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
   reported" instead of passed, for example `check; > log`, `exec other; check`, or a saved status that
   `printf -v`, `%n` or arithmetic changes before it is handed back. A check on a line after a `<<<` is now
   recognised (#328).
+- Activity tracking: a very long command (over 64 KB, heredoc text not counted) is not looked into, and its
+  result is recorded as not reported. Reading one could take longer than a hook may (#328).
 - Activity tracking: a subagent transcript that was rewritten longer than before no longer counts a
   request twice (#328).
 - `ahood track disable --delete-data` deletes everything recorded for the project on this machine, as the

@@ -3,7 +3,8 @@ import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { checkExitHidden, classifyCommand } from "../../src/tracker/classify.js";
+import { checkExitHidden, classifyCommand, toolInfoFromShell } from "../../src/tracker/classify.js";
+import { MAX_COMMAND_CHARS } from "../../src/tracker/shell-parse.js";
 
 // ahood-cli#328: the shape rules of #323 held against a real bash. Every command runs through `eval '<command>' && pwd`,
 // the wrapper Claude Code uses, with an `npm` that fails: a status that counts as the check's own must not be 0 then.
@@ -65,8 +66,15 @@ describe("a failed check is not recorded as passed", () => {
     "time exit 0; npm test",
     "eval exit 0; npm test",
     "set -n; npm test",
+    // a name that holds `exit`, and a function that takes the check's name
+    "e=exit; $e 0; npm test",
+    'e="exit 0"; $e; npm test',
+    "function npm\n{ true; }\nnpm test",
+    "function npm\n(true)\nnpm test",
     // a command that is only a `!` or a redirect
     "npm test; ! ! ",
+    "npm test && !\nls",
+    "npm test | !\nls",
     "npm test; > log",
     "npm test || > log",
     "npm test | 2>&1",
@@ -101,6 +109,10 @@ describe("a common command keeps its check's result", () => {
     "set -o pipefail && npm test 2>&1 | tee out.log",
     "set -euo pipefail; npm test 2>&1 | tail -20",
     "exec 2>&1; npm test",
+    "mode=executor; npm test",
+    "code=1; $unset ls; npm test",
+    "echo function; npm test",
+    "grep -r function src; npm test",
     "exec > out.log 2>&1; npm test",
     "mkdir -p tmp && npm test",
     "echo start; npm test",
@@ -143,6 +155,30 @@ describe("a common command keeps its check's result", () => {
   ])("%j", (command) => {
     expect(classifyCommand(command)).toBe("test");
     expect(checkExitHidden(command)).toBe(false);
+  });
+});
+
+describe("a very long command", () => {
+  const seconds = (command: string) => {
+    const start = performance.now();
+    const seen = [classifyCommand(command), checkExitHidden(command)];
+    expect(performance.now() - start).toBeLessThan(1000);
+    return seen;
+  };
+
+  it("is read in time, whatever it repeats", () => {
+    for (const part of ["${x[", "${x", "${x:", "$((", "$x", "${!", "%", "%1", "{rc", "-rc", "$[", "x=", "[[ ", "! ", "function "])
+      for (const n of [10_000, 60_000]) seconds(between(`echo ${part.repeat(Math.floor(n / part.length))}`));
+  });
+
+  it("past the limit is not looked into, and its result is not reported", () => {
+    const long = `npm test -- ${"a ".repeat(MAX_COMMAND_CHARS / 2)}`;
+    expect(toolInfoFromShell({ command: long, exitCode: 0 }, null)).toMatchObject({ category: "other", exit_code: null, failure_class: null });
+    expect(toolInfoFromShell({ command: long.slice(0, MAX_COMMAND_CHARS), exitCode: 0 }, null)).toMatchObject({ category: "test", exit_code: 0 });
+  });
+
+  it("does not count the text of a heredoc", () => {
+    expect(seconds(`cat > a.txt <<'EOF'\n${"some text\n".repeat(20_000)}EOF\nnpm test`)).toEqual(["test", false]);
   });
 });
 
