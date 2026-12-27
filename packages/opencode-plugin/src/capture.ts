@@ -24,9 +24,9 @@ import { readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from
 import { join, sep } from "node:path";
 import type { OpencodeEvent } from "./opencode-api.js";
 import { createOpencodeMapper, isCapturedOpencodeType, opencodeEventDirectory, opencodeEventSession, type EventMapper } from "./tracker/adapters/opencode-map.js";
-import { nearestGitRoot, parseConsent, readDeviceSecret, resolveProjectRoot, type ProjectConsent } from "./tracker/consent-read.js";
+import { nearestGitRoot, parseConsent, projectForgotten, readDeviceSecret, resolveProjectRoot, type ProjectConsent } from "./tracker/consent-read.js";
 import { consentFile, ensureDir, FILE_MODE, queueDir, runtimeDir, trackerHome, workerPidFile, workerSpawnMarker } from "./tracker/paths.js";
-import { appendEventWith, recordDrop } from "./tracker/queue-append.js";
+import { appendEventWith, deleteQueue, recordDrop } from "./tracker/queue-append.js";
 import { TRACKER_WORKER_ARGV } from "./generated.js";
 
 /** How long a consent reading is trusted. Enabling or pausing takes effect within this many milliseconds. */
@@ -178,6 +178,11 @@ export function createCapture(options: CaptureOptions = {}): Capture {
           const result = appendEventWith(project.project_id, mapped, new Date(at), (_path, fn) => fn());
           wrote ||= result.status === "queued";
         }
+        // The consent reading may be up to CONSENT_TTL_MS old: take the event back if the project was deleted since.
+        if (projectForgotten(project.project_id)) {
+          deleteQueue(project.project_id);
+          return;
+        }
         if (wrote) {
           lastWrite.set(project.project_id, at);
           if (project.mode === "sync") ensureWorker();
@@ -193,6 +198,7 @@ export function createCapture(options: CaptureOptions = {}): Capture {
         for (const [projectId, last] of lastWrite) {
           if (!projects.has(projectId)) continue;
           recordDrop(queueDir(projectId), { reason: "gap_reconnect", count: 1, first_at: new Date(last).toISOString(), last_at: new Date(at).toISOString() }, new Date(at));
+          if (projectForgotten(projectId)) deleteQueue(projectId);
         }
       } catch {
         // accounting only

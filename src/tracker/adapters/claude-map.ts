@@ -70,6 +70,8 @@ export type ClaudeSessionState = {
   /** Claude Code version read off the transcript, or null before any request. */
   version: string | null;
   plan: { version: number; tasks: Record<string, TaskStatus> };
+  /** The projects this session was recorded for: whose data this file is. Absent in files written by 1.0.3 and older. */
+  projects?: string[];
   touched: number;
 };
 

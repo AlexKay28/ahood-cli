@@ -88,6 +88,8 @@ export type CodexSessionState = {
   /** Tool events seen, for the id of one whose hook carried no tool_use_id. */
   calls: number;
   starts: number;
+  /** The projects this session was recorded for: whose data this file is. Absent in files written by 1.0.3 and older. */
+  projects?: string[];
   /** Milliseconds since the epoch of the newest hook seen; the hook prunes old state files by file time. */
   touched: number;
 };

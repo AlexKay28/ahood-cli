@@ -4,7 +4,7 @@ import { withLock, writeFileAtomic } from "../../lockfile.js";
 import { readConsent, readDeviceSecret } from "../consent-read.js";
 import { resolveConsentRoot } from "../consent.js";
 import { noteSkippedRoot } from "../skipped.js";
-import { ensureDir, FILE_MODE, trackerHome } from "../paths.js";
+import { ensureDir, FILE_MODE, hookStateDir } from "../paths.js";
 import type { ClaudeSessionState } from "./claude-map.js";
 
 // What runs when Claude Code fires a tracking hook (ahood#2141). It is started once per hook by the stable shim
@@ -14,7 +14,6 @@ import type { ClaudeSessionState } from "./claude-map.js";
 //   - it only maps the input and appends to the local queue. Nothing is uploaded from here (a worker does that) and
 //     SessionEnd, whose budget is shared with every other hook, does no more than any other event.
 
-const hooksStateDir = () => join(trackerHome(), "hooks", "state");
 const STATE_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 
 export type HookOutcome = "recorded" | "skipped" | "ignored";
@@ -22,7 +21,11 @@ export type HookOutcome = "recorded" | "skipped" | "ignored";
 function loadState(path: string, fresh: () => ClaudeSessionState): ClaudeSessionState {
   try {
     const parsed = JSON.parse(readFileSync(path, "utf-8")) as ClaudeSessionState;
-    if (parsed && parsed.v === 1 && typeof parsed.attempts === "object" && Array.isArray(parsed.seen)) return parsed;
+    if (parsed && parsed.v === 1 && typeof parsed.attempts === "object" && Array.isArray(parsed.seen)) {
+      // An unreleased build kept a hash of transcript bytes here: it goes with the next write.
+      for (const cursor of Object.values(parsed.agentFiles ?? {})) delete (cursor as { mark?: unknown }).mark;
+      return parsed;
+    }
   } catch {
     // first event of the session, or a state file that did not survive: start clean
   }
@@ -61,11 +64,11 @@ export async function handleClaudeHook(input: string, now: Date = new Date()): P
 
   // Everything below is only needed once consent is known, so it is loaded only then: a hook in a project that never
   // opted in costs little more than starting node.
-  const [{ idOf, mapClaudeHook, newSessionState }, { appendEventWith }] = await Promise.all([import("./claude-map.js"), import("../queue-append.js")]);
+  const [{ idOf, mapClaudeHook, newSessionState }, { appendEventWith }, { dropForgotten }] = await Promise.all([import("./claude-map.js"), import("../queue-append.js"), import("../project-data.js")]);
   const safeId = idOf(sessionId);
   if (!safeId) return "ignored";
   const secret = readDeviceSecret();
-  const dir = hooksStateDir();
+  const dir = hookStateDir("claude-code");
   ensureDir(dir);
   const stateFile = join(dir, `${safeId}.json`);
   let queued = 0;
@@ -73,9 +76,11 @@ export async function handleClaudeHook(input: string, now: Date = new Date()): P
     const state = loadState(stateFile, () => newSessionState(now));
     const events = mapClaudeHook(payload, state, { now, projectId: consent.project_id, secret });
     state.touched = now.getTime();
+    state.projects = [...new Set([...(state.projects ?? []), consent.project_id])];
     writeFileAtomic(stateFile, JSON.stringify(state), FILE_MODE);
     for (const event of events) if (appendEventWith(consent.project_id, event, now, withLock).status === "queued") queued++;
   });
+  dropForgotten(consent.project_id);
   if (payload.hook_event_name === "SessionStart") pruneState(dir, now);
   // Sync mode only: the worker is what uploads, and it is started lazily by the first event that needs it.
   if (queued > 0 && consent.mode === "sync") (await import("../worker.js")).ensureWorker();

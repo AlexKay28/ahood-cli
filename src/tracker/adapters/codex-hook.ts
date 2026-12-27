@@ -4,7 +4,7 @@ import { withLock, writeFileAtomic } from "../../lockfile.js";
 import { codexHome } from "../../setup/paths.js";
 import { consentFor, ensureDeviceSecret, resolveConsentRoot } from "../consent.js";
 import { noteSkippedRoot } from "../skipped.js";
-import { ensureDir, FILE_MODE, trackerHome } from "../paths.js";
+import { ensureDir, FILE_MODE, hookStateDir } from "../paths.js";
 import { idOf, mapCodexHook, newCodexState, type CodexSessionState } from "./codex-map.js";
 
 // What runs when Codex fires a tracking hook (ahood#2146). It is started once per hook by the stable shim
@@ -15,7 +15,6 @@ import { idOf, mapCodexHook, newCodexState, type CodexSessionState } from "./cod
 //     hooks.json runs it for every Codex session on the machine; this is what keeps it to the projects that opted in;
 //   - it only maps the input and appends to the local queue. Nothing is uploaded from here (a worker does that).
 
-const hooksStateDir = () => join(trackerHome(), "hooks", "codex-state");
 const STATE_MAX_AGE_MS = 14 * 24 * 3600 * 1000;
 
 export type HookOutcome = "recorded" | "skipped" | "ignored";
@@ -96,11 +95,11 @@ export async function handleCodexHook(input: string, now: Date = new Date()): Pr
 
   // Everything below is only needed once consent is known, so it is loaded only then: a hook in a project that never
   // opted in costs little more than starting node.
-  const { appendEvent } = await import("../queue.js");
+  const [{ appendEvent }, { dropForgotten }] = await Promise.all([import("../queue.js"), import("../project-data.js")]);
   const safeId = idOf(sessionId);
   if (!safeId) return "ignored";
   const secret = ensureDeviceSecret();
-  const dir = hooksStateDir();
+  const dir = hookStateDir("codex");
   ensureDir(dir);
   const stateFile = join(dir, `${safeId}.json`);
   const autoReview = payload.hook_event_name === "PermissionRequest" ? autoReviewIn(cwd) : false;
@@ -109,9 +108,11 @@ export async function handleCodexHook(input: string, now: Date = new Date()): Pr
     const state = loadState(stateFile, () => newCodexState(now));
     const events = mapCodexHook(payload, state, { now, projectId: consent.project_id, secret, autoReview });
     state.touched = now.getTime();
+    state.projects = [...new Set([...(state.projects ?? []), consent.project_id])];
     writeFileAtomic(stateFile, JSON.stringify(state), FILE_MODE);
     for (const event of events) if (appendEvent(consent.project_id, event, now).status === "queued") queued++;
   });
+  dropForgotten(consent.project_id);
   if (payload.hook_event_name === "SessionStart") pruneState(dir, now);
   // Sync mode only: the worker is what uploads, and it is started lazily by the first event that needs it.
   if (queued > 0 && consent.mode === "sync") (await import("../worker.js")).ensureWorker();

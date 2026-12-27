@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { closeSync, fstatSync, openSync, readSync } from "node:fs";
 import { join } from "node:path";
 import type { Usage } from "../agent-activity/schema.js";
@@ -148,24 +147,30 @@ export function readTranscriptRequests(path: unknown, maxBytes: number = TAIL_BY
 
 /**
  * How far a subagent transcript was read: the byte after the last whole line, the last request id before it, and the
- * time (ms) of the newest record counted. `mark` is a hash of the bytes just before `at`, kept on this device only: the
- * file is only appended to, so when it is shorter than `at`, or those bytes changed, it was rewritten. `after` is set
- * then: byte offsets mean nothing, so it is read from the start and only records newer than `after` count, for good. Records
+ * time (ms) of the newest record counted. `lastAt` is the byte where the line of `last` starts: the file is only appended
+ * to, so when it is shorter than `at`, or that line is another one now, it was rewritten. `after` is set then: byte
+ * offsets mean nothing, so it is read from the start and only records newer than `after` count, for good. Records
  * of one file are in time order, so an old request can never count twice, even when it is put back later; at worst a
  * request is missed (one without a timestamp, or in the same millisecond), which is the side to err on.
  */
-export type SubagentCursor = { at: number; last: string | null; newest?: number; after?: number; mark?: string };
+export type SubagentCursor = { at: number; last: string | null; newest?: number; after?: number; lastAt?: number };
 
 /** A bound on one read, so that a hook cannot be held up by a runaway file. What is past it waits for the next read. */
 export const SUBAGENT_READ_BYTES = 64 * 1024 * 1024;
 const CHUNK_BYTES = 1024 * 1024;
-const MARK_BYTES = 1024;
 
-/** The hash of the last bytes before `at`, or undefined when there are none to read. */
-function markAt(fd: number, at: number): string | undefined {
-  const bytes = Buffer.alloc(Math.min(at, MARK_BYTES));
-  const got = bytes.length === 0 ? 0 : readSync(fd, bytes, 0, bytes.length, at - bytes.length);
-  return got === 0 ? undefined : createHash("sha256").update(bytes.subarray(0, got)).digest("hex").slice(0, 16);
+/** The request id of the record whose line starts at byte `from` and ends before `to`, or null. */
+function requestIdAt(fd: number, from: number, to: number): string | null {
+  const parts: Buffer[] = [];
+  for (let pos = from; pos < to; ) {
+    const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, to - pos));
+    const got = readSync(fd, chunk, 0, chunk.length, pos);
+    const nl = chunk.subarray(0, got).indexOf(10);
+    parts.push(chunk.subarray(0, nl === -1 ? got : nl));
+    if (got === 0 || nl !== -1) break;
+    pos += got;
+  }
+  return requestOf(Buffer.concat(parts).toString("utf-8"))?.id ?? null;
 }
 
 /** Where a subagent's transcript is, from the main transcript's path, or null when that is not a transcript path. */
@@ -178,7 +183,7 @@ export function subagentTranscriptPath(mainPath: unknown, agentId: string): stri
 export function readSubagentRequests(path: unknown, agentId: string, cursor: SubagentCursor = { at: 0, last: null }): { requests: TranscriptRequest[]; cursor: SubagentCursor } {
   if (typeof path !== "string" || path === "") return { requests: [], cursor };
   const byId = new Map<string, TranscriptRequest>();
-  let { at, last, newest, after, mark } = cursor;
+  let { at, last, newest, after, lastAt } = cursor;
   const take = (line: Buffer): boolean => {
     if (!line.includes('"assistant"')) return false;
     const found = requestOf(line.toString("utf-8"));
@@ -191,16 +196,18 @@ export function readSubagentRequests(path: unknown, agentId: string, cursor: Sub
     // One record per content block: a request that was counted in an earlier read may have another block after the cursor.
     if (request.id !== cursor.last) byId.set(request.id, request);
     last = request.id;
+    lastAt = at; // still the start of this line
     return true;
   };
   let fd: number | undefined;
   try {
     fd = openSync(path, "r");
     const size = fstatSync(fd).size;
-    if (size < at || (mark !== undefined && markAt(fd, at) !== mark)) {
+    if (size < at || (lastAt !== undefined && requestIdAt(fd, lastAt, at) !== last)) {
       // Rewritten. Without a known time there is nothing to tell old from new by: only what is appended from here counts.
       after = newest;
       at = newest === undefined && last !== null ? size : 0;
+      lastAt = undefined;
     }
     const parts: Buffer[] = []; // the pieces of a line that spans chunks
     let pos = at;
@@ -222,11 +229,10 @@ export function readSubagentRequests(path: unknown, agentId: string, cursor: Sub
     }
     // A last line without its newline counts once it is whole; a half-written one waits for the next read.
     if (parts.length > 0 && take(Buffer.concat(parts))) at = pos;
-    mark = markAt(fd, at);
   } catch {
-    if (at !== cursor.at) mark = undefined; // unreadable, or gone: what was read so far stands
+    // unreadable, or gone: what was read so far stands
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
-  return { requests: [...byId.values()], cursor: { at, last, ...(newest !== undefined && { newest }), ...(after !== undefined && { after }), ...(mark !== undefined && { mark }) } };
+  return { requests: [...byId.values()], cursor: { at, last, ...(newest !== undefined && { newest }), ...(after !== undefined && { after }), ...(lastAt !== undefined && { lastAt }) } };
 }

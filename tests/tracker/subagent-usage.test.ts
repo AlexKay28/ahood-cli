@@ -193,14 +193,38 @@ describe("nothing is counted twice", () => {
     expect(ids()).toEqual(["msg_3"]);
   });
 
-  it("a cursor written by 1.0.3, which has no mark, goes on where it was", () => {
+  it("a cursor written by 1.0.3, which has no lastAt, goes on where it was", () => {
     const { file } = session(rec("msg_1", 5) + rec("msg_2", 6));
-    const { mark, ...old } = readSubagentRequests(file, "a1").cursor;
-    expect(mark).toMatch(/^[0-9a-f]{16}$/);
+    const { lastAt, ...old } = readSubagentRequests(file, "a1").cursor;
+    expect(lastAt).toBe(rec("msg_1", 5).length);
     appendFileSync(file, rec("msg_3", 7));
     const next = readSubagentRequests(file, "a1", old);
     expect(next.requests.map((r) => r.id)).toEqual(["msg_3"]);
-    expect(next.cursor.mark).toMatch(/^[0-9a-f]{16}$/);
+    expect(next.cursor.lastAt).toBe((rec("msg_1", 5) + rec("msg_2", 6)).length);
+  });
+
+  it("the cursor holds an id, offsets and times, and nothing made from the transcript's content", () => {
+    const { cursor } = readSubagentRequests(agentFile("a1"), "a1");
+    expect(Object.keys(cursor).sort()).toEqual(["at", "last", "lastAt", "newest"]);
+    for (const k of ["at", "lastAt", "newest"] as const) expect(cursor[k]).toEqual(expect.any(Number));
+  });
+
+  it("a file rewritten twice, and one whose last record spans several reads", () => {
+    const at = (s: string) => ({ timestamp: `2026-12-15T15:26:${s}Z` });
+    const long = (id: string, s: string) => rec(id, 5, { ...at(s), padding: "x".repeat(200_000) });
+    const { file } = session(long("msg_1", "01.000"));
+    let { cursor } = readSubagentRequests(file, "a1");
+    const ids = () => {
+      const r = readSubagentRequests(file, "a1", cursor);
+      cursor = r.cursor;
+      return r.requests.map((q) => q.id);
+    };
+    expect(ids()).toEqual([]);
+    const note = '{"note":1}\n';
+    writeFileSync(file, note + long("msg_1", "01.000") + long("msg_2", "02.000"));
+    expect(ids()).toEqual(["msg_2"]);
+    writeFileSync(file, note + note + long("msg_1", "01.000") + long("msg_2", "02.000") + long("msg_3", "03.000"));
+    expect(ids()).toEqual(["msg_3"]);
   });
 
   it("a record that names another agent is not this agent's", () => {
@@ -281,6 +305,18 @@ describe("through the hook, with consent", () => {
     if (saved === undefined) delete process.env.AHOOD_TRACKER_HOME;
     else process.env.AHOOD_TRACKER_HOME = saved;
     rmSync(dirname(home), { recursive: true, force: true });
+  });
+
+  it("a content hash left in the state by an unreleased build is gone after the next hook, whatever it is about", async () => {
+    const repo = join(dir, "repo");
+    mkdirSync(join(repo, ".git"), { recursive: true });
+    enableProject(repo);
+    const hookInput = JSON.stringify({ session_id: "s1", cwd: repo, prompt_id: "p1", hook_event_name: "UserPromptSubmit" });
+    await handleClaudeHook(hookInput);
+    const file = join(home, "hooks", "state", "s1.json");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(readFileSync(file, "utf-8")), agentFiles: { a1: { at: 5, last: "msg_1", mark: "0123456789abcdef" } } }));
+    await handleClaudeHook(hookInput);
+    expect(JSON.parse(readFileSync(file, "utf-8")).agentFiles).toEqual({ a1: { at: 5, last: "msg_1" } });
   });
 
   it("a large subagent transcript (20 MB, 300 requests) is queued once and well inside the hook's 5 s", async () => {

@@ -4,6 +4,7 @@ import { toolInfoFromShell } from "./classify.js";
 import { SCHEMA_VERSION, type AgentActivityEvent } from "./agent-activity/schema.js";
 import { admitEvent } from "./redact.js";
 import { appendEvent, type AppendResult } from "./queue.js";
+import { dropForgotten } from "./project-data.js";
 import { ensureWorker } from "./worker.js";
 import { noteSkippedRoot } from "./skipped.js";
 
@@ -27,6 +28,7 @@ export function recordEvent(cwd: string, raw: unknown, now: Date = new Date()): 
   }
   if (consent.paused) return { status: "skipped", reason: "paused" };
   const result = appendEvent(consent.project_id, raw, now);
+  dropForgotten(consent.project_id);
   // Sync mode only: queueing is all a local-only or never-enabled project does. The worker is what uploads,
   // and it is started here, lazily, the first time an event needs it.
   if (result.status === "queued" && consent.mode === "sync") ensureWorker();

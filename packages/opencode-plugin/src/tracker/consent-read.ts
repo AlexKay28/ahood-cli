@@ -71,6 +71,20 @@ export function readConsent(): ConsentRead {
   }
 }
 
+/**
+ * Whether a project's record is gone from the consent file, so nothing may be kept for it (project-data.ts). Only a
+ * file that parses and does not hold the id anywhere says so: one that is missing or unreadable, or has a record this
+ * version does not understand, must not cost anyone their data.
+ */
+export function projectForgotten(projectId: string): boolean {
+  try {
+    const text = readFileSync(consentFile(), "utf-8");
+    return !parseConsent(text).unreadable && !text.includes(projectId);
+  } catch {
+    return false;
+  }
+}
+
 export function readDeviceSecret(): Buffer | null {
   const path = secretFile();
   if (!existsSync(path)) return null;

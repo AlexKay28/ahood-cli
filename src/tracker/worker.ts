@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { currentHostIdentity, isPidDead } from "../lockfile.js";
 import { CLI_VERSION } from "../version.js";
 import { ensureDir, FILE_MODE, runtimeDir, trackerHome, workerPidFile, workerSpawnMarker } from "./paths.js";
+import { dropForgotten } from "./project-data.js";
 import { syncProjects, tuning, uploadTick, type Tuning, type UploadOptions } from "./uploader.js";
 
 // The tracker worker (ahood#2143): ONE background process per OS user that uploads every syncing project's
@@ -262,6 +263,7 @@ export async function runWorker(options: WorkerOptions = {}): Promise<WorkerExit
           // it is retried on the next pass, and the worker counts it as busy so it does not idle out mid-problem.
           busy = true;
         }
+        dropForgotten(project.project_id); // deleted while an upload was on its way
       }
       options.onPass?.();
       if (busy) lastBusyAt = now().getTime();

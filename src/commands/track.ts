@@ -18,8 +18,9 @@ import {
 } from "../tracker/consent.js";
 import { deleteConnection } from "../tracker/connection.js";
 import { trackerHome } from "../tracker/paths.js";
-import { describeNotTracked, notTrackedRoots, type SkippedRoot } from "../tracker/skipped.js";
-import { deleteQueue, discardPending, queueStats, readDropped, readEvents } from "../tracker/queue.js";
+import { deleteProjectData } from "../tracker/project-data.js";
+import { clearSkippedRoot, describeNotTracked, notTrackedRoots, type SkippedRoot } from "../tracker/skipped.js";
+import { discardPending, queueStats, readDropped, readEvents } from "../tracker/queue.js";
 import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
@@ -286,21 +287,26 @@ function disable(args: string[]): void {
   const captureRemoved = removeCaptures(root);
   const hasData = queueStats(before.project_id).segments > 0;
   // Syncing ends first and completely: the upload credential is deleted from this machine and a worker that has
-  // nothing left to sync is told to stop. The queued data is a separate choice (--delete-data).
+  // nothing left to sync is told to stop. The recorded data is a separate choice (--delete-data).
   const wasSync = before.mode === "sync";
-  disableProject(root, hasData && !wipe);
+  const keep = hasData && !wipe;
+  disableProject(root, keep);
   const tokenDeleted = deleteConnection(before.project_id);
   if (wasSync) abandonInflight(before.project_id);
   const workerStopped = syncProjects().length === 0 ? stopWorker() : false;
-  const deleted = wipe ? deleteQueue(before.project_id) : false;
+  // Without a record nothing could reach what is left, so then it goes too, also when nothing was queued. After the
+  // record: whoever is still writing sees that it is gone (project-data.ts).
+  const removed = keep ? false : deleteProjectData(before.project_id);
+  if (wipe) clearSkippedRoot(root);
+  const deleted = wipe && (removed || tokenDeleted);
   out(
     p.has("--json"),
-    { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: hasData && !wipe, credential_deleted: tokenDeleted, worker_stopped: workerStopped, capture: captureRemoved },
+    { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: keep, credential_deleted: tokenDeleted, worker_stopped: workerStopped, capture: captureRemoved },
     () => {
       console.log(
         `Tracking disabled for ${sanitizeForTerminal(root, 300)}.` +
           (tokenDeleted ? " The upload credential was deleted from this machine." : "") +
-          (deleted ? " Its queued events were deleted." : hasData ? " Its queued events were kept; add --delete-data to remove them." : ""),
+          (deleted ? " Everything recorded for it on this machine was deleted." : hasData ? " Its queued events were kept; add --delete-data to remove them." : ""),
       );
       printCapture(captureRemoved, []);
     },

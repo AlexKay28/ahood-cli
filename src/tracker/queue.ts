@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, chmodSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { withLock } from "../lockfile.js";
 import { validateEvent, type AgentActivityEvent } from "./agent-activity/schema.js";
@@ -39,6 +39,7 @@ export {
   QUEUE_MAX_AGE_MS,
   QUEUE_MAX_BYTES,
   SEGMENT_MAX_BYTES,
+  deleteQueue,
   readCursor,
   recordDrop,
   segmentsOf,
@@ -285,12 +286,4 @@ export function discardPending(projectId: string, reason: "paused" | "account_ch
   const n = pending.entries.length;
   if (n > 0) recordDrop(queueDir(projectId), { reason, count: n, first_at: pending.entries[0].event.timestamp, last_at: pending.entries[n - 1].event.timestamp }, now);
   return n;
-}
-
-/** Deletes this project's queue folder and nothing else. */
-export function deleteQueue(projectId: string): boolean {
-  const dir = queueDir(projectId);
-  if (!existsSync(dir)) return false;
-  rmSync(dir, { recursive: true, force: true });
-  return true;
 }

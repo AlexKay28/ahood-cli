@@ -7,6 +7,7 @@ import {
   readSync,
   readdirSync,
   readFileSync,
+  rmSync,
   statSync,
   unlinkSync,
   writeFileSync,
@@ -160,6 +161,14 @@ export function appendEventWith(projectId: string, raw: unknown, now: Date, lock
   chmodSync(file, FILE_MODE);
   enforceCapsWith(projectId, now, lock);
   return { status: "queued", bytes };
+}
+
+/** Deletes one project's queue folder and nothing else. Retries when another process puts a file in it meanwhile. */
+export function deleteQueue(projectId: string): boolean {
+  const dir = queueDir(projectId);
+  if (!existsSync(dir)) return false;
+  rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+  return true;
 }
 
 // --- caps ---------------------------------------------------------------------------

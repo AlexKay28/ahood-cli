@@ -40,6 +40,8 @@ export const inflightFile = (projectId: string) => join(queueDir(projectId), "in
 /** The one worker per OS user: its pidfile, and the marker a spawner leaves so a burst of hooks starts one. */
 export const workerPidFile = () => join(trackerHome(), "worker.pid");
 export const workerSpawnMarker = () => join(trackerHome(), "worker.spawning");
+/** What the hooks of one harness remember of a session, one file per session. The opencode plugin keeps this in memory. */
+export const hookStateDir = (harness: "claude-code" | "codex") => join(trackerHome(), "hooks", harness === "codex" ? "codex-state" : "state");
 /** Stable copy of the worker's code, outside any npx cache. */
 export const runtimeDir = () => join(trackerHome(), "runtime");
 

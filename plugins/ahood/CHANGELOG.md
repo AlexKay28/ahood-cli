@@ -19,6 +19,9 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
   recognised (#328).
 - Activity tracking: a subagent transcript that was rewritten longer than before no longer counts a
   request twice (#328).
+- `ahood track disable --delete-data` deletes everything recorded for the project on this machine, as the
+  consent text says, and not only its queue: also upload state, what the hooks remember of its sessions,
+  and the note of its folder. A hook or an upload running at that moment does not write it back.
 
 ## 1.0.3
 
