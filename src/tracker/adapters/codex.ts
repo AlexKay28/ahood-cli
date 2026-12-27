@@ -3,7 +3,7 @@ import { applyChanges, backupStamp } from "../../setup/file-changes.js";
 import { codexHome, displayPath } from "../../setup/paths.js";
 import { codexHarness } from "../../setup/harnesses/codex.js";
 import { codexHookCommand, hooksFilePath, inspectHooks, planHooksInstall, planHooksRemove, readHookTrust, TRUST_HINT } from "../../setup/harnesses/codex-hooks.js";
-import { consentFor } from "../consent.js";
+import { consentFor, idIsShared } from "../consent.js";
 import { installsOf, recordInstall, takeInstall, transferOwnership } from "./capture-state.js";
 import { CODEX_HOOK_EVENTS, mapCodexHook, newCodexState } from "./codex-map.js";
 import { codexShimPath, installCodexRuntime, refreshCodexRuntime, removeCodexRuntime } from "./codex-runtime.js";
@@ -73,7 +73,8 @@ function installCapture(projectRoot: string): CaptureChange {
 function removeCapture(projectRoot: string): CaptureChange {
   const projectId = projectIdOf(projectRoot);
   // Nothing recorded for this project means nothing of ours to remove; that is not worth a line, so no note.
-  if (!projectId) return empty();
+  // A record another folder shares is still that folder's.
+  if (!projectId || idIsShared(projectRoot)) return empty();
   try {
     const record = takeInstall(harness, projectId);
     if (!record) return empty();

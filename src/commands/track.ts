@@ -12,6 +12,7 @@ import {
   consentFor,
   disableProject,
   enableProject,
+  idIsShared,
   markDeleting,
   readConsent,
   resolveConsentRoot,
@@ -289,6 +290,21 @@ function disable(args: string[]): void {
   }
   // Capture first: it looks the project up by its consent record, which the next step may remove.
   const captureRemoved = removeCaptures(root);
+  if (idIsShared(root)) {
+    // Its data, upload credential and capture records are as much the other folder's: only this record goes.
+    disableProject(root, false);
+    if (wipe) clearSkippedRoot(root);
+    const stopped = syncProjects().length === 0 ? stopWorker() : false;
+    out(
+      p.has("--json"),
+      { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: false, data_kept: true, credential_deleted: false, worker_stopped: stopped, capture: captureRemoved, shared_id: true },
+      () => {
+        console.log(`Tracking disabled for ${sanitizeForTerminal(root, 300)}. Another folder in consent.json has the same project id (${before.project_id}), so nothing recorded under it was deleted; \`ahood track disable --delete-data\` in that folder deletes it.`);
+        printCapture(captureRemoved, []);
+      },
+    );
+    return;
+  }
   const hasData = queueStats(before.project_id).segments > 0;
   // Syncing ends first and completely: the upload credential is deleted from this machine and a worker that has
   // nothing left to sync is told to stop. The recorded data is a separate choice (--delete-data).
@@ -302,7 +318,7 @@ function disable(args: string[]): void {
   const workerStopped = syncProjects().length === 0 ? stopWorker() : false;
   if (wipe) clearSkippedRoot(root);
   const removed = keep ? false : forgetProject(root, before.project_id);
-  const deleted = wipe && (removed || tokenDeleted);
+  const deleted = (wipe || before.deleting === true) && (removed || tokenDeleted);
   out(
     p.has("--json"),
     { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: keep, credential_deleted: tokenDeleted, worker_stopped: workerStopped, capture: captureRemoved },
@@ -310,7 +326,7 @@ function disable(args: string[]): void {
       console.log(
         `Tracking disabled for ${sanitizeForTerminal(root, 300)}.` +
           (tokenDeleted ? " The upload credential was deleted from this machine." : "") +
-          (deleted ? " Everything recorded for it on this machine was deleted." : hasData ? " Its queued events were kept; add --delete-data to remove them." : ""),
+          (deleted ? " Everything recorded for it on this machine was deleted." : keep ? " Its queued events were kept; add --delete-data to remove them." : ""),
       );
       printCapture(captureRemoved, []);
     },

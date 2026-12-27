@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { withLock, writeFileAtomic } from "../lockfile.js";
 import type { Harness } from "./agent-activity/schema.js";
 import { deleteConnection } from "./connection.js";
-import { disableProject, markDeleting } from "./consent.js";
+import { disableProject, idIsShared, markDeleting } from "./consent.js";
 import { projectForgotten, readConsent } from "./consent-read.js";
 import { deleteInside, FILE_MODE, hookStateDir, isProjectId, trackerHome } from "./paths.js";
 import { deleteQueue, readEvents } from "./queue.js";
@@ -107,8 +107,15 @@ export function deleteProjectData(projectId: string): boolean {
   return removed;
 }
 
-/** Turns tracking off for a project and deletes its data, its record last. Whether there was any data. */
+/**
+ * Turns tracking off for a project and deletes its data, its record last. Whether there was any data. When another
+ * record has the same id only the record goes: the data stays for that one.
+ */
 export function forgetProject(root: string, projectId: string): boolean {
+  if (idIsShared(root)) {
+    disableProject(root, false);
+    return false;
+  }
   markDeleting(root);
   let removed: boolean;
   try {

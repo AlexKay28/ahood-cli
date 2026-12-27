@@ -3,12 +3,14 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { track } from "../../src/commands/track.js";
+import { recordInstall } from "../../src/tracker/adapters/capture-state.js";
 import { deleteConnection, writeConnection } from "../../src/tracker/connection.js";
 import { consentFor, enableProject, readConsent } from "../../src/tracker/consent.js";
 import { trackingChecks } from "../../src/tracker/doctor.js";
 import { connectionFile, consentFile, inflightFile, isProjectId, queueDir, syncStateFile, trackerHome } from "../../src/tracker/paths.js";
 import * as projectData from "../../src/tracker/project-data.js";
 import { appendEvent, deleteQueue, readEvents } from "../../src/tracker/queue.js";
+import { recordEvent } from "../../src/tracker/record.js";
 import { tuning } from "../../src/tracker/uploader.js";
 import { runWorker } from "../../src/tracker/worker.js";
 import { fakeRunner, setupHomeEnv } from "../helpers/harness-env.js";
@@ -96,6 +98,49 @@ describe("what a project id may delete", () => {
     expect(readdirSync(join(sandbox, "elsewhere"))).toEqual(["file"]);
   });
 
+  it.each([[["disable", "--delete-data"]], [["disable"]]])("%j where another record has the same id turns off this folder only and deletes nothing of the id", async (args) => {
+    const server = await startFakeServer();
+    try {
+      const { projectId: id } = syncedProject(mine, server);
+      const other = newRepo();
+      const file = JSON.parse(readFileSync(consentFile(), "utf-8"));
+      writeFileSync(consentFile(), JSON.stringify({ ...file, projects: [...file.projects, { ...file.projects[0], root: other }] }));
+      appendEvent(id, makeEvent(id));
+      put(inflightFile(id), "{}");
+      put(join(trackerHome(), "hooks", "state", "s1.json"), JSON.stringify({ projects: [id] }));
+      recordInstall({ harness: "opencode", project_id: id, config_path: "x", added_by_tracker: true, installed_at: "t" });
+      recordInstall({ harness: "codex", project_id: id, config_path: "x", added_by_tracker: true, installed_at: "t" });
+      recordInstall({ harness: "claude-code", project_id: id, config_path: "x", added_by_tracker: true, installed_at: "t" });
+      const kept = () => allFiles(trackerHome()).filter((f) => f.path !== consentFile());
+      const before = kept();
+      const theirs = consentFor(other);
+      await track(args);
+      expect(out.join("\n")).toMatch(/another folder.*same project id.*nothing.*deleted/is);
+      expect(consentFor(mine)).toBeNull();
+      expect(consentFor(other)).toEqual(theirs);
+      expect(kept()).toEqual(before);
+      // The last one that has the id takes its data along.
+      process.chdir(other);
+      await track(["disable", "--delete-data", "--json"]);
+      expect(JSON.parse(out.at(-1)!)).toMatchObject({ data_deleted: true, credential_deleted: true });
+      expect(existsSync(queueDir(id))).toBe(false);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("a deletion that was left unfinished under an id another record has is not finished, by anyone", async () => {
+    const { project_id: id } = enableProject(mine).consent;
+    const other = newRepo();
+    const file = JSON.parse(readFileSync(consentFile(), "utf-8"));
+    writeFileSync(consentFile(), JSON.stringify({ ...file, projects: [{ ...file.projects[0], enabled: false, deleting: true }, { ...file.projects[0], root: other }] }));
+    recordEvent(other, makeEvent(id, { event_id: "evt_theirs" }));
+    expect(readEvents(id).events).toHaveLength(1);
+    await track(["enable", "--local", "--consent"]);
+    expect(readEvents(id).events).toHaveLength(1);
+    expect(consentFor(mine)?.project_id).not.toBe(id);
+  });
+
   describe("a delete that fails", () => {
     it("is reported, tracking is off all the same, and the next run finishes the job", async () => {
       const { project_id: id } = enableProject(mine).consent;
@@ -119,7 +164,11 @@ describe("what a project id may delete", () => {
       chmodSync(dir, 0o500);
       await expect(track(["disable", "--delete-data"])).rejects.toThrow(/could not be deleted.*s1\.json/s);
       chmodSync(dir, 0o700);
+      appendEvent(id, makeEvent(id));
       await track(["disable"]); // plain disable finishes it as well
+      expect(out.at(-1)).toMatch(/Everything recorded for it on this machine was deleted/);
+      expect(out.join()).not.toMatch(/were kept/);
+      expect(existsSync(queueDir(id))).toBe(false);
       expect(readdirSync(dir)).toEqual([]);
       expect(consentFor(mine)).toBeNull();
     });

@@ -27,6 +27,7 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
   If something cannot be deleted, the command says so and a second run finishes the job.
 - Activity tracking: a project id in `consent.json` that ahood did not make is refused, and nothing is read,
   written or deleted under it. An edited id such as `../..` could name a folder outside the tracker's.
+  When two folders share an id, disabling one no longer deletes the other's data and credential.
 
 ## 1.0.3
 

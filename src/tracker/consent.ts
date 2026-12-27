@@ -195,6 +195,13 @@ export function disableProject(root: string, keepRecord: boolean): ProjectConsen
   return before;
 }
 
+/** Whether another folder's record has the same project id (a record copied by hand): what is kept under it is not only `root`'s. */
+export function idIsShared(root: string): boolean {
+  const { projects } = readConsent();
+  const id = projects.find((p) => p.root === root)?.project_id;
+  return projects.some((p) => p.root !== root && p.project_id === id);
+}
+
 /** Turns tracking off for `root` and marks its record: from here on nobody keeps anything for it (projectForgotten). */
 export function markDeleting(root: string): void {
   mutate((projects) =>

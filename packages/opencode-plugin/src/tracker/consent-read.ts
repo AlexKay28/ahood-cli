@@ -85,7 +85,9 @@ export function projectForgotten(projectId: string): boolean {
   try {
     const text = readFileSync(consentFile(), "utf-8");
     const read = parseConsent(text);
-    return !read.unreadable && (!text.includes(projectId) || read.projects.some((p) => p.project_id === projectId && p.deleting === true));
+    if (read.unreadable) return false;
+    const records = read.projects.filter((p) => p.project_id === projectId);
+    return !text.includes(projectId) || (records.length > 0 && records.every((p) => p.deleting === true));
   } catch {
     return false;
   }
