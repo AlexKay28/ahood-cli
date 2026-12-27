@@ -6,8 +6,8 @@ import { project } from "../../src/tracker/agent-activity/project.js";
 import { parseEventsJsonl } from "../../src/tracker/agent-activity/schema.js";
 
 // ahood-cli#318: the shared fixtures must give the same JSON in both repos. The expected files were recorded by running
-// the WEB repo's own schema.ts, project.ts and phases.ts (AlexKay28/ahood@33c0fc96), not this copy. When the web
-// contract changes, copy its files and fixtures and record the output again from there; never edit an expected file.
+// the WEB repo's own schema.ts, project.ts and phases.ts at the commit in web-copy.json, not this copy. When the web
+// contract changes, run scripts/sync-web-copy.mjs, which copies and records again; never edit an expected file.
 const FIXTURES = join(__dirname, "..", "..", "src", "tracker", "agent-activity", "fixtures");
 const EXPECTED = join(__dirname, "..", "fixtures", "tracker", "agent-activity-expected");
 const names = readdirSync(FIXTURES).map((f) => f.replace(/\.jsonl$/, ""));

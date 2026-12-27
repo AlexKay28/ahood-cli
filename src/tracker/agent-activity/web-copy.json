@@ -1,0 +1,37 @@
+{
+  "repo": "AlexKay28/ahood",
+  "commit": "33c0fc967fe010aec639193b93b83e92f3a7752a",
+  "modules": {
+    "schema.ts": "1095c000b16d0639c6c9f4e96810bbc4f0136e7591ed0965e24e53469fd0dc02",
+    "project.ts": "95874dd27057da9e684bc066b402f66ea3f203d6fa3f8fa68f5e265a986dc19a",
+    "phases.ts": "501a4d38916cbe9464441c7b59fed5babe7e8e8f32cae7fe05d54a30cbcf9eed"
+  },
+  "fixtures": {
+    "completion.jsonl": "51461fa3a31832b1c77f42d3502576af7d0c4c99f0d1ae0b1b796764352e6ea7",
+    "cost-unknown.jsonl": "77943d9a11aad2c13e11ab23a9006e74ca2d8d28e0c35e547c28c20884568a1e",
+    "demo-multi.jsonl": "99a14be8d7b193a69023968c9620af58ed1e8173f1e17d0150a714b8a39a71f6",
+    "f1-no-plan.jsonl": "e8d4962d90f51c3630bd140341f7b7338118f80b064deae29387000e47affaf5",
+    "f2-failed-check.jsonl": "67a610ee307e1fb5f705e634e15b645b20e97e198bf55685fee7037408289437",
+    "flow-compaction.jsonl": "301d4455d905e212d3bec5ecfc1e6a83f297782f058d728ade6ade4f1a00a29e",
+    "flow-edit-test-loop.jsonl": "6233c1b2b5ad59b71142055403c8ceff60ec5c7152f2a70c5df98f5be03822c6",
+    "flow-no-plan.jsonl": "ead80cc7014a7ff91bdd7897d8c5233b4459a6aeb98a410dc17a8e9e6d2cde59",
+    "flow-permission-wait.jsonl": "d0c506004cf52918cfae7c3698da842082327e5de8a4fd5e6f0b35312357b18c",
+    "flow-subagent.jsonl": "aa5f69ffc8c2c2f58a30cb6b2f52657a2f8488aa224f5f0a6d99a5e8314a8adc",
+    "reconciliation.jsonl": "86b334b49a8949cc00d0fadb256898fac6b78316069d6d399ee8d226e74d2af8",
+    "refused-check.jsonl": "ac1c2de8ad76db95c6e8c8aeacf73a4d488c230e48138a01ef37d516750cdf65"
+  },
+  "expected": {
+    "completion.json": "27f92afbad91e9833579c49e69ef8948928ee38d6f58a1fdd89a102bce03ba84",
+    "cost-unknown.json": "89e49e4674fbe45bd5a1b92d98babf745f399489f8505c8bc497232fd85bb71b",
+    "demo-multi.json": "81f7c49b4a55e5e96aec1548a91f597646e2512fba706a74d89240b87473707a",
+    "f1-no-plan.json": "8fcdbcf1d9e104fa06aa46335c2b65b5b9f056be1f2092cc4e3abedfc11f818b",
+    "f2-failed-check.json": "d5ef9d089da1da550730befba328b480de89e5fc9035ef368ca8040e320cc498",
+    "flow-compaction.json": "554fa8816d960d709c252a7ffa1788eb9dfc6b2191d106c58fd9eaf5e127b310",
+    "flow-edit-test-loop.json": "95fa5b9b52f44b166e841e84a43478276431e32786aecc582cbda898e4d69210",
+    "flow-no-plan.json": "863031027f5f902de80032bf2d40c498cc8da11724dd38f848be8e485bbe8a6c",
+    "flow-permission-wait.json": "c091cf23383fdf6cb9f3a589d10f60f2adc9aaee84fc3d353785e29876a30efb",
+    "flow-subagent.json": "766207e4919ed04f86026a520570000dc2a5a9c5e791ce1dc1611c88eb46ff7b",
+    "reconciliation.json": "c390336414c680de23cbef2f4301a3e0f7020da08a5d57743e772789bf0a8bc5",
+    "refused-check.json": "43f938693a3516247dffb0826e326918176413a2168de4e9425515dfd736a695"
+  }
+}

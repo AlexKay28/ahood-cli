@@ -1,8 +1,9 @@
 # agent-activity: event contract and projection
 
-> **This is a copy. The canonical source is the web repo** (`lib/agent-activity/` in AlexKay28/ahood), copied at
-> `33c0fc96`. "This repository" below means the web repo. `schema.ts`, `project.ts`, `phases.ts` and `fixtures/` are
-> never changed here first: change them there, copy them, and record the expected output again.
+> **This is a copy. The canonical source is the web repo** (`lib/agent-activity/` in AlexKay28/ahood); `web-copy.json`
+> names the commit. "This repository" below means the web repo. `schema.ts`, `project.ts`, `phases.ts`, `fixtures/` and
+> the recorded outputs are never edited here: a test fails when they are. Change them there, then run
+> `node scripts/sync-web-copy.mjs --from <web checkout>`, which copies the last commit and records the outputs again.
 > `tests/tracker/agent-activity-parity.test.ts` compares this copy with the output the web code gives for every
 > shared fixture. The web-only files named at the end do not exist here.
 
