@@ -69,12 +69,15 @@ class Parser {
     let item: Item = { pipelines: [], ops: [], background: false };
     let pipe: Pipeline = { negated: false, commands: [] };
     let wantCommand = true; // false once the current pipeline has a command that no `|` follows
+    let bang = false; // a `!` whose command has not come yet
     let nesting = 0;
     let cases = 0;
     let closed = end === "";
 
     const endPipe = () => {
       if (pipe.commands.length > 0) item.pipelines.push(pipe);
+      if (bang) this.broken = true; // a `!` without a command has a status of its own
+      bang = false;
       pipe = { negated: false, commands: [] };
       wantCommand = true;
     };
@@ -88,6 +91,7 @@ class Parser {
     const add = (command: Command) => {
       if (!wantCommand) this.broken = true;
       pipe.commands.push(command);
+      bang = false;
       wantCommand = false;
     };
 
@@ -155,6 +159,7 @@ class Parser {
       } else if (wantCommand && c === "!" && /\s/.test(next ?? "")) {
         this.i++;
         pipe.negated = !pipe.negated;
+        bang = true;
       } else if (wantCommand && (closer = this.match(CLOSER)) !== null) {
         if (closer === "esac") cases = Math.max(0, cases - 1);
         nesting = Math.max(0, nesting - 1);

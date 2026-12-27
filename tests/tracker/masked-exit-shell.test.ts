@@ -60,9 +60,13 @@ describe("a failed check is not recorded as passed", () => {
     "builtin exit 0; npm test",
     "FOO=1 exit 0; npm test",
     "$unset exit 0; npm test",
+    "${unset}exit 0; npm test",
+    "exit$unset; npm test",
     "time exit 0; npm test",
+    "eval exit 0; npm test",
     "set -n; npm test",
-    // a command that is only a redirect
+    // a command that is only a `!` or a redirect
+    "npm test; ! ! ",
     "npm test; > log",
     "npm test || > log",
     "npm test | 2>&1",
@@ -106,6 +110,8 @@ describe("a common command keeps its check's result", () => {
     "[[ -d src ]]; npm test",
     "for i in 1 2; do echo $i; done; npm test",
     "files=(a b); npm test",
+    'eval "$(echo CI=1)"; npm test',
+    "! ls nothing; npm test",
     "wc -c <<< abc\nnpm test",
     "npm test && echo ok",
     "npm test && echo ok && ls",
