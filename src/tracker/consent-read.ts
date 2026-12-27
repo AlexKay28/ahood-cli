@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, join, parse, resolve } from "node:path";
-import { consentFile, secretFile } from "./paths.js";
+import { consentFile, isMissing, isProjectId, secretFile } from "./paths.js";
 
 // The READ half of local-tracking consent (ahood#2139): what a consent record is and how to read one, with no
 // writer and no lock. consent.ts (the CLI's side, which writes) re-exports it; @ahood/opencode-plugin ships a
@@ -27,11 +27,15 @@ export type ProjectConsent = {
   disabled_at: string | null;
   /** Present once the user agreed to upload (mode "sync"): which words, and when. */
   sync?: { consent_version: number; consented_at: string };
+  /** Its data is being deleted. The record goes last, so that a deletion that failed can be finished. */
+  deleting?: true;
 };
 
-export type ConsentRead = { projects: ProjectConsent[]; present: boolean; unreadable: boolean };
+/** `invalid`: every other record: one whose project_id is none, or of a form this version does not know. Nothing is recorded for it and it stays in the file as it is. */
+export type ConsentRead = { projects: ProjectConsent[]; invalid: unknown[]; present: boolean; unreadable: boolean };
 
-const NONE: ConsentRead = { projects: [], present: false, unreadable: false };
+const NONE: ConsentRead = { projects: [], invalid: [], present: false, unreadable: false };
+const UNREADABLE: ConsentRead = { projects: [], invalid: [], present: true, unreadable: true };
 
 function isProject(v: unknown): v is ProjectConsent {
   if (typeof v !== "object" || v === null) return false;
@@ -53,21 +57,44 @@ function isProject(v: unknown): v is ProjectConsent {
 export function parseConsent(text: string): ConsentRead {
   try {
     const parsed = JSON.parse(text) as { projects?: unknown };
-    if (!parsed || !Array.isArray(parsed.projects)) return { projects: [], present: true, unreadable: true };
-    return { projects: parsed.projects.filter(isProject), present: true, unreadable: false };
+    if (!parsed || !Array.isArray(parsed.projects)) return UNREADABLE;
+    const read: ConsentRead = { projects: [], invalid: [], present: true, unreadable: false };
+    for (const record of parsed.projects) {
+      if (isProject(record) && isProjectId(record.project_id)) read.projects.push(record);
+      else read.invalid.push(record);
+    }
+    return read;
   } catch {
-    return { projects: [], present: true, unreadable: true };
+    return UNREADABLE;
   }
 }
 
-/** Never creates anything. A file that does not parse reads as "no consent" (fail closed) and says so. */
+/** Never creates anything. A file that does not parse, or may not be read, reads as "no consent" (fail closed) and says so. */
 export function readConsent(): ConsentRead {
-  const path = consentFile();
-  if (!existsSync(path)) return NONE;
   try {
-    return parseConsent(readFileSync(path, "utf-8"));
+    return parseConsent(readFileSync(consentFile(), "utf-8"));
+  } catch (error) {
+    return isMissing(error) ? NONE : UNREADABLE;
+  }
+}
+
+/** The project id a record of any form gives, for `invalid` ones too. */
+export const recordId = (record: unknown): unknown => (record as { project_id?: unknown } | null)?.project_id;
+
+/**
+ * Whether a project's record is gone from the consent file, or marked as being deleted, so nothing may be kept for it
+ * (project-data.ts). Gone means a file that parses and does not hold the id anywhere: one that is missing or
+ * unreadable, or has a record this version does not understand, must not cost anyone their data.
+ */
+export function projectForgotten(projectId: string): boolean {
+  try {
+    const text = readFileSync(consentFile(), "utf-8");
+    const read = parseConsent(text);
+    if (read.unreadable) return false;
+    const records = read.projects.filter((p) => p.project_id === projectId);
+    return !text.includes(projectId) || (records.length > 0 && records.every((p) => p.deleting === true) && !read.invalid.some((r) => recordId(r) === projectId));
   } catch {
-    return { projects: [], present: true, unreadable: true };
+    return false;
   }
 }
 

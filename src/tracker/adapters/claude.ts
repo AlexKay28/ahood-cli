@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { displayPath, claudeDir } from "../../setup/paths.js";
 import { runner } from "../../setup/runner.js";
-import { consentFor } from "../consent.js";
+import { consentFor, idIsShared } from "../consent.js";
 import { recordInstall, takeInstall } from "./capture-state.js";
 import { CLAUDE_HOOK_EVENTS, mapClaudeHook, newSessionState, type ClaudeSessionState } from "./claude-map.js";
 import { hookPointerPath, hookShimPath, installHookRuntime, refreshHookRuntime } from "./claude-runtime.js";
@@ -51,7 +51,7 @@ function removeCapture(projectRoot: string): CaptureChange {
   const path = settingsPath(projectRoot);
   try {
     const consent = consentFor(projectRoot);
-    if (consent) takeInstall(harness, consent.project_id);
+    if (consent && !idIsShared(projectRoot)) takeInstall(harness, consent.project_id);
     const result = removeSettings(projectRoot);
     if (!result.changed) return empty();
     return empty({ changed: true, config_path: path, backup: result.backup, note: `tracking hooks removed from ${displayPath(path)}${result.removedFile ? " (the file held nothing else and was deleted)" : ""}.` });

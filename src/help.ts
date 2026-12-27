@@ -225,7 +225,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "`disable` removes only what `enable` added; `status` and `doctor` say whether capture is installed and firing. `preview` prints the " +
       "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
       "recording. `disable` withdraws consent for this project only and keeps what was queued; add --delete-data to " +
-      "remove this project's queued events too. `connect` turns local tracking into syncing: it shows the destination " +
+      "delete everything recorded for this project on this machine. `connect` turns local tracking into syncing: it shows the destination " +
       "account, this device, the project and the exact fields that will be sent, asks for consent of its own (a terminal " +
       "asks you to type yes; with --json or no terminal it needs --consent, and --yes never suffices), runs a browser " +
       "device flow for a credential that can only upload activity, and stores it separately from your CLI login (mode " +
@@ -238,7 +238,7 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "--local         (enable) Local-only mode: nothing leaves this machine. The only mode so far.",
       "--consent       (enable, connect) Give the consent explicitly, without a prompt; required with --json or when there is no terminal.",
       "--no-capture    (enable) Record consent only: do not set up capture in the coding agents found on this machine.",
-      "--delete-data   (disable) Also delete this project's queued events.",
+      "--delete-data   (disable) Also delete everything recorded for this project on this machine.",
       "--discard-queued (connect) Drop unsent activity bound to a different account instead of refusing to connect.",
       "--json          Emit the result as one JSON document.",
     ],

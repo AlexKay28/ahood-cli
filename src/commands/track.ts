@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { confirm, isInteractive } from "../confirm.js";
 import { parseArgs } from "../flags.js";
 import { trackUsage } from "../help.js";
@@ -5,21 +6,27 @@ import { printJson } from "../json-output.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
 import {
+  assertConsentUsable,
+  consentProblem,
   CONSENT_TEXT,
   CONSENT_VERSION,
   consentFor,
   disableProject,
   enableProject,
+  idIsShared,
+  markDeleting,
   readConsent,
   resolveConsentRoot,
   resolveProjectRoot,
   setPaused,
+  sharedIdUploads,
   type ProjectConsent,
 } from "../tracker/consent.js";
 import { deleteConnection } from "../tracker/connection.js";
-import { trackerHome } from "../tracker/paths.js";
-import { describeNotTracked, notTrackedRoots, type SkippedRoot } from "../tracker/skipped.js";
-import { deleteQueue, discardPending, queueStats, readDropped, readEvents } from "../tracker/queue.js";
+import { connectionFile, trackerHome } from "../tracker/paths.js";
+import { forgetProject } from "../tracker/project-data.js";
+import { clearSkippedRoot, describeNotTracked, notTrackedRoots, type SkippedRoot } from "../tracker/skipped.js";
+import { discardPending, pendingCount, queueStats, readDropped, readEvents } from "../tracker/queue.js";
 import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
@@ -44,7 +51,8 @@ function isVerb(word: string): word is Verb {
 
 /** Status of this project, as the --json document and the source of the prose. */
 export type TrackStatus = {
-  mode: "off" | "local" | "sync";
+  /** "unknown" when the consent file, or its record of this project, cannot be read: neither on nor off can be said. */
+  mode: "off" | "local" | "sync" | "unknown";
   enabled: boolean;
   paused: boolean;
   project: { id: string | null; root: string };
@@ -71,7 +79,7 @@ export function trackStatus(root: string = resolveConsentRoot()): TrackStatus {
   const dropped = id ? readDropped(id) : { total: 0 };
   const enabled = Boolean(consent?.enabled);
   return {
-    mode: enabled ? (consent?.mode ?? "local") : "off",
+    mode: consentProblem(root) ? "unknown" : enabled ? (consent?.mode ?? "local") : "off",
     enabled,
     paused: Boolean(consent?.enabled && consent.paused),
     project: { id, root },
@@ -82,15 +90,21 @@ export function trackStatus(root: string = resolveConsentRoot()): TrackStatus {
     capture: enabled ? inspectCaptures(root) : [],
     sync: consent ? syncStatus(consent) : null,
     state_home: trackerHome(),
-    consent_file_unreadable: read.unreadable,
+    consent_file_unreadable: read.unreadable || read.invalid.length > 0,
     not_tracked: notTrackedRoots(),
   };
 }
 
 function printStatus(s: TrackStatus): void {
-  const state = !s.enabled ? "off" : `${s.mode}${s.paused ? " (paused)" : ""}`;
+  const state = !s.enabled ? s.mode : `${s.mode}${s.paused ? " (paused)" : ""}`;
   console.log(`Tracking: ${state}`);
   console.log(`Project:  ${sanitizeForTerminal(s.project.root, 300)}${s.project.id ? ` (${s.project.id})` : ""}`);
+  const problem = consentProblem();
+  if (problem) {
+    // Whatever else could be printed here (no consent, an empty queue) would be a guess.
+    console.log(`Consent:  unknown. ${problem}`);
+    return;
+  }
   if (s.consent) {
     const fields = Object.entries(s.consent.fields)
       .filter(([, on]) => on)
@@ -100,7 +114,7 @@ function printStatus(s: TrackStatus): void {
   } else {
     console.log("Consent:  none for this project -- `ahood track enable --local` turns local tracking on");
   }
-  if (s.consent_file_unreadable) console.log("Warning:  the tracker consent file is unreadable, so nothing is recorded until it is fixed or removed.");
+  if (s.consent_file_unreadable) console.log("Warning:  the tracker consent file has a record of another folder that cannot be used; `ahood doctor` says more.");
   console.log(`Queue:    ${s.queue.events} event(s) in ${s.queue.segments} segment(s), ${s.queue.bytes} bytes${s.queue.corrupt_lines ? `, ${s.queue.corrupt_lines} unreadable line(s)` : ""}`);
   const reasons = Object.entries(s.dropped).filter(([k, n]) => k !== "total" && n > 0);
   console.log(`Dropped:  ${s.dropped.total}${reasons.length ? ` (${reasons.map(([k, n]) => `${k} ${n}`).join(", ")})` : ""}`);
@@ -162,6 +176,7 @@ async function enable(args: string[]): Promise<void> {
     });
     return;
   }
+  if (existing?.deleting) forgetProject(root, existing.project_id); // a deletion that failed comes first
   if (!p.has("--consent")) {
     if (json || !isInteractive()) {
       throw new UsageError(
@@ -245,7 +260,7 @@ function preview(args: string[]): void {
       console.log(JSON.stringify(event, null, 2));
       console.log(`\nFields: ${fields.join(", ")}`);
       console.log(`Never recorded: ${NEVER_RECORDED.join(", ")}.`);
-      console.log(consent?.enabled ? `Written to: ${trackerHome()}` : "Tracking is off for this project, so nothing is written.");
+      console.log(consentProblem() ?? (consent?.enabled ? `Written to: ${trackerHome()}` : "Tracking is off for this project, so nothing is written."));
     },
   );
 }
@@ -259,14 +274,19 @@ function pauseResume(verb: "pause" | "resume", args: string[]): void {
   }
   // Pause means nothing recorded around it is ever sent: what was queued and unsent is dropped now, and a worker
   // that still holds a built batch lets it go (it also re-checks consent before every send).
+  // Not where another folder uploads under the same id: what waits may be that folder's.
   let dropped = 0;
-  if (paused && consent.mode === "sync") {
+  const shared = paused && sharedIdUploads(consent.root);
+  const kept = shared ? pendingCount(consent.project_id) : 0;
+  if (paused && !shared && consent.mode === "sync") {
     dropped = discardPending(consent.project_id, "paused");
     abandonInflight(consent.project_id);
   }
-  out(p.has("--json"), { project_id: consent.project_id, paused: consent.paused, mode: consent.mode, unsent_dropped: dropped }, () =>
+  out(p.has("--json"), { project_id: consent.project_id, paused: consent.paused, mode: consent.mode, unsent_dropped: dropped, ...(shared && { unsent_kept: kept, shared_id: true }) }, () =>
     console.log(
-      paused
+      shared
+        ? `Tracking paused for this folder. Another folder in consent.json has the same project id (${consent.project_id}). Nothing new is recorded here.${kept ? ` ${kept} earlier event${kept === 1 ? "" : "s"} may still be uploaded through the other folder.` : ""}`
+        : paused
         ? `Tracking paused: nothing is recorded or uploaded until \`ahood track resume\`.${dropped ? ` ${dropped} recorded event(s) that had not been uploaded were dropped.` : ""}`
         : "Tracking resumed.",
     ),
@@ -284,23 +304,43 @@ function disable(args: string[]): void {
   }
   // Capture first: it looks the project up by its consent record, which the next step may remove.
   const captureRemoved = removeCaptures(root);
+  if (idIsShared(root)) {
+    // Its data, upload credential and capture records are as much the other folder's: only this record goes.
+    disableProject(root, false);
+    if (wipe) clearSkippedRoot(root);
+    const stopped = syncProjects().length === 0 ? stopWorker() : false;
+    out(
+      p.has("--json"),
+      { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: false, data_kept: true, credential_deleted: false, worker_stopped: stopped, capture: captureRemoved, shared_id: true },
+      () => {
+        console.log(`Tracking disabled for ${sanitizeForTerminal(root, 300)}. Another folder in consent.json has the same project id (${before.project_id}), so nothing recorded under it was deleted; \`ahood track disable --delete-data\` in that folder deletes it.`);
+        printCapture(captureRemoved, []);
+      },
+    );
+    return;
+  }
   const hasData = queueStats(before.project_id).segments > 0;
   // Syncing ends first and completely: the upload credential is deleted from this machine and a worker that has
-  // nothing left to sync is told to stop. The queued data is a separate choice (--delete-data).
+  // nothing left to sync is told to stop. The recorded data is a separate choice (--delete-data).
   const wasSync = before.mode === "sync";
-  disableProject(root, hasData && !wipe);
-  const tokenDeleted = deleteConnection(before.project_id);
-  if (wasSync) abandonInflight(before.project_id);
+  // Without a record nothing could reach what is left, so when nothing is queued the rest goes too.
+  const keep = hasData && !wipe && !before.deleting;
+  if (keep) disableProject(root, true);
+  else markDeleting(root);
+  const tokenDeleted = keep ? deleteConnection(before.project_id) : existsSync(connectionFile(before.project_id)); // forgetProject deletes it
+  if (wasSync && keep) abandonInflight(before.project_id);
   const workerStopped = syncProjects().length === 0 ? stopWorker() : false;
-  const deleted = wipe ? deleteQueue(before.project_id) : false;
+  if (wipe) clearSkippedRoot(root);
+  const removed = keep ? false : forgetProject(root, before.project_id);
+  const deleted = (wipe || before.deleting === true) && (removed || tokenDeleted);
   out(
     p.has("--json"),
-    { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: hasData && !wipe, credential_deleted: tokenDeleted, worker_stopped: workerStopped, capture: captureRemoved },
+    { disabled: true, was_enabled: before.enabled, project_id: before.project_id, data_deleted: deleted, data_kept: keep, credential_deleted: tokenDeleted, worker_stopped: workerStopped, capture: captureRemoved },
     () => {
       console.log(
         `Tracking disabled for ${sanitizeForTerminal(root, 300)}.` +
           (tokenDeleted ? " The upload credential was deleted from this machine." : "") +
-          (deleted ? " Its queued events were deleted." : hasData ? " Its queued events were kept; add --delete-data to remove them." : ""),
+          (deleted ? " Everything recorded for it on this machine was deleted." : keep ? " Its queued events were kept; add --delete-data to remove them." : ""),
       );
       printCapture(captureRemoved, []);
     },
@@ -317,6 +357,7 @@ export async function track(args: string[]): Promise<void> {
     return statusVerb(p.has("--json"));
   }
   if (!isVerb(first)) throw new UsageError(`Unknown track command: ${first}\n${trackUsage()}`);
+  if (first !== "status" && first !== "preview") assertConsentUsable();
   switch (first) {
     case "status": {
       const p = parseArgs(rest, { usage: trackUsage("status"), booleans: ["--json"], max: 0 });

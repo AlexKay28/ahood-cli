@@ -1,6 +1,7 @@
-import { mkdtempSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { afterAll } from "vitest";
 
 /** A schema-valid event, with overrides. */
 export function makeEvent(projectId: string, over: Record<string, unknown> = {}): Record<string, unknown> {
@@ -26,8 +27,17 @@ export function makeEvent(projectId: string, over: Record<string, unknown> = {})
   return event;
 }
 
+const created: string[] = [];
+// Only what this file's tests made. Retried: a worker that a test started may still be writing its last file.
+afterAll(() => {
+  for (const dir of created.splice(0)) rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+});
+
+/** A tracker folder that does not exist yet, inside a temporary folder that is removed after the test file. */
 export function tempTrackerHome(): string {
-  return join(mkdtempSync(join(tmpdir(), "ahood-tracker-test-")), "tracker");
+  const dir = mkdtempSync(join(tmpdir(), "ahood-tracker-test-"));
+  created.push(dir);
+  return join(dir, "tracker");
 }
 
 /** Every file under `dir`, recursively, with its bytes. */

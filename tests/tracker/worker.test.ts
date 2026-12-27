@@ -3,7 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 vi.mock("../../src/confirm.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/confirm.js")>()),
@@ -22,7 +22,7 @@ import { newRepo, syncedProject, tev } from "./sync-helpers.js";
 // Real child processes running the BUILT worker (dist/, produced by `npm run build`, which `npm test` runs first).
 const DIST_ENTRY = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "dist", "tracker", "worker-main.js");
 
-async function waitFor<T>(what: string, probe: () => T | false | undefined | null, timeoutMs = 8000): Promise<T> {
+async function waitFor<T>(what: string, probe: () => T | false | undefined | null, timeoutMs = 20_000): Promise<T> {
   const start = Date.now();
   for (;;) {
     const v = probe();
@@ -32,7 +32,8 @@ async function waitFor<T>(what: string, probe: () => T | false | undefined | nul
   }
 }
 
-describe("tracker worker (child processes)", () => {
+// Longer than any waitFor, so that a wait that fails under load says what it waited for.
+describe("tracker worker (child processes)", { timeout: 60_000 }, () => {
   const saved = { home: process.env.AHOOD_TRACKER_HOME, cwd: process.cwd(), xdg: process.env.XDG_CONFIG_HOME };
   let server: FakeServer;
   let repo: string;
@@ -130,12 +131,21 @@ describe("tracker worker (child processes)", () => {
     const { projectId } = syncedProject(repo, server);
     const now = Date.now();
     appendEvent(projectId, tev(projectId, "session.started", now), new Date(now));
-    const w = start({ AHOOD_TRACKER_IDLE_MS: "300" });
-    await waitFor("the session start to reach the server", () => server.allStored().length > 0);
-    await new Promise((r) => setTimeout(r, 900));
-    expect(w.child.exitCode).toBeNull(); // active session: not idle
+    // The first heartbeat comes a second after the session start, with nothing sent in between: three times the idle
+    // timeout, in which only the active session keeps the worker.
+    const w = start({ AHOOD_TRACKER_IDLE_MS: "300", AHOOD_TRACKER_HEARTBEAT_MS: "1000" });
+    const beat = () => server.allStored().some((s) => s.event.event === "tracker.heartbeat");
+    expect(await waitFor("a heartbeat, or the worker's exit", () => (w.child.exitCode !== null ? "exited" : beat() && "active"))).toBe("active");
     await track(["disable"]);
     expect(await w.exited).toBe(0); // disable stopped it (SIGTERM) or it saw nothing to sync
+  });
+
+  it("a stop signal that arrives while it is already leaving still ends it with 0", async () => {
+    // Nothing is syncing, so the worker leaves at once; the wrapper signals it right after its last step.
+    const entry = `import { runWorkerMain } from ${JSON.stringify(pathToFileURL(join(dirname(DIST_ENTRY), "worker.js")).href)}; await runWorkerMain(); process.kill(process.pid, "SIGTERM"); setTimeout(() => {}, 5000);`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", entry], { stdio: "ignore", env: workerEnv() });
+    children.push(child);
+    expect(await new Promise((resolve) => child.once("exit", (code, signal) => resolve({ code, signal })))).toEqual({ code: 0, signal: null });
   });
 
   it("is started from a stable copy of its own code, uploads a priority event within a second or two, and stops with disable", async () => {
@@ -177,7 +187,7 @@ describe("tracker worker (child processes)", () => {
     await track(["disable"]);
     await waitFor("the worker to stop after disable", () => !liveWorker());
     expect(existsSync(workerPidFile())).toBe(false);
-  }, 30_000);
+  });
 
   it("the worker's import graph has no third-party packages, so its copy needs no node_modules", () => {
     const { files, bare } = importClosure(DIST_ENTRY);

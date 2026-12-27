@@ -24,6 +24,7 @@ export function trackingChecks(): Check[] {
   const syncing = enabled.filter((p) => p.mode === "sync").length;
   const detail = `${enabled.length} project(s) enabled (${syncing ? `${syncing} syncing, ${enabled.length - syncing} local-only` : "local-only"})${paused ? `, ${paused} paused` : ""}, ${bytes} bytes queued in ${displayPath(trackerHome())}`;
   const checks: Check[] = [];
+  if (read.invalid.length > 0) checks.push({ name, status: "warn", detail: `${read.invalid.length} record(s) in ${displayPath(trackerHome())}/consent.json cannot be used (an id that is not a project id ahood made, or a form this version does not know), so nothing is recorded there -- correct or remove them` });
   if (secretFileLoose()) checks.push({ name, status: "warn", detail: `${detail}; the device secret is readable by others -- chmod 600 it` });
   else checks.push({ name, status: "ok", detail });
   const skipped = notTrackedRoots();

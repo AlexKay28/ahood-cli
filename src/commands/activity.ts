@@ -5,7 +5,7 @@ import { NotInstalledError } from "../not-installed-error.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
 import { project, PLAN_UNAVAILABLE_LABEL, type SessionSummary } from "../tracker/agent-activity/project.js";
-import { consentFor, resolveConsentRoot } from "../tracker/consent.js";
+import { assertConsentUsable, consentFor, resolveConsentRoot } from "../tracker/consent.js";
 import { readEvents } from "../tracker/queue.js";
 
 // `ahood activity` (ahood#2139): a local overview of what this project's queue
@@ -15,6 +15,7 @@ import { readEvents } from "../tracker/queue.js";
 
 function load() {
   const root = resolveConsentRoot();
+  assertConsentUsable();
   const consent = consentFor(root);
   const read = consent ? readEvents(consent.project_id) : { events: [], corrupt: 0 };
   return { root, consent, ...read };

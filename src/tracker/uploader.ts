@@ -112,8 +112,10 @@ const isoNoMs = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
 
 /** Whether this project may upload right now, read fresh from disk: consent is checked before every send. */
 export function uploadAllowed(projectId: string): { ok: true; consent: ProjectConsent } | { ok: false; why: "not_syncing" | "paused" } {
-  const consent = readConsent().projects.find((p) => p.project_id === projectId);
-  if (!consent || !consent.enabled || consent.mode !== "sync" || !consent.sync) return { ok: false, why: "not_syncing" };
+  // More than one only when a record was copied by hand: then one folder's pause does not stop the other's uploads.
+  const syncing = readConsent().projects.filter((p) => p.project_id === projectId && p.enabled && p.mode === "sync" && p.sync);
+  const consent = syncing.find((p) => !p.paused) ?? syncing[0];
+  if (!consent) return { ok: false, why: "not_syncing" };
   if (consent.paused) return { ok: false, why: "paused" };
   return { ok: true, consent };
 }

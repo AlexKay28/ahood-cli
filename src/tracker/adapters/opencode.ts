@@ -2,7 +2,7 @@ import { applyChanges, backupStamp } from "../../setup/file-changes.js";
 import { displayPath } from "../../setup/paths.js";
 import { opencodeHarness, planPluginCaptureInstall, planPluginCaptureRemove, pluginCaptureState } from "../../setup/harnesses/opencode.js";
 import { OPENCODE_PLUGIN_PACKAGE } from "../../setup/templates/opencode-plugin.js";
-import { consentFor } from "../consent.js";
+import { consentFor, idIsShared } from "../consent.js";
 import { installsOf, recordInstall, takeInstall, transferOwnership } from "./capture-state.js";
 import { lastEventAt } from "./last-event.js";
 import { createOpencodeMapper, type RawOpencodeEvent } from "./opencode-map.js";
@@ -58,7 +58,8 @@ function installCapture(projectRoot: string): CaptureChange {
 function removeCapture(projectRoot: string): CaptureChange {
   const projectId = projectIdOf(projectRoot);
   // Nothing recorded for this project means nothing of ours to remove; that is not worth a line, so no note.
-  if (!projectId) return empty();
+  // A record another folder shares is still that folder's.
+  if (!projectId || idIsShared(projectRoot)) return empty();
   try {
     const record = takeInstall(harness, projectId);
     if (!record) return empty();

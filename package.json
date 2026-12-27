@@ -44,6 +44,7 @@
     "emit-commands": "node scripts/emit-commands-json.mjs",
     "sync-plugin": "node scripts/sync-plugin.mjs",
     "sync-skill": "node scripts/sync-skill.mjs",
+    "sync-web-copy": "node scripts/sync-web-copy.mjs",
     "preversion": "node scripts/check-changelog.mjs \"$npm_new_version\"",
     "version": "node scripts/sync-plugin.mjs && node scripts/check-plugin-version.mjs && git add plugins/ahood/.claude-plugin/plugin.json plugins/ahood/commands plugins/codex/.codex-plugin/plugin.json plugins/codex/skills/ahood/SKILL.md packages/opencode-plugin/package.json packages/opencode-plugin/src/generated.ts plugins/ahood/.mcp.json plugins/codex/.mcp.json plugins/ahood/hooks"
   },

@@ -20,7 +20,7 @@ import {
 import { queueDir } from "../../src/tracker/paths.js";
 import { makeEvent, tempTrackerHome } from "./helpers.js";
 
-const P = "prj_queuetest";
+const P = "prj_00000000000000000000beef";
 
 describe("tracker queue", () => {
   const saved = process.env.AHOOD_TRACKER_HOME;
@@ -117,13 +117,13 @@ describe("tracker queue", () => {
 
   it("keeps a cursor and deleteQueue removes only this project's folder", () => {
     appendEvent(P, makeEvent(P));
-    appendEvent("prj_other", makeEvent("prj_other"));
+    appendEvent("prj_0000000000000000000cafe0", makeEvent("prj_0000000000000000000cafe0"));
     writeCursor(P, { segment: segmentsOf(queueDir(P))[0], offset: 12 });
     expect(readCursor(P)).toMatchObject({ offset: 12 });
     expect(queueStats(P).segments).toBe(1);
     expect(deleteQueue(P)).toBe(true);
     expect(existsSync(queueDir(P))).toBe(false);
-    expect(readEvents("prj_other").events).toHaveLength(1);
+    expect(readEvents("prj_0000000000000000000cafe0").events).toHaveLength(1);
     expect(deleteQueue(P)).toBe(false);
   });
 

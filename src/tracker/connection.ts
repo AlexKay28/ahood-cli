@@ -1,7 +1,7 @@
-import { chmodSync, existsSync, readFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, existsSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { writeJsonFileAtomic } from "../lockfile.js";
-import { connectionFile, ensureDir, FILE_MODE, trackerHome } from "./paths.js";
+import { connectionFile, deleteInside, ensureDir, FILE_MODE, trackerHome } from "./paths.js";
 
 // The tracker's own upload credential (ahood#2143), one per project connection.
 //
@@ -41,8 +41,8 @@ export function readConnection(projectId: string): TrackerConnection | null {
 }
 
 export function writeConnection(connection: TrackerConnection): void {
-  ensureDir(join(trackerHome(), "connections"));
   const path = connectionFile(connection.project_id);
+  ensureDir(join(trackerHome(), "connections"));
   writeJsonFileAtomic(path, connection, FILE_MODE);
   chmodSync(path, FILE_MODE);
 }
@@ -50,7 +50,5 @@ export function writeConnection(connection: TrackerConnection): void {
 /** Removes the token from this machine. Returns whether there was one. */
 export function deleteConnection(projectId: string): boolean {
   const path = connectionFile(projectId);
-  if (!existsSync(path)) return false;
-  rmSync(path, { force: true });
-  return true;
+  return deleteInside(dirname(path), path);
 }

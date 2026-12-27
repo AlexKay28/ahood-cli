@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { currentHostIdentity, isPidDead } from "../lockfile.js";
 import { CLI_VERSION } from "../version.js";
 import { ensureDir, FILE_MODE, runtimeDir, trackerHome, workerPidFile, workerSpawnMarker } from "./paths.js";
+import { dropForgotten } from "./project-data.js";
 import { syncProjects, tuning, uploadTick, type Tuning, type UploadOptions } from "./uploader.js";
 
 // The tracker worker (ahood#2143): ONE background process per OS user that uploads every syncing project's
@@ -236,14 +237,15 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
+const STOP_SIGNALS = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
+
 export async function runWorker(options: WorkerOptions = {}): Promise<WorkerExit> {
   const t = options.tuning ?? tuning();
   const now = options.now ?? (() => new Date());
   if (!claimWorker()) return "already_running";
   const stop = new AbortController();
   const onSignal = () => stop.abort();
-  const signals = ["SIGTERM", "SIGINT", "SIGHUP"] as const;
-  for (const s of signals) process.on(s, onSignal);
+  for (const s of STOP_SIGNALS) process.on(s, onSignal);
   options.signal?.addEventListener("abort", onSignal, { once: true });
   let lastBusyAt = now().getTime();
   try {
@@ -260,6 +262,8 @@ export async function runWorker(options: WorkerOptions = {}): Promise<WorkerExit
           // A local failure on one project (a full disk, a file another process held) must not stop the others;
           // it is retried on the next pass, and the worker counts it as busy so it does not idle out mid-problem.
           busy = true;
+        } finally {
+          dropForgotten(project.project_id); // deleted while an upload was on its way
         }
       }
       options.onPass?.();
@@ -268,12 +272,19 @@ export async function runWorker(options: WorkerOptions = {}): Promise<WorkerExit
       await sleep(t.pollMs, stop.signal);
     }
   } finally {
-    for (const s of signals) process.off(s, onSignal);
+    for (const s of STOP_SIGNALS) process.off(s, onSignal);
     releaseWorker();
   }
 }
 
-/** The process entry: `worker-main.js` and the hidden `ahood __tracker-worker` both come here. */
+/**
+ * The process entry: `worker-main.js` and the hidden `ahood __tracker-worker` both come here. Its own signal handler
+ * stays until the process is gone: `disable` first removes the project and then signals, so a worker that saw "no
+ * projects" in between is already leaving, and without a handler it would die by the signal (ahood-cli#327).
+ */
 export async function runWorkerMain(): Promise<void> {
+  let finished = false;
+  for (const s of STOP_SIGNALS) process.on(s, () => finished && process.exit(0));
   await runWorker();
+  finished = true;
 }
