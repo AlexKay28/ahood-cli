@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@33c0fc96 (decision D2, ahood#2135); only its relative imports gain their NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@dd11e054 (decision D2, ahood#2135); only its relative imports gain their NodeNext ".js" extension.
 /**
  * Pure, deterministic projection: events -> sessions, graph, totals.
  *
@@ -215,30 +215,20 @@ function cmpJson(a: AnyEvent, b: AnyEvent): number {
 // Intervals
 // ---------------------------------------------------------------------------
 
-type Interval = [number, number];
+export type Interval = [start: number, end: number];
 
-function unionMs(intervals: Interval[]): number {
-  const xs = intervals.filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
-  let total = 0;
-  let curS = 0;
-  let curE = 0;
-  let open = false;
-  for (const [s, e] of xs) {
-    if (!open) {
-      curS = s;
-      curE = e;
-      open = true;
-    } else if (s <= curE) {
-      if (e > curE) curE = e;
-    } else {
-      total += curE - curS;
-      curS = s;
-      curE = e;
-    }
+/** The intervals in time order, joined where they touch or overlap: concurrent work becomes one stretch. */
+export function joinIntervals(intervals: readonly Interval[]): Interval[] {
+  const out: Interval[] = [];
+  for (const [s, e] of [...intervals].sort((a, b) => a[0] - b[0] || a[1] - b[1])) {
+    const last = out[out.length - 1];
+    if (last && s <= last[1]) last[1] = Math.max(last[1], e);
+    else out.push([s, e]);
   }
-  if (open) total += curE - curS;
-  return total;
+  return out;
 }
+
+const unionMs = (intervals: readonly Interval[]): number => sumSpans(joinIntervals(intervals.filter(([s, e]) => e > s)));
 
 const sumSpans = (spans: Interval[]): number => spans.reduce((n, [s, e]) => n + Math.max(0, e - s), 0);
 
@@ -251,8 +241,13 @@ interface RequestEntry {
   agent_id: string | null;
   usage: Usage;
   cost: Cost;
-  order: number;
 }
+
+/**
+ * The one delivery of a request that counts, out of all of them in event order: the most specific attribution
+ * (a child over a parent summary), then the earliest.
+ */
+export const winningDelivery = <T extends { agent_id: string | null }>(deliveries: readonly T[]): T => deliveries.find((d) => d.agent_id !== null) ?? deliveries[0];
 
 const USAGE_FIELDS = ["input", "output", "cache_read", "cache_write", "reasoning"] as const;
 
@@ -265,7 +260,7 @@ function normalizedInput(u: Usage): number | null {
 
 const round9 = (n: number): number => Math.round(n * 1e9) / 1e9;
 
-function totalsOf(entries: readonly RequestEntry[]): UsageAndCost {
+export function totalsOf(entries: readonly Pick<RequestEntry, "usage" | "cost">[]): UsageAndCost {
   const sums = { input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
   const known = { input: 0, output: 0, cache_read: 0, cache_write: 0, reasoning: 0 };
   let billed = 0;
@@ -368,6 +363,10 @@ interface Tracker {
 
 const iso = (ms: number): string => new Date(ms).toISOString().replace(/\.000Z$/, "Z");
 export const CHECK_CATEGORIES: readonly ToolCategory[] = ["test", "lint", "build"];
+
+/** Whether a finished tool event is an attempt of a check: a test, lint or build with a key to group it by. */
+export const isCheckRun = <T extends { category: ToolCategory; check_key?: string | null }>(tool: T): tool is T & { check_key: string } =>
+  CHECK_CATEGORIES.includes(tool.category) && Boolean(tool.check_key);
 
 /** The check node of a tool event: one per session, task (`_` for none) and check_key. Also what Flow's Verify phases link to. */
 export const checkNodeId = (sid: string, taskRef: string | null, checkKey: string): string => `${sid}:${taskRef ?? "_"}:${checkKey}`;
@@ -490,7 +489,7 @@ function projectSession(
         // The session's model is the main agent's; a subagent may use another one (ahood-cli#321).
         if (e.model !== null && e.agent_id === null) model = e.model;
         const list = requests.get(e.request_id) ?? [];
-        list.push({ request_id: e.request_id, agent_id: e.agent_id, usage: e.usage, cost: e.cost, order: list.length });
+        list.push({ request_id: e.request_id, agent_id: e.agent_id, usage: e.usage, cost: e.cost });
         requests.set(e.request_id, list);
         break;
       }
@@ -537,7 +536,7 @@ function projectSession(
           }
           break;
         }
-        if (!CHECK_CATEGORIES.includes(tool.category) || !tool.check_key) break;
+        if (!isCheckRun(tool)) break;
         const nodeId = checkNodeId(sid, e.task_ref, tool.check_key);
         let check = checks.get(nodeId);
         if (!check) {
@@ -601,11 +600,7 @@ function projectSession(
   // --- usage: one entry per unique request ------------------------------
   const entries: RequestEntry[] = [];
   for (const id of [...requests.keys()].sort()) {
-    const list = requests.get(id)!;
-    // Prefer the most specific attribution (a child over a parent summary);
-    // ties go to the earliest delivery.
-    const winner = list.find((c) => c.agent_id !== null) ?? list[0];
-    entries.push(winner);
+    entries.push(winningDelivery(requests.get(id)!));
   }
 
   // --- plan / completion ------------------------------------------------

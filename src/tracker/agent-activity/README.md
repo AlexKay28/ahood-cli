@@ -14,7 +14,7 @@
 - `phases.ts`: `phases(events) -> { version, sessions }`, the Flow (see "Flow" below), pure and deterministic; it imports only `schema.ts` and `project.ts`.
 - `fixtures/*.jsonl`: plain JSONL replayed by `tests/lib/agent-activity-*.test.ts`.
 
-**Copy-to-CLI note.** This folder is written to be copied verbatim into `ahood-cli` (`src/tracker/`): no Next, no Supabase, no `@/` imports, no Node-only APIs, no dependencies. Only the tests touch `node:fs`. The canonical source is this repository until decision D2 (#2135) says otherwise; the CLI copy must pass the same fixtures and produce the same JSON.
+**Copy-to-CLI note.** This folder is written to be copied verbatim into `ahood-cli` (`src/tracker/`): no Next, no Supabase, no `@/` imports, no Node-only APIs, no dependencies. Only the tests touch `node:fs`. The canonical source is this repository until decision D2 (#2135) says otherwise; the CLI copy must pass the same fixtures and produce the same JSON. The CLI's CI cannot read this repo, so `tests/fixtures/agent-activity-contract.json` records the hashes of the three modules, the fixtures and their results. Any change to them fails the guard row `agent-activity-contract-recorded` or `tests/lib/agent-activity-contract.test.ts`, and the message says how to record the change (`UPDATE_AGENT_ACTIVITY_CONTRACT=1`) and refresh the CLI's copy (ahood-cli#326).
 
 ## Metadata only
 
@@ -58,7 +58,7 @@ Check node labels use `check_label` (closed `CHECK_LABELS` vocabulary, never fre
 
 Nodes: `session`, `agent`, `task`, `check` (one per task and `check_key`), `attempt` (one per tool event). Ids are structural and stable: session `S`, task `S:<task_ref>`, agent `S@<agent_id>`, check `S:<task_ref|_>:<check_key>`, attempt `<check id>#<event_id>`. Connections, compactions and late events never change an id. Edges, and only these: `contains`, `delegated_to`, `retry_of` (attempt n to n-1), `verifies` (check to task). No dependency edges. Tasks seen only on tool events appear with state `observed`; tasks dropped from a later plan stay as `superseded`.
 
-**Attempt order.** `graph.nodes` is sorted by node id, so the attempts of one check are in id order, not time order. A consumer orders them by the check node's `evidence` array (event ids, oldest first) and looks each attempt up as `<check id>#<event id>`; `components/agent-activity/view-model.ts` `attemptNodes()` is the one place that does it. Never rely on node order or on `attempt` numbers in the event.
+**Attempt order.** `graph.nodes` is sorted by node id, so the attempts of one check are in id order, not time order. A consumer orders them by the check node's `evidence` array (event ids, oldest first) and looks each attempt up as `<check id>#<event id>`; `components/agent-activity/check-attempts.ts` is the one place that does it. Never rely on node order or on `attempt` numbers in the event.
 
 ## Completion
 
@@ -76,6 +76,10 @@ Nodes: `session`, `agent`, `task`, `check` (one per task and `check_key`), `atte
 | `cost` | Per request, `billed_usd` if present, else `estimated_usd`, else unknown. `billed_usd`, `estimated_usd`, `usd` (their sum) and `unknown_requests` are reported separately. When no request has a known cost (`unknown_requests` equals the request count) `billed_usd`, `estimated_usd` and `usd` are `null`, never `0`, and the stored `cost_usd` is null; a partly known total stays a number with `unknown_requests` beside it. |
 
 Reconciliation fixture: parent 0 to 10 min, child 3 to 7, requests of $0.20 and $0.05 (one repeated in a parent summary): 10 active minutes, 14 worker minutes, $0.25; 1,000 input including 400 cached contributes 1,000.
+
+## Totals per quarter hour and per day (#2249)
+
+`slot-totals.ts` derives, from the same events and by the same request and check rules, what a session did in each UTC quarter hour. The ingest writes it to `agent_sessions.slot_totals` in the statement that writes the summary, so the slots always add up to the summary. `daily-totals.ts` (client-safe) folds the slots into the viewer's calendar days: a quarter hour never straddles a local midnight, whatever the zone. Null is "not covered" (a session stored before the column, or a revision that does not match), never "nothing happened". `trim_agent_session_slots` (0244) removes slots at the cutoff the events are purged at, in calls of its own. Why this shape, its size and its limits: `docs/design/session-daily-totals-2249.md`. Select the column by name only where it is needed: it can be large.
 
 ## Ordering and idempotency
 
@@ -115,6 +119,7 @@ Stored rows are the source: `agent_sessions.summary` is the projection's `Sessio
 |---|---|
 | `GET /api/v1/activity/live[?after=]` | The caller's sessions (state evaluated at the server's `now`), freshness per connection, `ids` still in the window, a cursor and `older` (see next row). With `after`, only sessions written since (5 s overlap, see `DELTA_OVERLAP_MS`). |
 | `GET /api/v1/activity/sessions?before=<cursor>` | #2166: one page (50) of sessions older than the 50-session window, newest first, and `next`. The cursor is an opaque `(last_event_at, id)` keyset position, minted as `older` by `/live` and as `next` by the previous page; ties on `last_event_at` break by `id`. A missing or foreign cursor is 400 `invalid_cursor`. The Sessions table appends these pages ("Load more") and never re-polls them. |
+| `GET /api/v1/activity/trends?tz=<IANA zone>` | #2249: the caller's sessions active in the last 30 days, newest first, at most 999, each with its totals per viewer day (`days`, null when not covered). `partial_through` is the newest day that may lack a session, or null. `tracked` (#2250) is when at least one connection existed and was not revoked, absent when unknown or when `days` is given. `tz` defaults to UTC; an unknown one is 400 `invalid_tz`. `&days=1` to `30` narrows the range to the viewer's last days (the summary strip reads 1, and only when a session active today began earlier); anything else is 400 `invalid_days`. |
 | `GET /api/v1/activity/sessions/[id]/graph` | Snapshot: summary, nodes, edges, evidence records, `phases` (Flow), overlays, `revision`. `[id]` is the session's own uuid. |
 | `GET .../changes?after=<revision>` | `{ revision, changed, reload }`. Any movement is `reload: true`: the server holds snapshots, not deltas. |
 | `PATCH .../labels` | `{ node_id, label?, intentional?, expected_version }`. Stale `expected_version` (the overlay's own `version`, null for none) is a 409 with the current overlay. |
@@ -124,7 +129,7 @@ Stored rows are the source: `agent_sessions.summary` is the projection's `Sessio
 
 ## Project names (#2168)
 
-The Project column, the session page and Insights show `project_name ?? alias` (`projectLabel` in `components/agent-activity/view-model.ts`; the alias is `project-<id>`). The name is typed on ahood and stored in `agent_project_names` (0235), keyed by (owner, project); the tracker never sends one and the ingest never reads it. `GET /live` and `GET .../graph` carry `project_name` (nullable) per session, `GET /insights` a `project_names` map. Names are deleted with the activity and with the account, and are **not** purged at 30 days: a name is account configuration, not session data. `project-names.ts` is the client-safe rule, `rename-project.ts` the server reads and the write.
+The Project column, the session page and Insights show `project_name ?? alias` (`projectLabel` in `components/agent-activity/session-labels.ts`; the alias is `project-<id>`). The name is typed on ahood and stored in `agent_project_names` (0235), keyed by (owner, project); the tracker never sends one and the ingest never reads it. `GET /live` and `GET .../graph` carry `project_name` (nullable) per session, `GET /insights` a `project_names` map. Names are deleted with the activity and with the account, and are **not** purged at 30 days: a name is account configuration, not session data. `project-names.ts` is the client-safe rule, `rename-project.ts` the server reads and the write.
 
 ## Insights (#2149)
 
@@ -132,4 +137,4 @@ The Project column, the session page and Insights show `project_name ?? alias` (
 
 ## Web-only files (not part of the copied contract)
 
-`schema.ts`, `project.ts`, `phases.ts` and `fixtures/` are the contract the CLI copies. Everything else in this folder is the web side of the pipeline (#2142) and is never copied: `index.ts` (client-safe barrel), `server.ts` (server-only barrel), `validation.ts` (batch envelope, per-record reason codes), `mutations.ts` (the ingest, `POST /api/v1/activity/batches`), `queries.ts` (database reads and the purge helper), `cohort.ts` (who sees Live), `retention.ts` (the 30-day window), `live-state.ts` (client-safe Live logic and wire types), `read.ts` / `overlays.ts` / `gate.ts` (the Live read API, overlay writes, switch + cohort + per-instance limit), `project-names.ts` / `rename-project.ts` (project names, see above), `paths.ts`, `insights/` (see above). `seq` starts at 1 per connection; the upload response's `cursor` is the highest N with seq 1..N all stored.
+`schema.ts`, `project.ts`, `phases.ts` and `fixtures/` are the contract the CLI copies. Everything else in this folder is the web side of the pipeline (#2142) and is never copied: `index.ts` (client-safe barrel), `server.ts` (server-only barrel), `validation.ts` (batch envelope, per-record reason codes), `mutations.ts` (the ingest, `POST /api/v1/activity/batches`), `queries.ts` (database reads and the purge helper), `cohort.ts` (who sees Live), `retention.ts` (the 30-day window), `live-state.ts` (client-safe Live logic and wire types), `slot-totals.ts` / `daily-totals.ts` / `trends.ts` (totals per day, see above), `read.ts` / `overlays.ts` / `gate.ts` (the Live read API, overlay writes, switch + cohort + per-instance limit), `project-names.ts` / `rename-project.ts` (project names, see above), `paths.ts`, `insights/` (see above). `seq` starts at 1 per connection; the upload response's `cursor` is the highest N with seq 1..N all stored.

@@ -1,9 +1,9 @@
 {
   "repo": "AlexKay28/ahood",
-  "commit": "33c0fc967fe010aec639193b93b83e92f3a7752a",
+  "commit": "dd11e054685c72ac5e31bf5a328f992eafa17113",
   "modules": {
     "schema.ts": "1095c000b16d0639c6c9f4e96810bbc4f0136e7591ed0965e24e53469fd0dc02",
-    "project.ts": "95874dd27057da9e684bc066b402f66ea3f203d6fa3f8fa68f5e265a986dc19a",
+    "project.ts": "8af22d5994dbc2ac3e50c01fca77c006b964a3a662e6705ac02942317d6995b7",
     "phases.ts": "501a4d38916cbe9464441c7b59fed5babe7e8e8f32cae7fe05d54a30cbcf9eed"
   },
   "fixtures": {
