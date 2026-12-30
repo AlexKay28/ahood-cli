@@ -1,8 +1,10 @@
-import { existsSync } from "node:fs";
-import { confirm, isInteractive } from "../confirm.js";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname } from "node:path";
+import { confirm, isInteractive, PromptUnansweredError } from "../confirm.js";
 import { parseArgs } from "../flags.js";
 import { trackUsage } from "../help.js";
 import { printJson } from "../json-output.js";
+import { homeDir } from "../setup/paths.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
 import {
@@ -20,6 +22,7 @@ import {
   resolveProjectRoot,
   setPaused,
   sharedIdUploads,
+  SYNC_CONSENT_TEXT,
   type ProjectConsent,
 } from "../tracker/consent.js";
 import { deleteConnection } from "../tracker/connection.js";
@@ -183,8 +186,7 @@ async function enable(args: string[]): Promise<void> {
         `Tracking records what agents do in a project, so it needs your explicit consent. ${json ? "--json leaves" : "There is"} no terminal to ask on: re-run with --consent (a generic --yes or -y never enables tracking).\n${trackUsage("enable")}`,
       );
     }
-    for (const line of CONSENT_TEXT) console.error(line);
-    for (const line of captureConsentLines(capture)) console.error(line);
+    printConsentText(capture);
     console.error(`Project: ${sanitizeForTerminal(root, 300)}`);
     if (!(await confirm("Type yes to enable local tracking for this project: "))) {
       console.error("Aborted. Tracking stays off.");
@@ -192,8 +194,7 @@ async function enable(args: string[]): Promise<void> {
     }
   } else {
     // Stderr, so a --json caller still gets the words it agreed to in its logs.
-    for (const line of CONSENT_TEXT) console.error(line);
-    for (const line of captureConsentLines(capture)) console.error(line);
+    printConsentText(capture);
   }
   const { consent } = enableProject(root);
   const changes = capture ? installCaptures(root) : [];
@@ -213,11 +214,49 @@ async function enable(args: string[]): Promise<void> {
       capture: changes,
       capture_skipped: !capture,
     },
-    () => {
-      console.log(`Local tracking is on for ${sanitizeForTerminal(root, 300)} (${consent.project_id}). \`ahood track preview\` shows exactly what is recorded; \`ahood track disable\` turns it off.`);
-      printCapture(changes, []);
-    },
+    () => printEnabled(consent, changes),
   );
+}
+
+/** What is agreed to, on stderr: the consent text, and what changes in the agents found on this machine. */
+function printConsentText(capture: boolean): void {
+  for (const line of [...CONSENT_TEXT, ...captureConsentLines(capture)]) console.error(line);
+}
+
+function printEnabled(consent: ProjectConsent, changes: CaptureChange[]): void {
+  console.log(`Local tracking is on for ${sanitizeForTerminal(consent.root, 300)} (${consent.project_id}). \`ahood track preview\` shows exactly what is recorded; \`ahood track disable\` turns it off.`);
+  printCapture(changes, []);
+}
+
+/**
+ * The last, optional step of an interactive `ahood setup` (ahood-cli#319): `enable --local` for the current project,
+ * asked with the same words and off unless the user types yes. Nothing is written before that. A project the user has
+ * decided about before, on or off, is not asked about again.
+ */
+export async function offerTracking(): Promise<void> {
+  const root = resolveConsentRoot();
+  if (consentProblem() || consentFor(root)) return;
+  if (root === realpathSync(homeDir()) || dirname(root) === root) {
+    console.log("\nSession tracking is off. It is optional and set per project: run `ahood track enable --local` in a project to turn it on.");
+    return;
+  }
+  console.error("\nOptional: session tracking for this project. It is off, and stays off unless you type yes.");
+  printConsentText(true);
+  console.error("Sending anything to ahood is a separate step, `ahood track connect`, which asks again and lists every field:");
+  for (const line of SYNC_CONSENT_TEXT.slice(0, 2)) console.error(`  ${line}`);
+  console.error(`Project: ${sanitizeForTerminal(root, 300)}`);
+  let agreed = false;
+  try {
+    agreed = await confirm("Type yes to enable local tracking for this project (anything else is no): ");
+  } catch (error) {
+    if (!(error instanceof PromptUnansweredError)) throw error;
+  }
+  if (!agreed) {
+    console.error("Tracking stays off. `ahood track enable --local` turns it on later.");
+    return;
+  }
+  const { consent } = enableProject(root);
+  printEnabled(consent, installCaptures(root));
 }
 
 /** What the consent text says about capture, naming the agents found on this machine and exactly what will change for each. */

@@ -338,10 +338,12 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "The token is never printed, and backups have it redacted. Only ahood's own entries are ever added or changed; a file is backed up to " +
       "<file>.ahood-backup-<timestamp> before it is edited, a re-run with nothing to change writes nothing, and a " +
       "malformed config or a same-named entry of yours is refused untouched. --remove takes out only ahood's " +
-      "entries and keeps the backups.",
+      "entries and keeps the backups. In a terminal, setup ends with an optional offer to turn on local session tracking for " +
+      "the current project (see `ahood track`): it says what is recorded and what is never sent, the default is no, and --yes " +
+      "or a run without a terminal never turns it on. A project you decided about before is not asked about again.",
     flags: [
       "--remove <harness>  Remove ahood's entries from that harness instead.",
-      "--yes               Apply without asking.",
+      "--yes               Apply without asking. Never turns session tracking on.",
       "--dry-run           Print what would change; write and run nothing.",
       "--store-token       Store the ahood token in each harness's config (no question asked).",
       "--no-store-token    Never store it; the configs name $AHOOD_TOKEN (a token setup stored is taken out).",

@@ -7,6 +7,7 @@ import { existsSync } from "node:fs";
 import { askLine, confirmYesNo, isInteractive } from "../confirm.js";
 import { resolveToken, resolveTokenWithSource, TOKEN_ENV } from "../credentials.js";
 import { login } from "../commands/login.js";
+import { offerTracking } from "../commands/track.js";
 import { flagValue, unrecognizedArgs } from "../flags.js";
 import { UsageError } from "../usage-error.js";
 import { SetupRefusedError } from "./errors.js";
@@ -294,4 +295,7 @@ export async function setup(args: string[]): Promise<void> {
         "Re-run with --yes to apply the changes above, or --dry-run to only see them.",
     );
   }
+  // Only ever a question to a person: --yes says nothing about being recorded (ahood-cli#319).
+  const asked = isInteractive() && !parsed.yes && !parsed.dryRun && !parsed.remove;
+  if (asked && outcomes.some((o) => o === "done" || o === "nothing")) await offerTracking();
 }

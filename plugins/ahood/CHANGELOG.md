@@ -11,6 +11,12 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 
 ## Unreleased
 
+### Added
+
+- `ahood setup` in a terminal ends with an optional offer to turn on local session tracking for the current
+  project, and says what is recorded and what is never sent. The default is no. `--yes`, a run without a
+  terminal and an upgrade never turn it on, and nothing is written for tracking before you type `yes` (#319).
+
 ### Changed
 
 - Activity tracking on Codex: a failing check is now recorded as failed, and a passing one as passed. Codex's

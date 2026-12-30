@@ -7,6 +7,7 @@ import { parse as parseJsonc } from "jsonc-parser";
 vi.mock("../src/confirm.js", async (orig) => ({
   ...(await orig<typeof import("../src/confirm.js")>()),
   isInteractive: vi.fn(() => false),
+  confirm: vi.fn(async () => false), // the offer of session tracking (tests/setup-tracking.test.ts)
   confirmYesNo: vi.fn(async () => true),
   askLine: vi.fn(async () => ""),
 }));
