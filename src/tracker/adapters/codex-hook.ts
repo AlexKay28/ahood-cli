@@ -80,7 +80,7 @@ export function autoReviewIn(cwd: string, home: string = codexHome()): boolean {
 async function shellExitOf(payload: Record<string, unknown>, waitMs: number): Promise<number | null> {
   const command = shellCommandOf(payload);
   if (command === null || !codexExitCodesOn() || checkExitHidden(command)) return null;
-  return readCodexExit(payload.transcript_path, payload.tool_use_id, waitMs);
+  return readCodexExit(payload.transcript_path, payload.tool_use_id, payload.turn_id, waitMs);
 }
 
 /** One hook input in, at most a few queued events out. Pure of process concerns, so tests call it directly. */

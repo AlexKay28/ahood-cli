@@ -16,6 +16,7 @@ import {
   constants as fsConstants,
   copyFileSync,
   existsSync,
+  lstatSync,
   readdirSync,
   readFileSync,
   rmdirSync,
@@ -44,7 +45,8 @@ export type FileChange = {
   secrets?: string[];
 };
 
-export type ChangeAction = "create" | "update" | "delete" | "unchanged";
+/** "restrict": the content stays, only the permission bits change to `mode`. */
+export type ChangeAction = "create" | "update" | "delete" | "restrict" | "unchanged";
 
 export type AppliedChange = { path: string; what: string; action: ChangeAction; backup?: string };
 
@@ -53,7 +55,7 @@ export function readIfExists(path: string): string | null {
 }
 
 export function actionOf(change: FileChange): ChangeAction {
-  if (change.before === change.after) return "unchanged";
+  if (change.before === change.after) return change.before !== null && change.mode !== undefined && fileMode(change.path) !== change.mode ? "restrict" : "unchanged";
   if (change.before === null) return "create";
   if (change.after === null) return "delete";
   return "update";
@@ -128,18 +130,29 @@ function assertUnchangedSincePlanned(changes: FileChange[]): void {
   throw new FilesChangedError(`${stale.map((c) => displayPath(c.path)).join(", ")} changed after ahood read it, so nothing was written. Run the command again to work from the current version.`);
 }
 
-export function applyChanges(changes: FileChange[], opts: { dryRun: boolean; stamp: string }): AppliedChange[] {
+/**
+ * A deletion through a link (a dotfiles folder) would take the link away and leave the content, a stored token included,
+ * in the file it leads to. That file is the user's to delete: it is emptied, and the link stays.
+ */
+function throughLink(change: FileChange): FileChange {
+  if (change.after !== null || change.before === null || !lstatSync(change.path, { throwIfNoEntry: false })?.isSymbolicLink()) return change;
+  return { ...change, after: change.path.endsWith(".json") ? "{}\n" : "", what: `${change.what} (a link; the file it leads to is emptied, not deleted)` };
+}
+
+export function applyChanges(planned: FileChange[], opts: { dryRun: boolean; stamp: string }): AppliedChange[] {
+  const changes = planned.map(throughLink);
   if (!opts.dryRun) assertUnchangedSincePlanned(changes);
   const results: AppliedChange[] = [];
   for (const change of changes) {
     const action = actionOf(change);
     const result: AppliedChange = { path: change.path, what: change.what, action };
-    const backupWanted = action !== "unchanged" && needsBackup(change);
+    const backupWanted = action !== "unchanged" && action !== "restrict" && needsBackup(change);
     if (backupWanted) result.backup = `${change.path}.ahood-backup-${opts.stamp}`;
     results.push(result);
     if (opts.dryRun || action === "unchanged") continue;
     if (backupWanted) result.backup = writeBackup(change.path, opts.stamp, change.secrets);
-    if (change.after === null) {
+    if (action === "restrict") chmodSync(change.path, change.mode!);
+    else if (change.after === null) {
       unlinkSync(change.path);
       removeEmptyDir(dirname(change.path));
     } else {
@@ -161,10 +174,11 @@ function removeEmptyDir(dir: string): void {
 
 export function formatChanges(results: AppliedChange[], dryRun: boolean): string[] {
   const verb: Record<ChangeAction, string> = dryRun
-    ? { create: "would create", update: "would update", delete: "would delete", unchanged: "unchanged" }
-    : { create: "created", update: "updated", delete: "deleted", unchanged: "unchanged" };
+    ? { create: "would create", update: "would update", delete: "would delete", restrict: "would restrict", unchanged: "unchanged" }
+    : { create: "created", update: "updated", delete: "deleted", restrict: "restricted", unchanged: "unchanged" };
   return results.map((r) => {
     const backup = r.backup ? ` (backup: ${displayPath(r.backup)})` : "";
-    return `  ${verb[r.action].padEnd(12)} ${displayPath(r.path)} -- ${r.what}${backup}`;
+    const what = r.action === "restrict" ? "user-only, so that the token in it stays private" : r.what;
+    return `  ${verb[r.action].padEnd(12)} ${displayPath(r.path)} -- ${what}${backup}`;
   });
 }

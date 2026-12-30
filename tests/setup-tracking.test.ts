@@ -70,6 +70,7 @@ describe("the offer", () => {
     expect(said).toContain(repo);
     expect(said).toMatch(/Codex: adds 5 hooks/);
     expect(said).toContain("`ahood track connect`");
+    expect(said).toContain("`ahood track enable --local --no-capture` skips this"); // setup itself has no such flag
     expect(said).toMatch(/Tracking stays off.*`ahood track enable --local`/);
     expectNoTrace();
     expect(consentFor(repo)).toBeNull();

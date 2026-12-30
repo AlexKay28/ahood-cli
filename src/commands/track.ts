@@ -35,7 +35,7 @@ import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
 import { syncProjects } from "../tracker/uploader.js";
-import { describeUploadContext, uploadContext } from "../tracker/upload-context.js";
+import { describeUploadFields, uploadFields } from "../tracker/upload-context.js";
 import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, refreshCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
@@ -244,7 +244,7 @@ export async function offerTracking(): Promise<void> {
   }
   console.error("\nOptional: session tracking for this project. It is off, and stays off unless you type yes.");
   printConsentText(true);
-  console.error("Sending anything to ahood is a separate step, `ahood track connect`, which asks again and lists every field:");
+  console.error("Sending anything to ahood is a separate step, `ahood track connect`, which asks again and shows every field first:");
   for (const line of SYNC_CONSENT_TEXT.slice(0, 3)) console.error(`  ${line}`);
   console.error(`Project: ${sanitizeForTerminal(root, 300)}`);
   let agreed = false;
@@ -268,7 +268,7 @@ function captureConsentLines(capture: boolean): string[] {
   if (found.length === 0) {
     return [`Capture: no supported coding agent (${ADAPTERS.map((a) => a.label).join(", ")}) was found on this machine, so nothing is installed and nothing will be recorded yet.`];
   }
-  return ["Capture is set up for the coding agents found on this machine:", ...found.map((a) => `  - ${a.describeInstall()}`), "`ahood track disable` removes only what was added here; --no-capture skips this."];
+  return ["Capture is set up for the coding agents found on this machine:", ...found.map((a) => `  - ${a.describeInstall()}`), "`ahood track disable` removes only what was added here; `ahood track enable --local --no-capture` skips this."];
 }
 
 function printCapture(changes: CaptureChange[], inspected: CaptureInspection[]): void {
@@ -286,7 +286,7 @@ function preview(args: string[]): void {
   const event = sampleToolEvent(consent?.project_id);
   const fields = fieldPaths(event);
   const syncing = consent?.enabled && consent.mode === "sync" ? consent.sync : undefined;
-  const context = uploadContext(syncing?.consent_version ?? SYNC_CONSENT_VERSION);
+  const context = uploadFields(syncing?.consent_version ?? SYNC_CONSENT_VERSION);
   out(
     p.has("--json"),
     {
@@ -303,7 +303,7 @@ function preview(args: string[]): void {
       console.log("A synthetic event, built the way a real one is. Real events carry exactly these fields and no others.");
       console.log(JSON.stringify(event, null, 2));
       console.log(`\nFields: ${fields.join(", ")}`);
-      console.log(`With each upload${syncing ? "" : ", once you run `ahood track connect`"}: ${describeUploadContext(context)}`);
+      console.log(`With each upload${syncing ? "" : ", once you run `ahood track connect`"}: ${describeUploadFields(context)}`);
       console.log(`Never recorded: ${NEVER_RECORDED.join(", ")}.`);
       console.log(consentProblem() ?? (consent?.enabled ? `Written to: ${trackerHome()}` : "Tracking is off for this project, so nothing is written."));
     },

@@ -23,7 +23,7 @@ const NAME = "rollout-2026-12-15T12-00-00-00000000-0000-4000-8000-000000000003.j
 type Item = Record<string, unknown>;
 /** One rollout line for a finished command, with overrides of the item and of its envelope. */
 const record = (item: Item = {}, payload: Item = {}) =>
-  `${JSON.stringify({ timestamp: "2026-12-15T12:00:02.000Z", type: "event_msg", payload: { type: "item_completed", thread_id: "t", turn_id: "u", item: { type: "CommandExecution", id: "exec-1", command: ["x"], status: "failed", aggregated_output: "", exit_code: 1, ...item }, ...payload } })}\n`;
+  `${JSON.stringify({ timestamp: "2026-12-15T12:00:02.000Z", type: "event_msg", payload: { type: "item_completed", thread_id: "t", turn_id: "turn-1", item: { type: "CommandExecution", id: "exec-1", command: ["x"], status: "failed", aggregated_output: "", exit_code: 1, ...item }, ...payload } })}\n`;
 
 let env: ReturnType<typeof setupHomeEnv>;
 let repo: string;
@@ -51,16 +51,17 @@ afterEach(() => {
 });
 
 describe("readCodexExit: one number or null", () => {
-  const read = (text: string, id: unknown = "exec-1") => {
+  const turn = "turn-1";
+  const read = (text: string, id: unknown = "exec-1", inTurn: unknown = turn) => {
     writeFileSync(rollout, text);
-    return readCodexExit(rollout, id, 0);
+    return readCodexExit(rollout, id, inTurn, 0);
   };
 
   it("finds the code of exactly the command that was asked for", async () => {
-    expect(await read(ROLLOUT, "exec-t3-1")).toBe(1);
-    expect(await read(ROLLOUT, "exec-t3-5")).toBe(0);
-    expect(await read(ROLLOUT, "exec-t3-4")).toBeNull();
-    expect(await read(ROLLOUT, "exec-t3")).toBeNull();
+    expect(await read(ROLLOUT, "exec-t3-1", "t3-turn-1")).toBe(1);
+    expect(await read(ROLLOUT, "exec-t3-5", "t3-turn-1")).toBe(0);
+    expect(await read(ROLLOUT, "exec-t3-4", "t3-turn-1")).toBeNull();
+    expect(await read(ROLLOUT, "exec-t3", "t3-turn-1")).toBeNull();
   });
 
   it("says nothing about a record of another shape", async () => {
@@ -89,6 +90,15 @@ describe("readCodexExit: one number or null", () => {
     expect(await read(record() + record())).toBe(1);
   });
 
+  it("takes a record of the hook's own turn only: an id that was used before never gives the old code", async () => {
+    const old = record({}, { turn_id: "turn-0" });
+    expect(await read(old)).toBeNull();
+    expect(await read(old + record({ status: "completed", exit_code: 0 }))).toBe(0);
+    expect(await read(record({}, { turn_id: undefined }))).toBeNull();
+    writeFileSync(rollout, record());
+    expect(await readCodexExit(rollout, "exec-1", undefined, 0)).toBeNull();
+  });
+
   it("is not fooled by command output that looks like a record", async () => {
     const forged = record({ id: "exec-2", status: "completed", exit_code: 0 });
     expect(await read(record({ aggregated_output: forged }), "exec-2")).toBeNull();
@@ -105,31 +115,31 @@ describe("readCodexExit: one number or null", () => {
     const line = record();
     writeFileSync(rollout, line.slice(0, 80));
     setTimeout(() => appendFileSync(rollout, line.slice(80)), 60);
-    expect(await readCodexExit(rollout, "exec-1", 2000)).toBe(1);
+    expect(await readCodexExit(rollout, "exec-1", turn, 2000)).toBe(1);
     const started = Date.now();
-    expect(await readCodexExit(rollout, "exec-9", 100)).toBeNull();
+    expect(await readCodexExit(rollout, "exec-9", turn, 100)).toBeNull();
     expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it("opens nothing outside the Codex folder, through a link or directly, and nothing that is not a rollout", async () => {
     const outside = join(env.home, NAME);
     writeFileSync(outside, record());
-    expect(await readCodexExit(outside, "exec-1", 0)).toBeNull();
+    expect(await readCodexExit(outside, "exec-1", turn, 0)).toBeNull();
     symlinkSync(outside, rollout);
-    expect(await readCodexExit(rollout, "exec-1", 0)).toBeNull();
+    expect(await readCodexExit(rollout, "exec-1", turn, 0)).toBeNull();
     const dir = join(env.home, "elsewhere");
     mkdirSync(dir);
     writeFileSync(join(dir, NAME), record());
     symlinkSync(dir, join(env.home, ".codex", "linked"));
-    expect(await readCodexExit(join(env.home, ".codex", "linked", NAME), "exec-1", 0)).toBeNull();
+    expect(await readCodexExit(join(env.home, ".codex", "linked", NAME), "exec-1", turn, 0)).toBeNull();
     writeFileSync(join(env.home, ".codex", "history.jsonl"), record());
-    expect(await readCodexExit(join(env.home, ".codex", "history.jsonl"), "exec-1", 0)).toBeNull();
-    for (const bad of [null, undefined, 7, "", NAME, sessions]) expect(await readCodexExit(bad, "exec-1", 0)).toBeNull();
+    expect(await readCodexExit(join(env.home, ".codex", "history.jsonl"), "exec-1", turn, 0)).toBeNull();
+    for (const bad of [null, undefined, 7, "", NAME, sessions]) expect(await readCodexExit(bad, "exec-1", turn, 0)).toBeNull();
   });
 
   it.skipIf(process.platform === "win32")("a pipe in place of the file does not block it", async () => {
     expect(spawnSync("mkfifo", [rollout]).status).toBe(0);
-    expect(await readCodexExit(rollout, "exec-1", 0)).toBeNull();
+    expect(await readCodexExit(rollout, "exec-1", turn, 0)).toBeNull();
   });
 
   it("without a usable id it says nothing", async () => {

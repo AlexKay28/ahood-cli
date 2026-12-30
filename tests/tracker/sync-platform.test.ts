@@ -74,8 +74,8 @@ describe("platform on activity uploads", () => {
 
   it("is one of four words", () => {
     expect(["darwin", "linux", "win32", "freebsd", "aix", "android", "", "Linux"].map(platformFamily)).toEqual(["darwin", "linux", "win32", "other", "other", "other", "other", "other"]);
-    expect(uploadContext(2)).toEqual({ adapter_version: `cli-${CLI_VERSION}`, platform });
-    expect(uploadContext(1)).toEqual({ adapter_version: `cli-${CLI_VERSION}` });
+    expect(uploadContext(2)).toEqual({ adapter_version: `cli-${CLI_VERSION}`, consent_version: "sync-2", platform });
+    expect(uploadContext(1)).toEqual({ adapter_version: `cli-${CLI_VERSION}`, consent_version: "sync-1" });
   });
 
   it("consent 2 sends it beside adapter_version, and not in the events", async () => {
@@ -119,13 +119,17 @@ describe("platform on activity uploads", () => {
       "With each upload it also sends the version of the ahood CLI and your operating system family (macOS, Linux, Windows or other), never a device name.",
     ]);
     await track(["preview"]);
-    expect(out.join("\n")).toContain(`With each upload, once you run \`ahood track connect\`: adapter_version (cli-${CLI_VERSION}), platform (${platform})`);
+    expect(out.join("\n")).toContain(`With each upload, once you run \`ahood track connect\`: batch_id (random), connection_id (random), adapter_version (cli-${CLI_VERSION}), consent_version (sync-2), platform (${platform})`);
     await track(["connect", "--consent", "--json"]);
-    expect(json()).toMatchObject({ sync_consent_version: 2, upload_fields: { adapter_version: `cli-${CLI_VERSION}`, platform } });
-    expect(err.join("\n")).toMatch(new RegExp(`Fields: .*with each upload: adapter_version \\(cli-[^)]+\\), platform \\(${platform}\\)`));
+    expect(json()).toMatchObject({ sync_consent_version: 2, upload_fields: { adapter_version: `cli-${CLI_VERSION}`, consent_version: "sync-2", platform } });
+    expect(err.join("\n")).toMatch(new RegExp(`Fields: .*with each upload: .*adapter_version \\(cli-[^)]+\\), .*platform \\(${platform}\\)`));
+    // Everything the uploader puts beside the events is in the list.
+    const { projectId } = syncedProject(newRepo(), server);
+    const line = err.find((l) => l.includes("Fields: "))!;
+    for (const field of Object.keys((await send(projectId)).envelope)) expect(line).toContain(field);
     expect(consentFor(repo)?.sync?.consent_version).toBe(2);
     await track(["preview", "--json"]);
-    expect(json().upload_fields).toEqual({ adapter_version: `cli-${CLI_VERSION}`, platform });
+    expect(json().upload_fields).toMatchObject({ adapter_version: `cli-${CLI_VERSION}`, consent_version: "sync-2", platform });
   }, 20_000);
 
   describe("a project that syncs under consent 1", () => {
@@ -137,7 +141,8 @@ describe("platform on activity uploads", () => {
 
     it("preview shows what is really sent for it", async () => {
       await track(["preview", "--json"]);
-      expect(json().upload_fields).toEqual({ adapter_version: `cli-${CLI_VERSION}` });
+      expect(json().upload_fields).toMatchObject({ adapter_version: `cli-${CLI_VERSION}`, consent_version: "sync-1" });
+      expect(json().upload_fields).not.toHaveProperty("platform");
     });
 
     it("`connect` asks again, and a yes raises the version without a new credential", async () => {

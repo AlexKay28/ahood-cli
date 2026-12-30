@@ -9,7 +9,7 @@ import { codexHome } from "../../setup/paths.js";
 //
 // What leaves this module is a number from 0 to 255, or null for "not reported". The rest of the record (it holds the
 // command and its output) is parsed in memory and dropped. Every doubt is null: no record, another shape, a status that
-// contradicts the code, or two records of one id that do not agree.
+// contradicts the code, two records of one id that do not agree, or a record of another turn (an id used again).
 //
 // It is read in the hook and not in the worker: Codex 0.178.0 waits for the record to be flushed before it runs the
 // hook, a local-only project has no worker, and Codex does not wait for this hook (it is asynchronous). A command that
@@ -56,7 +56,7 @@ function readTail(path: string): { bytes: Buffer; cut: boolean } | null {
 type Json = Record<string, unknown> | null | undefined;
 
 /** What one line says about the command: undefined when it is not its record, null when it is and cannot be used. */
-function exitOfLine(line: string, callId: string): number | null | undefined {
+function exitOfLine(line: string, callId: string, turnId: string): number | null | undefined {
   if (!line.includes('"item_completed"') || !line.includes('"CommandExecution"')) return undefined;
   let record: Json;
   try {
@@ -66,14 +66,14 @@ function exitOfLine(line: string, callId: string): number | null | undefined {
   }
   const payload = record?.payload as Json;
   const item = payload?.item as Json;
-  if (record?.type !== "event_msg" || payload?.type !== "item_completed" || item?.type !== "CommandExecution" || item.id !== callId) return undefined;
+  if (record?.type !== "event_msg" || payload?.type !== "item_completed" || item?.type !== "CommandExecution" || item.id !== callId || payload.turn_id !== turnId) return undefined;
   const code = item.exit_code;
   if (typeof code !== "number" || !Number.isInteger(code) || code < 0 || code > 255) return null;
   return item.status === (code === 0 ? "completed" : "failed") ? code : null;
 }
 
 /** Like exitOfLine, for all lines of the tail together. */
-function exitInTail(tail: { bytes: Buffer; cut: boolean }, callId: string): number | null | undefined {
+function exitInTail(tail: { bytes: Buffer; cut: boolean }, callId: string, turnId: string): number | null | undefined {
   const { bytes, cut } = tail;
   const needle = `"${callId}"`;
   let found: number | null | undefined;
@@ -81,7 +81,7 @@ function exitInTail(tail: { bytes: Buffer; cut: boolean }, callId: string): numb
     const from = bytes.lastIndexOf(10, at) + 1;
     const newline = bytes.indexOf(10, at);
     const to = newline === -1 ? bytes.length : newline;
-    const exit = from === 0 && cut ? undefined : exitOfLine(bytes.toString("utf-8", from, to), callId);
+    const exit = from === 0 && cut ? undefined : exitOfLine(bytes.toString("utf-8", from, to), callId, turnId);
     if (exit === null || (exit !== undefined && found !== undefined && exit !== found)) return null;
     found = exit ?? found;
     at = bytes.indexOf(needle, to);
@@ -89,14 +89,14 @@ function exitInTail(tail: { bytes: Buffer; cut: boolean }, callId: string): numb
   return found;
 }
 
-/** The exit code of the command `callId` from the rollout at `path`, or null for "not reported". Never throws. */
-export async function readCodexExit(path: unknown, callId: unknown, waitMs: number = EXIT_WAIT_MS): Promise<number | null> {
+/** The exit code of the command `callId` of turn `turnId` from the rollout at `path`, or null for "not reported". Never throws. */
+export async function readCodexExit(path: unknown, callId: unknown, turnId: unknown, waitMs: number = EXIT_WAIT_MS): Promise<number | null> {
   if (typeof path !== "string" || !isAbsolute(path) || !ROLLOUT_NAME.test(basename(path))) return null;
-  if (typeof callId !== "string" || !CALL_ID.test(callId)) return null;
+  if (typeof callId !== "string" || !CALL_ID.test(callId) || typeof turnId !== "string") return null;
   const deadline = Date.now() + waitMs;
   for (;;) {
     const tail = readTail(path);
-    const exit = tail && exitInTail(tail, callId);
+    const exit = tail && exitInTail(tail, callId, turnId);
     if (exit !== undefined && tail !== null) return exit;
     if (Date.now() + STEP_MS > deadline) return null;
     await sleep(STEP_MS);

@@ -264,7 +264,7 @@ async function runOne(harness: Harness, parsed: Parsed, stamp: string, releaseBr
   // (claude's settings.json) is backed up now, as the user had it -- unless
   // setup itself just edited it, which already backed it up.
   for (const path of new Set(plan.afterCommands.map((d) => d.path))) {
-    if (existsSync(path) && !applied.some((a) => a.path === path && a.action !== "unchanged")) {
+    if (existsSync(path) && !applied.some((a) => a.path === path && a.action !== "unchanged" && a.action !== "restrict")) {
       // A token setup stored there is redacted, as in every other backup (ahood#990).
       const secrets = path === harness.tokenStore?.file() ? [harness.tokenStore.stored()].filter((t): t is string => t !== null) : [];
       console.log(`  backed up    ${displayPath(path)} (backup: ${displayPath(writeBackup(path, stamp, secrets))})`);

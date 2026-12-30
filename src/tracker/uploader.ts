@@ -270,7 +270,6 @@ async function post(conn: TrackerConnection, batch: InflightBatch, consent: Proj
     batch_id: batch.batch_id,
     connection_id: batch.connection_id,
     ...uploadContext(consent.sync?.consent_version ?? 0),
-    consent_version: `sync-${consent.sync?.consent_version ?? 0}`,
     events: batch.events,
   });
   let res: Response;

@@ -13,7 +13,7 @@ import { consentFor, enableProject, resolveConsentRoot, setSyncMode, SYNC_CONSEN
 import { discardPending, keepLocalOnly, pendingCount } from "../tracker/queue.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 import { abandonInflight, readSyncState, updateSyncState } from "../tracker/sync-state.js";
-import { describeUploadContext, uploadContext } from "../tracker/upload-context.js";
+import { describeUploadFields, uploadFields } from "../tracker/upload-context.js";
 
 // `ahood track connect` (ahood#2143): turns local tracking into syncing. It shows what will be sent and where,
 // asks for consent that is its own decision (a generic --yes never suffices), runs the device flow for a token
@@ -92,7 +92,7 @@ export async function connect(args: string[]): Promise<void> {
   const priorAccount = projectId ? readSyncState(projectId).account : null;
   const sample = sampleToolEvent(projectId ?? undefined);
   const fields = fieldPaths(sample);
-  const context = uploadContext(SYNC_CONSENT_VERSION);
+  const context = uploadFields(SYNC_CONSENT_VERSION);
   const discard = p.has("--discard-queued");
 
   // What the user is agreeing to, on stderr so --json callers keep a clean stdout and still have the words in their logs.
@@ -101,7 +101,7 @@ export async function connect(args: string[]): Promise<void> {
   say(`  Destination: ${already ? already.conn.api_url : apiUrl} -- ${already ? `account ${sanitizeForTerminal(already.conn.account ?? "of the stored credential", 80)}` : loginName ? `account ${sanitizeForTerminal(loginName, 80)} (your CLI login; you approve the account in the browser next)` : "the account you approve in the browser next"}`);
   say(`  Device:      ${sanitizeForTerminal(hostname(), 80)} (${platform()}) -- the name stays on this machine; events carry random ids only`);
   say(`  Project:     ${sanitizeForTerminal(root, 300)}${projectId ? ` (${projectId})` : ""}`);
-  say(`  Fields:      ${fields.join(", ")}; with each upload: ${describeUploadContext(context)}`);
+  say(`  Fields:      ${fields.join(", ")}; with each upload: ${describeUploadFields(context)}`);
   say(`  Never sent:  ${NEVER_RECORDED.join(", ")}`);
   for (const line of SYNC_CONSENT_TEXT) say(line);
 

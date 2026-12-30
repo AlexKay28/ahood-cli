@@ -22,9 +22,11 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 
 ### Changed
 
-- Activity tracking on Codex: a failing check is now recorded as failed, and a passing one as passed. Codex's
-  hooks carry no exit code, so it is read from the session file Codex keeps on this machine: that one number,
-  joined by the tool id, and nothing else. A result that is not found there stays "result not reported".
+- Activity tracking on Codex: a check is now recorded with the exit code of its command line, so a failing one
+  shows as failed. Codex's hooks carry no exit code, so it is read from the session file Codex keeps on this
+  machine: that one number, joined by the tool and turn ids, and nothing else. A result that is not found there
+  stays "result not reported". As on Claude Code, the code is the whole line's: in `npm test && npm run build`
+  a failing build reads as a failing check.
   On by default; `AHOOD_CODEX_EXIT_CODES=off` in Codex's environment turns it off. Codex does not ask for
   a new hook review (#320).
 
@@ -34,9 +36,13 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 
 ### Fixed
 
-- `ahood setup`, `ahood track enable` and `ahood track disable` check, before they write to an agent's config, that it is
-  still the file they read. If you or a program changed it meanwhile (for example while a question was open),
+- `ahood setup`, and tracking when it edits the Codex or OpenCode config, check before they write that the file is
+  still the one they read. If you or a program changed it meanwhile (for example while a question was open),
   they name the file and write nothing of that set. Before, the edit was replaced and only a backup kept it.
+- `ahood setup --store-token` makes a config that already holds the token user-only, as it says, also when nothing
+  else in it changes.
+- `ahood setup --remove`, where a config is a link and would be deleted: the file the link leads to is emptied, so
+  no token stays in it, and the link is kept. Before, only the link was removed.
 
 ## 1.0.4
 
