@@ -8,11 +8,13 @@
 // All rules look at the original text and mark ranges; the ranges are merged and replaced at the end, so no rule can
 // hide a secret from another. Always mask BEFORE cutting text to a length: half a key matches no rule.
 export const REMOVED = "[removed]";
+/** What is looked at: a longer text is cut here first, at a space, so that no half of a key is left at the end. */
+export const MAX_TEXT = 256 * 1024;
 /** Characters that show nothing or change the reading direction; one inside a name or a key would hide it. */
-const INVISIBLE = /[­؜᠎​-‏‪-‮⁠-⁯﻿]/g;
+const INVISIBLE = /[\u00ad\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/g;
 // --- names --------------------------------------------------------------------------------
 const SENSITIVE = /key|token|secret|pass|pwd|cred|auth|cookie|dsn|signature|(?:^|[^a-z])(?:sig|pat|otp|pin)(?:[^a-z]|$)|пароль|пароля|токен|секрет|ключ/;
-const HARMLESS = /monkey|keyboard|keywords?|keymap|keyframes?|hotkeys?|keystrokes?|keypoints?|authors?(?!i)|authored|pass(?:es|ed|age|ages|ive|enger|through)|pass_?rate|compass|bypass|tokeni[sz]\w*|key_?(?:dim|size|len|length|padding|value_heads)|token_?(?:count|limit|len|length|ids?)\b/g;
+const HARMLESS = /monkey|keyboard|keywords?|keymap|keyframes?|hotkeys?|keystrokes?|keypoints?|authors?(?!i)|authored|pass(?:es|ed|age|ages|ive|enger|through)|pass_?rate|compass|bypass|tokeni[sz]\w*|key[_-]?(?:dim|size|len|length|padding|value_heads)|token[_-]?(?:count|limit|len|length|ids?)\b/g;
 /** Whether what is assigned to `name` is to be removed. */
 function isSensitiveName(name) {
     return SENSITIVE.test(name.toLowerCase().replace(HARMLESS, ""));
@@ -141,24 +143,25 @@ const SHAPES = [
     /\bbearer\s+([^\s"'`,;]{6,})/gi,
     /\bbasic\s+((?=[A-Za-z0-9+/]{0,80}[0-9A-Z=])[A-Za-z0-9+/]{8,}={0,2})/gi,
     // user:password@host with no scheme before it. `image:tag@sha256:...` is not one.
-    /(?<![\w/:@.-])[\w.+-]+:([^\s:@/"'`]+)@(?!sha\d)[\w-]+[\w.:-]*/g,
+    /(?<![\w/:@.+-])[\w.+-]+:([^\s:@/"'`]+)@(?!sha\d)[\w-]+[\w.:-]*/g,
     // Passwords that a program takes in a short flag.
     /\b(?:mysql|mysqldump|mysqladmin|mysqlimport|mariadb|mariadb-dump)\b[^|;&\n]{0,400}?\s-p([^\s"'][^\s]*|"[^"]*"|'[^']*')/g,
     /\bsshpass\s+(?:-\w+\s+)*?-p\s*("[^"]*"|'[^']*'|\S+)/g,
-    /\b(?:docker|podman|nerdctl|helm|oras|az|cf|oc)\b[^|;&\n]{0,400}?\slogin\b[^|;&\n]{0,400}?\s-p\s*("[^"]*"|'[^']*'|\S+)/g,
+    /\b(?:docker|podman|nerdctl|helm|oras|az|cf|oc)\b[^|;&\n]{0,60}?\slogin\b[^|;&\n]{0,200}?\s-p\s*("[^"]*"|'[^']*'|\S+)/g,
     /\bredis-cli\b[^|;&\n]{0,400}?\s-a\s*("[^"]*"|'[^']*'|\S+)/g,
     /\b(?:ldapsearch|ldapadd|ldapmodify|ldapwhoami|sqlcmd|bcp)\b[^|;&\n]{0,400}?\s-[wP]\s*("[^"]*"|'[^']*'|\S+)/g,
     /\bzip\b[^|;&\n]{0,400}?\s-P\s*("[^"]*"|'[^']*'|\S+)/g,
     /\b7za?\b[^|;&\n]{0,400}?\s-p("[^"]*"|'[^']*'|\S+)/g,
-    /\bhtpasswd\s+-\w*b\w*\s+([^|;&\n]+)/g,
+    /\bhtpasswd\s+-\w{0,9}b\w{0,9}\s+([^|;&\n]+)/g,
     /\bsecret\s+set\b[^|;&\n]{0,400}?\s(?:-b|--body)[\s=]*("[^"]*"|'[^']*'|\S+)/g,
     // Text piped into something that reads a password.
-    /\b(?:echo|printf)\s+([^|;&\n]{0,4000})\|[^|;\n]{0,400}?(?:--password-stdin|--with-token|\bsudo\s[^|;\n]{0,200}-\w*S|\b(?:ch)?passwd\b|\bsecret\b|\blogin\b)/g,
+    /\b(?:echo|printf)\s+([^|;&\n]{0,1000})\|[^|;\n]{0,400}?(?:--password-stdin|--with-token|\bsudo\s[^|;\n]{0,200}-\w{0,9}S|\b(?:ch)?passwd\b|\bsecret\b|\blogin\b)/g,
     /<<<\s*("[^"]*"|'[^']*'|\S+)/g,
 ];
 /** `password hunter2`, `token is abc123`, `пароль - qwerty1`: a word with a digit or a sign in it, right after the name. */
 const IN_PROSE = /(?<![\p{L}\p{N}_-])(pass(?:word|wd|phrase|code)?|pwd|пароль|token|secret|токен|секрет|api[ _-]?key|ключ)(?:\s+(?:is|was|to|are|это))?(?:\s+[-—–]\s+|\s*[=:]\s*|\s+)(["'`«]?[^\s"'`«»]{4,})/giu;
-const URL_RE = /\b[a-z][a-z0-9+.-]*:\/\/[^\s"'`<>]*/gi;
+// Every rule reads the text once: a pattern that can start anywhere is bounded, or cannot start inside itself.
+const URL_RE = /\b[a-z][a-z0-9+.-]{0,24}:\/\/[^\s"'`<>]*/gi;
 const HEX = /(?<![A-Za-z0-9])(?:0x)?[0-9a-f]{20,}(?![A-Za-z0-9])/gi;
 const NAME = /[\p{L}\p{N}_.-]+/gu;
 const HEADER = /^(?:proxy-)?authorization$|^(?:set-)?cookie2?$/i;
@@ -167,9 +170,10 @@ function urlRanges(text, add) {
         const url = m[0];
         const host = url.indexOf("://") + 3;
         // The user part ends at the last @ before the path, or, when it has a password, at the last @ before a space:
-        // a password may hold a slash. `localhost:3000/@vite` is a port and a path.
+        // a password may hold a slash. `http://localhost:3000/@vite` is a port and a path.
         const plain = /^[^/?#]*@/.exec(url.slice(host));
-        const slashed = /^[^/@:]*:(?!\d{1,5}(?:\/|$))[^@]*@/.exec(url.slice(host));
+        const web = /^(?:https?|wss?):/i.test(url);
+        const slashed = (web ? /^[^/@:]*:(?!\d{1,5}(?:\/|$))[^@]*@/ : /^[^/@:]*:[^@]*@/).exec(url.slice(host));
         const user = plain?.[0] ?? slashed?.[0];
         if (user !== undefined && user !== "git@")
             add(m.index + host, m.index + host + user.length - 1);
@@ -255,9 +259,17 @@ function nameRanges(text, add) {
         remove(from, to);
     }
 }
+function bounded(text) {
+    if (text.length <= MAX_TEXT)
+        return text;
+    let end = MAX_TEXT;
+    while (end > 0 && !isSpace(text[end - 1]))
+        end--;
+    return end === 0 ? REMOVED : text.slice(0, end);
+}
 /** `text` with every secret this module can recognise replaced. Applying it twice changes nothing more. */
 export function maskSecrets(text) {
-    const clean = text.replace(INVISIBLE, "");
+    const clean = bounded(text).replace(INVISIBLE, "");
     const ranges = [];
     const add = (from, to, replacement = REMOVED) => {
         if (to > from)
@@ -278,6 +290,9 @@ export function maskSecrets(text) {
         if (/^\W?(?:\d+[.,;:)]*|[\p{L}]+[.,;:!?)]*|[a-z]+(?:-[a-z]+)+[.,;:!?)]*|--?[a-z][\w-]*|\$\w+)$/iu.test(m[2]) && !/^(?:pass|pwd|пароль)/i.test(m[1]))
             continue;
         if (/^\W?[\p{L}'’-]+[.,;:!?)]*$/u.test(m[2]) || /^--?[a-z]|^\$|^\W+$/i.test(m[2]))
+            continue;
+        // grep -r password src/
+        if (/^[\w.-]*\/[\w./-]*$/.test(m[2]) && /\b(?:grep|rg|ag|ack)\b[^|;&\n]*$/.test(clean.slice(Math.max(0, m.index - 80), m.index)))
             continue;
         add(m.index + m[0].length - m[2].length, m.index + m[0].length);
     }

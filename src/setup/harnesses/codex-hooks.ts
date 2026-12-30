@@ -1,10 +1,10 @@
 import { existsSync, realpathSync } from "node:fs";
 import { join } from "node:path";
-import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
+import { parse, printParseErrorCode, type ParseError, parseTree } from "jsonc-parser";
 import { parse as parseToml } from "smol-toml";
 import { CODEX_HOOK_EVENTS, CODEX_HOOK_STATE_NAMES, type CodexHookEvent } from "../../tracker/adapters/codex-map.js";
 import { SetupRefusedError } from "../errors.js";
-import { addProperty, appendToArray, removeArrayElement, removeProperty, replaceValue } from "../json-text-edit.js";
+import { addProperty, appendToArray, holdsComment, removeArrayElement, removeProperty, replaceValue } from "../json-text-edit.js";
 import type { FileChange } from "../file-changes.js";
 import { readIfExists } from "../file-changes.js";
 import { codexHome, displayPath } from "../paths.js";
@@ -106,7 +106,8 @@ function groupsOf(root: Record<string, unknown>, event: string, path: string): G
 
 /** `text` with exactly one correct handler of ours under each captured event. Other keys and other hooks are never touched. */
 export function withCaptureHooks(text: string, command: string, path: string): string {
-  let out = text.trim() === "" ? "{}\n" : text;
+  // An empty file, or one with a comment and nothing else, gets the object that the hooks go into.
+  let out = parseTree(text) === undefined ? `${text.trim() === "" ? "" : `${text.trimEnd()}\n`}{}\n` : text;
   for (const event of CODEX_HOOK_EVENTS) {
     const root = parseOrRefuse(out, path);
     groupsOf(root, event, path);
@@ -140,12 +141,12 @@ export function withoutCaptureHooks(text: string, path: string, only?: string): 
       const groups = (parseOrRefuse(out, path).hooks as Record<string, Group[]>)[event];
       const handlers = groups[gi].hooks as unknown[];
       if (handlers.length > 1) out = removeArrayElement(out, ["hooks", event, gi, "hooks"], hi);
-      else if (groups.length > 1) out = removeArrayElement(out, ["hooks", event], gi);
+      else if (groups.length > 1 || holdsComment(out, ["hooks", event])) out = removeArrayElement(out, ["hooks", event], gi);
       else out = removeProperty(out, ["hooks"], event);
     }
   }
   const left = parseOrRefuse(out, path).hooks;
-  if (typeof left === "object" && left !== null && Object.keys(left).length === 0) out = removeProperty(out, [], "hooks");
+  if (typeof left === "object" && left !== null && Object.keys(left).length === 0 && !holdsComment(out, ["hooks"])) out = removeProperty(out, [], "hooks");
   return out;
 }
 
