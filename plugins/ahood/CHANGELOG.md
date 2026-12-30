@@ -25,6 +25,12 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
   On by default; `AHOOD_CODEX_EXIT_CODES=off` in Codex's environment turns it off. Codex does not ask for
   a new hook review (#320).
 
+### Fixed
+
+- `ahood setup`, `ahood track enable` and `ahood track disable` check, before they write to an agent's config, that it is
+  still the file they read. If you or a program changed it meanwhile (for example while a question was open),
+  they name the file and write nothing of that set. Before, the edit was replaced and only a backup kept it.
+
 ## 1.0.4
 
 1.0.3 was tagged but never published to npm, so an update from 1.0.2 brings the changes of both sections.

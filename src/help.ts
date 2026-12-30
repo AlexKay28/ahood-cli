@@ -336,7 +336,8 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "it asks about per harness (--store-token says yes up front; --yes alone does not store it). A file setup " +
       "creates for the token is 0600; an existing one other users can read is tightened only on a separate yes. " +
       "The token is never printed, and backups have it redacted. Only ahood's own entries are ever added or changed; a file is backed up to " +
-      "<file>.ahood-backup-<timestamp> before it is edited, a re-run with nothing to change writes nothing, and a " +
+      "<file>.ahood-backup-<timestamp> before it is edited, a file that changed while setup was asking is left alone (run it again), " +
+      "a re-run with nothing to change writes nothing, and a " +
       "malformed config or a same-named entry of yours is refused untouched. --remove takes out only ahood's " +
       "entries and keeps the backups. In a terminal, setup ends with an optional offer to turn on local session tracking for " +
       "the current project (see `ahood track`): it says what is recorded and what is never sent, the default is no, and --yes " +

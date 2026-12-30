@@ -10,7 +10,7 @@ import { login } from "../commands/login.js";
 import { offerTracking } from "../commands/track.js";
 import { flagValue, unrecognizedArgs } from "../flags.js";
 import { UsageError } from "../usage-error.js";
-import { SetupRefusedError } from "./errors.js";
+import { FilesChangedError, SetupRefusedError } from "./errors.js";
 import { actionOf, applyChanges, backupStamp, fileMode, formatChanges, writeBackup } from "./file-changes.js";
 import { HARNESSES } from "./harnesses/index.js";
 import { HARNESS_IDS, isHarnessId, type Harness, type HarnessId, type SetupPlan } from "./harnesses/types.js";
@@ -214,6 +214,17 @@ type Outcome = "done" | "nothing" | "dry-run" | "declined" | "needs-consent" | "
 /** The harnesses that install the plugin from the `release` branch (ahood#1018 step B); opencode reads npm. */
 const READS_RELEASE_BRANCH: readonly HarnessId[] = ["claude", "codex"];
 
+/** runOne, where a file that changed after its plan was made ends this harness only. */
+async function runGuarded(harness: Harness, parsed: Parsed, stamp: string, releaseBranch: boolean | null): Promise<Outcome> {
+  try {
+    return await runOne(harness, parsed, stamp, releaseBranch);
+  } catch (error) {
+    if (!(error instanceof FilesChangedError)) throw error;
+    console.error(`  ${harness.label}: refused -- ${error.message}`);
+    return "refused";
+  }
+}
+
 async function runOne(harness: Harness, parsed: Parsed, stamp: string, releaseBranch: boolean | null): Promise<Outcome> {
   let plan: SetupPlan;
   try {
@@ -285,7 +296,7 @@ export async function setup(args: string[]): Promise<void> {
   const stamp = backupStamp();
   const outcomes: Outcome[] = [];
   const releaseBranch = !parsed.remove && targets.some((id) => READS_RELEASE_BRANCH.includes(id)) ? await releaseBranchExists() : null;
-  for (const id of targets) outcomes.push(await runOne(HARNESSES[id], parsed, stamp, releaseBranch));
+  for (const id of targets) outcomes.push(await runGuarded(HARNESSES[id], parsed, stamp, releaseBranch));
 
   if (outcomes.includes("dry-run")) console.log("\nNothing was changed (--dry-run).");
   if (outcomes.some((o) => o === "refused" || o === "failed")) process.exitCode = 1;

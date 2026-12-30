@@ -11,6 +11,7 @@ vi.mock("../src/confirm.js", async (orig) => ({
 }));
 vi.mock("../src/commands/login.js", () => ({ login: vi.fn(async () => {}) }));
 
+import { writeFileAtomic } from "../src/lockfile.js";
 import { applyChanges } from "../src/setup/file-changes.js";
 import { setup } from "../src/setup/setup-command.js";
 import { captureConsole } from "./helpers/me-env.js";
@@ -86,7 +87,8 @@ describe("setup writes through symlinked configs (ahood-cli#254)", () => {
       // A directory at the destination makes the final rename fail after the temp file exists.
       const dest = join(dir, "config.toml");
       mkdirSync(join(dest, "sub"), { recursive: true });
-      expect(() => applyChanges([{ path: dest, before: null, after: "x\n", what: "cfg" }], { dryRun: false, stamp: "s" })).toThrow();
+      // The writer itself: applyChanges already refuses a path that is not the file it planned for.
+      expect(() => writeFileAtomic(dest, "x\n", undefined, { enforceMode: true })).toThrow();
       expect(readdirSync(dir)).toEqual(["config.toml"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });

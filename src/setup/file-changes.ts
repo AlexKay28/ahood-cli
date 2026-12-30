@@ -3,6 +3,8 @@
 // it wants there. This module is the single writer, so the rules hold for
 // every harness at once:
 //   - unchanged content is never rewritten and never backed up (idempotent);
+//   - a file that is no longer what the plan was made from stops the whole set
+//     before the first write (ahood ADR 0015, section 8);
 //   - an existing file is copied to <file>.ahood-backup-<timestamp> before it
 //     is edited or deleted -- unless it is byte-identical to what setup itself
 //     would write, i.e. regenerable;
@@ -23,7 +25,7 @@ import {
 } from "node:fs";
 import { dirname } from "node:path";
 import { writeFileAtomic } from "../lockfile.js";
-import { SetupRefusedError } from "./errors.js";
+import { FilesChangedError, SetupRefusedError } from "./errors.js";
 import { displayPath } from "./paths.js";
 
 export type FileChange = {
@@ -116,7 +118,18 @@ function writeAtomic(path: string, content: string, mode: number | undefined): v
   writeFileAtomic(path, content, mode, { enforceMode: true });
 }
 
+/**
+ * Refuses the set when a file it would write or delete was edited, created or removed since `before` was read, for
+ * example while the question was open. An editor saving in the instant between this and the write is not seen.
+ */
+function assertUnchangedSincePlanned(changes: FileChange[]): void {
+  const stale = changes.filter((c) => actionOf(c) !== "unchanged" && readIfExists(c.path) !== c.before);
+  if (stale.length === 0) return;
+  throw new FilesChangedError(`${stale.map((c) => displayPath(c.path)).join(", ")} changed after ahood read it, so nothing was written. Run the command again to work from the current version.`);
+}
+
 export function applyChanges(changes: FileChange[], opts: { dryRun: boolean; stamp: string }): AppliedChange[] {
+  if (!opts.dryRun) assertUnchangedSincePlanned(changes);
   const results: AppliedChange[] = [];
   for (const change of changes) {
     const action = actionOf(change);
