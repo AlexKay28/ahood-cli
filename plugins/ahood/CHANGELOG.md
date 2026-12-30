@@ -28,6 +28,10 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
   On by default; `AHOOD_CODEX_EXIT_CODES=off` in Codex's environment turns it off. Codex does not ask for
   a new hook review (#320).
 
+### Security
+
+- Failed commands kept for snap suggestions are masked.
+
 ### Fixed
 
 - `ahood setup`, `ahood track enable` and `ahood track disable` check, before they write to an agent's config, that it is

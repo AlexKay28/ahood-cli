@@ -37,6 +37,11 @@ const files = [
   ...claudePluginFiles().map(({ file, content }) => ({ file: path.join(CLAUDE_PLUGIN_DIR, file), content })),
   ...codexPluginFiles(),
   ...opencodePluginFiles(),
+  // The hooks are standalone files, so the one masking module (src/mask.ts, no imports) ships compiled next to them.
+  {
+    file: path.join(CLAUDE_PLUGIN_DIR, "hooks", "mask.mjs"),
+    content: `// Generated from src/mask.ts by \`npm run sync-plugin\`; edit that file, not this one.\n${readFileSync(path.join(rootDir, "dist", "mask.js"), "utf8")}`,
+  },
 ];
 
 const checkMode = process.argv.includes("--check");

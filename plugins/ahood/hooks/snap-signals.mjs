@@ -1,11 +1,12 @@
 // Shared, network-free helpers for the plugin's snap hooks (ahood-cli#286): where per-session
 // state lives, whether the hooks are on, and the two cheap local heuristics (a user correction,
 // a tool failure against an owned skill). Imports node:fs, node:os and node:path only; nothing
-// here reaches the network or runs the ahood CLI. Hooks only ever write small files under
+// here reaches the network or runs the ahood CLI (mask.mjs imports nothing). Hooks only ever write small files under
 // stateDir(); proposing a snap stays a Stop-hook decision the user confirms.
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { maskSecrets } from "./mask.mjs";
 
 export const ENABLE_ENV = "AHOOD_SNAP_HOOK";
 export const AUTO_ENV = "AHOOD_SNAP_AUTO";
@@ -15,7 +16,21 @@ export const CACHE_FILE_ENV = "AHOOD_SESSION_START_CACHE_FILE";
 
 /** Where per-session state files live (the Stop hook's marker dir since #981). */
 export function stateDir(env) {
-  return env.CLAUDE_PLUGIN_DATA || join(tmpdir(), "ahood-snap-hook");
+  return env.CLAUDE_PLUGIN_DATA || join(tmpdir(), `ahood-snap-hook-${process.getuid?.() ?? "user"}`);
+}
+
+/** Where 1.0.4 and older kept the state without CLAUDE_PLUGIN_DATA: one folder for every user of the machine. */
+const sharedStateDir = () => join(tmpdir(), "ahood-snap-hook");
+
+/** Whether `dir` is a real folder of this user that nobody else can write to or, with `closed`, look into. */
+function isOwnDir(dir, closed) {
+  try {
+    const stat = lstatSync(dir);
+    if (!stat.isDirectory()) return false;
+    return process.getuid === undefined || (stat.uid === process.getuid() && (stat.mode & (closed ? 0o077 : 0o002)) === 0);
+  } catch {
+    return false;
+  }
 }
 
 export function safeId(sessionId) {
@@ -35,14 +50,80 @@ export function readJson(path) {
   }
 }
 
-/** Best effort: false when nothing could be written. */
+/**
+ * Best effort: false when nothing could be written. The file is readable by the user only, whatever was there before.
+ * The folder under the temp folder has a name anyone can guess, so it must be the user's own and closed to others.
+ */
 export function writeJson(path, value) {
+  const dir = dirname(path);
+  const tmp = `${path}.tmp-${process.pid}`;
   try {
-    mkdirSync(dirname(path), { recursive: true });
-    writeFileSync(path, JSON.stringify(value));
+    mkdirSync(dir, { recursive: true, mode: 0o700 });
+    if (dir === stateDir({}) && !isOwnDir(dir, true)) return false;
+    writeFileSync(tmp, JSON.stringify(value), { flag: "wx", mode: 0o600 });
+    chmodSync(tmp, 0o600);
+    renameSync(tmp, path);
     return true;
   } catch {
+    try {
+      rmSync(tmp, { force: true });
+    } catch {
+      // nothing more to do
+    }
     return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Failed commands, kept per session for the drift snap
+
+const MAX_SAMPLE = 120;
+/** Marks a failures file whose samples were masked before they were written. */
+const MASKED = "masked";
+
+/** One failed command or path as it is kept: masked first and cut then, so no half of a secret is left at the end. */
+export const sampleOf = (text) => maskSecrets(text).slice(0, MAX_SAMPLE);
+
+/** A sample of an older version: masked now. One that was cut loses its last word, which may be half of a secret. */
+const oldSample = (text) => sampleOf(text.length >= MAX_SAMPLE ? text.replace(/\S*$/, "") : text);
+
+/** `{ <ref>: { count, samples } }` of the session. Samples are masked again on reading; an older file is rewritten. */
+export function readFailures(env, sessionId) {
+  const file = sessionFile(env, "failures", sessionId);
+  const raw = readJson(file);
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const mask = raw[MASKED] === true ? sampleOf : oldSample;
+  const failures = {};
+  for (const [ref, entry] of Object.entries(raw)) {
+    if (!entry || !Number.isInteger(entry.count) || !Array.isArray(entry.samples)) continue;
+    failures[ref] = { count: entry.count, samples: entry.samples.filter((s) => typeof s === "string").map(mask) };
+  }
+  if (raw[MASKED] !== true && !writeFailures(env, sessionId, failures)) rmSync(file, { force: true });
+  return failures;
+}
+
+export function writeFailures(env, sessionId, failures) {
+  return writeJson(sessionFile(env, "failures", sessionId), { [MASKED]: true, ...failures });
+}
+
+const KEEP_FAILURES_MS = 7 * 24 * 3600 * 1000;
+
+/** Deletes the failures of other sessions that an older version wrote, or that are a week old. Best effort. */
+export function dropOldFailures(env, sessionId) {
+  const current = sessionFile(env, "failures", sessionId);
+  for (const dir of [stateDir(env), sharedStateDir()]) {
+    if (!isOwnDir(dir, false)) continue;
+    try {
+      for (const name of readdirSync(dir)) {
+        const path = join(dir, name);
+        if (!/^failures-.*\.json$/.test(name) || path === current) continue;
+        const fresh = Date.now() - lstatSync(path).mtimeMs < KEEP_FAILURES_MS;
+        if (fresh && readJson(path)?.[MASKED] === true) continue;
+        rmSync(path, { force: true });
+      }
+    } catch {
+      // the next hook tries again
+    }
   }
 }
 
