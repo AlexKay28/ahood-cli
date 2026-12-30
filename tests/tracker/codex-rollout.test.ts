@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { handleCodexHook } from "../../src/tracker/adapters/codex-hook.js";
 import { codexExitCodesOn, readCodexExit, TAIL_BYTES } from "../../src/tracker/adapters/codex-rollout.js";
+import { codexShimPath, installCodexRuntime } from "../../src/tracker/adapters/codex-runtime.js";
 import { project } from "../../src/tracker/agent-activity/project.js";
 import type { AgentActivityEvent, ToolInfo } from "../../src/tracker/agent-activity/schema.js";
 import { enableProject } from "../../src/tracker/consent.js";
@@ -180,6 +181,17 @@ describe("the hook", () => {
   it("a check whose exit code its command hides stays not reported, whatever the record says", async () => {
     writeFileSync(rollout, ROLLOUT);
     expectUnreported(await runT3({ tool_name: "Bash", tool_input: { command: "npm test | tail -5" } }));
+  });
+
+  it("works in the installed copy, as the process Codex starts, and prints nothing", () => {
+    const { consent } = enableProject(repo);
+    installCodexRuntime();
+    writeFileSync(rollout, ROLLOUT);
+    const tool = loadRaw("t3-failing-test").find((r) => r.tool_use_id === "exec-t3-1")!;
+    const input = JSON.stringify({ ...tool, cwd: repo, transcript_path: rollout });
+    const run = spawnSync(process.execPath, [codexShimPath()], { input, env: process.env, encoding: "utf-8", timeout: 15_000 });
+    expect([run.status, run.stdout, run.stderr]).toEqual([0, "", ""]);
+    expect(shell(readEvents(consent.project_id).events).map((e) => [e.event, toolOf(e).exit_code])).toEqual([["tool.failed", 1]]);
   });
 
   it("is on unless it is switched off in words", () => {
