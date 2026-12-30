@@ -30,7 +30,7 @@ export {
 export const CONSENT_VERSION = 1;
 
 /** Version of the words the user agrees to for `ahood track connect` (SYNC_CONSENT_TEXT). Sent with every upload. */
-export const SYNC_CONSENT_VERSION = 1;
+export const SYNC_CONSENT_VERSION = 2;
 
 type ConsentFile = { version: 1; projects: unknown[] };
 
@@ -49,6 +49,7 @@ export const CONSENT_TEXT = [
 /** What `ahood track connect` asks agreement to; printed with the destination, device, project and field list. Change only together with SYNC_CONSENT_VERSION. */
 export const SYNC_CONSENT_TEXT = [
   "Syncing sends the metadata-only activity events listed above from this project to your ahood account, so your sessions show up in the Live view.",
+  "With each upload it also sends the version of the ahood CLI and your operating system family (macOS, Linux, Windows or other), never a device name.",
   "It never sends prompts, replies, commands, file paths or contents, command output, error text or environment values.",
   "Pausing stops recording and uploading at once and drops what was waiting; nothing recorded around a pause is sent later.",
   "`ahood track disable` stops syncing and deletes the upload credential from this machine; you can also revoke it in your ahood account.",

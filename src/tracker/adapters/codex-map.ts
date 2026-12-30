@@ -14,16 +14,15 @@ import { classifyToolKind, failureClassFromExit, toolInfoFromShell } from "../cl
 //   PermissionRequest  turn_id, tool_name, agent_id
 //   Stop               turn_id
 // Prompts, assistant messages, tool output, patches, paths (cwd, transcript_path) and `tool_input` other than the
-// command are never read into an event.
+// command are never read into an event (transcript_path only says where the exit code is, see below).
 //
 // WHAT THE SET DOES NOT SHOW, AND WHAT THE MAPPER DOES ABOUT IT:
 //   - There is no UserPromptSubmit, so a turn starts when its first request, tool or permission is seen
 //     (turn.started, provenance "inferred:first_event_of_turn"); Stop ends it.
-//   - A shell command's result carries NO exit code at the hook (tool_response is the bare stdout). Every shell
-//     check is therefore tool.completed with an explicit `exit_code: null` ("result not reported"), never 0: a
-//     failing `node test.js` and a passing one look the same, and the projection records the attempt as "unknown"
-//     and never raises likely_blocked from it (investigation: ahood#2151). apply_patch is the exception: its
-//     response starts with "Exit code: N".
+//   - A shell command's result carries NO exit code at the hook (tool_response is the bare stdout). The caller may
+//     find it in Codex's rollout (`shellExit`, codex-rollout.ts, ahood-cli#320): then the result is that code, with
+//     provenance "observed:rollout". Otherwise it is tool.completed with an explicit `exit_code: null` ("result not
+//     reported"), never 0. apply_patch is the exception: its response starts with "Exit code: N".
 //   - Hooks carry no duration, so tool and request durations are null.
 //   - There is no tool id on PermissionRequest, so a permission is not joined to its tool (tool_ref null). Its
 //     answer is not observable either: the next PostToolUse of the same kind of tool is taken as "approved"
@@ -111,6 +110,8 @@ export type CodexMapContext = {
   connectionId?: string;
   /** `approvals_reviewer = "auto_review"` is in force: Codex answers permission requests itself, so nobody waits. */
   autoReview?: boolean;
+  /** The exit code Codex recorded for this hook's shell command; null or absent when it is not known. */
+  shellExit?: number | null;
 };
 
 const SHELL_TOOLS = /^(bash|shell|exec_command|local_shell)$/i;
@@ -123,6 +124,11 @@ function commandOf(input: unknown): string | null {
   if (typeof c === "string") return c;
   if (Array.isArray(c) && c.every((x) => typeof x === "string")) return c.join(" ");
   return null;
+}
+
+/** The command of a PostToolUse hook for a shell tool, or null for any other hook. */
+export function shellCommandOf(payload: Record<string, unknown>): string | null {
+  return payload.hook_event_name === "PostToolUse" && toolKindOf(payload.tool_name) === "shell" ? commandOf(payload.tool_input) : null;
 }
 
 /** How many files an apply_patch touches: the "*** Add|Update|Delete File:" headers, counted and dropped. */
@@ -310,8 +316,8 @@ function mapTool(payload: Record<string, unknown>, state: CodexSessionState, ctx
   if (kind === "shell") {
     const command = commandOf(payload.tool_input);
     if (command === null) return;
-    // exit_code is explicitly null: the hook never carries one (R0 spike, C-finding 2). Never 0.
-    const tool: ToolInfo = toolInfoFromShell({ command, exitCode: null }, ctx.secret);
+    // An explicit null when the code is not known, or when the command's shape hides the check's own. Never 0.
+    const tool: ToolInfo = toolInfoFromShell({ command, exitCode: ctx.shellExit ?? null }, ctx.secret);
     if (tool.check_key) {
       const next = (state.attempts[tool.check_key] ?? 0) + 1;
       state.attempts[tool.check_key] = next;
@@ -320,7 +326,14 @@ function mapTool(payload: Record<string, unknown>, state: CodexSessionState, ctx
       if (keys.length > MAX_ATTEMPT_KEYS) delete state.attempts[keys[0]];
     }
     if (call) tool.tool_ref = call;
-    emit("tool.completed", id("done"), { tool }, { tool: "observed:hook", category: "derived:command_pattern", check_label: "derived:command_pattern", exit_code: "inferred:unreported" });
+    const exit = tool.exit_code ?? null;
+    const failed = exit !== null && exit !== 0;
+    emit(
+      failed ? "tool.failed" : "tool.completed",
+      id(failed ? "failed" : "done"),
+      { tool },
+      { tool: "observed:hook", category: "derived:command_pattern", check_label: "derived:command_pattern", exit_code: exit === null ? "inferred:unreported" : "observed:rollout" },
+    );
     return;
   }
   if (kind === "patch") {

@@ -137,6 +137,70 @@ describe("F2 · failed check ×3 → change → matching pass", () => {
   });
 });
 
+describe("likely blocked, when events share a timestamp a resend can reorder (#2263)", () => {
+  const tool = { kind: "shell", category: "test", check_key: "k_a" };
+  const fail = (sec: number, id: string) => ev("tool.failed", sec, { tool: { ...tool, exit_code: 1 } }, { task: "t1", id });
+  const pass = (sec: number, id: string) => ev("tool.completed", sec, { tool: { ...tool, exit_code: 0 } }, { task: "t1", id });
+  const edit = (sec: number, id: string, task = "t1") => ev("tool.completed", sec, { tool: { kind: "edit", category: "file_change" } }, { task, id });
+
+  const permutations = <T,>(xs: readonly T[]): T[][] => (xs.length < 2 ? [[...xs]] : xs.flatMap((x, i) => permutations([...xs.slice(0, i), ...xs.slice(i + 1)]).map((rest) => [x, ...rest])));
+  /** The check's alerts, which have to be the same for every numbering, also when a second connection sends the events again. */
+  const alertsOf = (events: ReturnType<typeof ev>[]) => {
+    const sent = (order: ReturnType<typeof ev>[], connection_id: string) => order.map((e, i) => ({ ...e, seq: i + 1, connection_id }));
+    const results = permutations(events).flatMap((order) => [sent(order, "c1"), [...sent(events, "c1"), ...sent(order, "c2")]]).map((all) => {
+      const p = project(all);
+      const alerts = p.graph.nodes.find((n) => n.node_id === "sx:t1:k_a")!.alerts;
+      expect(p.sessions[0].attention).toBe(alerts.some((a) => a.active) ? "likely_blocked" : null);
+      return alerts;
+    });
+    for (const other of results) expect(other).toEqual(results[0]);
+    return results[0];
+  };
+  const raised = (raised_by: string, n = 3) => ({ kind: "likely_blocked", reason: `${n} equal failures, no change between`, raised_by, cleared_by: null, active: true });
+
+  it("claims nothing when an edit or a pass may have come between the failures", () => {
+    expect(alertsOf([fail(1, "f1"), fail(1, "f2"), fail(1, "f3"), edit(1, "e")])).toEqual([]);
+    expect(alertsOf([fail(1, "f1"), fail(2, "f2"), fail(3, "f3"), edit(3, "e")])).toEqual([]);
+    expect(alertsOf([fail(1, "f1"), fail(2, "f2"), pass(2, "p"), fail(3, "f3")])).toEqual([]);
+    // Tied with the check's first run, when nothing is known of the check yet.
+    expect(alertsOf([fail(1, "f1"), edit(1, "e"), fail(2, "f2"), fail(3, "f3")])).toEqual([]);
+  });
+
+  it("raises it when it is true in every order, on the same run", () => {
+    expect(alertsOf([fail(1, "f1"), fail(1, "f2"), fail(1, "f3")])).toEqual([raised("f3")]);
+    expect(alertsOf([fail(1, "f1"), fail(2, "f2"), fail(3, "f3"), edit(3, "e", "t2")])).toEqual([raised("f3")]);
+    expect(alertsOf([edit(1, "e"), fail(1, "f1"), fail(2, "f2"), fail(3, "f3"), fail(4, "f4")])).toEqual([raised("f4")]);
+  });
+
+  it("clears it when an edit and then the pass may have followed", () => {
+    const three = [fail(1, "f1"), fail(2, "f2"), fail(3, "f3")];
+    expect(alertsOf([...three, edit(4, "e"), pass(4, "p")])).toEqual([{ ...raised("f3"), cleared_by: "p", active: false }]);
+    expect(alertsOf([...three, edit(4, "e"), pass(5, "p2"), pass(5, "p1")])).toEqual([{ ...raised("f3"), cleared_by: "p1", active: false }]);
+    expect(alertsOf([...three, pass(4, "p")])).toEqual([raised("f3")]);
+  });
+
+  it("is no claim any more once later events were refused (#2268), but the history keeps that it was raised", () => {
+    const at = (sec: number) => new Date(Date.parse("2026-12-15T12:00:00Z") + sec * 1000).toISOString();
+    const nodeOf = (events: ReturnType<typeof ev>[], full: number) => {
+      const p = project(events, { full_since: { sx: at(full) } });
+      expect(p.sessions[0].alerts).toEqual([]);
+      expect(p.sessions[0].attention).toBeNull();
+      return p.graph.nodes.find((n) => n.node_id === "sx:t1:k_a")!;
+    };
+    const three = [fail(1, "f1"), fail(2, "f2"), fail(3, "f3")];
+    // An edit and a pass may have been refused.
+    expect(nodeOf(three, 4)).toMatchObject({ attempts: 3, alerts: [{ ...raised("f3"), active: false }] });
+    // An edit may have been refused between the failures: the third one proves nothing.
+    expect(nodeOf(three, 3).alerts).toEqual([]);
+    expect(nodeOf([...three.slice(0, 2), fail(9, "f9")], 5)).toMatchObject({ attempts: 3, alerts: [] });
+  });
+
+  it("keeps the last true count when an edit starts a new run under an active alert", () => {
+    const four = [fail(1, "f1"), fail(2, "f2"), fail(3, "f3"), fail(4, "f4")];
+    expect(alertsOf([...four, edit(5, "e"), fail(6, "f6")])).toEqual([raised("f3", 4)]);
+  });
+});
+
 describe("reconciliation fixture", () => {
   const p = project(loadFixture("reconciliation"));
 
@@ -245,6 +309,14 @@ describe("session states", () => {
     expect(state([start, turn, hb], 191)).toBe("stale");
   });
 
+  it("contact known from elsewhere counts like a heartbeat, and never takes one back (#2162)", () => {
+    expect(state([start, turn], 150, { seen_at: { sx: at(100) } })).toBe("quiet");
+    expect(state([start, turn], 150, { seen_at: { other: at(100) } })).toBe("stale");
+    const [s] = project([start, turn, ev("tracker.heartbeat", 100)], { now: at(150), seen_at: { sx: at(50) } }).sessions;
+    expect(Date.parse(s.last_seen_at)).toBe(Date.parse(at(100)));
+    expect(project([start, turn], { now: at(150), seen_at: { sx: at(100) } }).sessions[0]).toMatchObject({ event_count: 2, last_event_at: "2026-12-15T12:00:01Z", last_seen_at: "2026-12-15T12:01:40Z" });
+  });
+
   it("waiting_for_user until resolved, or until the agent acts again", () => {
     const ask = ev("input.requested", 5, { input_id: "i1", input_kind: "permission" });
     expect(state([start, turn, ask], 10)).toBe("waiting_for_user");
@@ -264,6 +336,18 @@ describe("session states", () => {
     expect(state([start, turn, end], 5000)).toBe("ended");
     expect(project([start, turn, end], { now: at(10) }).sessions[0].ended_at).not.toBeNull();
     expect(state([start, turn, end, ev("session.started", 9, { source: "resume", model: null }, { id: "again" })], 10)).toBe("running");
+  });
+
+  it("a session that is over has no running subagent, whether or not its end was seen", () => {
+    const child = ev("agent.started", 2, { agent_type: null }, { agent: "a1" });
+    const agentOf = (events: ReturnType<typeof ev>[], sec: number) => {
+      const p = project(events, { now: at(sec) });
+      expect(p.graph.nodes.find((n) => n.type === "agent")!.state).toBe(p.sessions[0].agents[0].state);
+      return p.sessions[0].agents[0];
+    };
+    expect(agentOf([start, turn, child], 10).state).toBe("running");
+    expect(agentOf([start, turn, child, ev("session.ended", 20, { reason: "exit" })], 30)).toMatchObject({ state: "ended", ended_at: null });
+    expect(agentOf([start, turn, child], 40 * 60).state).toBe("ended");
   });
 
   it("orders by timestamp then seq, tolerating late events", () => {

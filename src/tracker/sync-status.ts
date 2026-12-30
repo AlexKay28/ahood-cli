@@ -31,6 +31,8 @@ export type SyncStatus = {
   cursor: { local: { segment: string; offset: number } | null; server: Record<string, number | null> };
   connections: Record<string, { connection_id: string; next_seq: number }>;
   rejected: Record<string, number> & { batches?: number };
+  /** Sessions still followed here that are full on the server: it stores no more ordinary events of them. */
+  sessions_at_limit: number;
   dropped_ranges: DroppedRange[];
   last_error: string | null;
   detail: string | null;
@@ -79,6 +81,7 @@ export function syncStatus(consent: ProjectConsent, now: Date = new Date()): Syn
     },
     connections: Object.fromEntries(Object.entries(state.connections).map(([h, c]) => [h, { connection_id: c!.connection_id, next_seq: c!.next_seq }])),
     rejected,
+    sessions_at_limit: Object.values(state.sessions).filter((s) => s.at_limit).length,
     dropped_ranges: readDroppedRanges(id),
     last_error: state.last_error,
     detail,

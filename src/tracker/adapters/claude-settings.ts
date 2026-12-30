@@ -2,7 +2,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:
 import { dirname, join } from "node:path";
 import { parse, printParseErrorCode, type ParseError } from "jsonc-parser";
 import { writeFileAtomic } from "../../lockfile.js";
-import { addProperty, appendToArray, removeArrayElement, removeProperty, replaceValue } from "../../setup/json-text-edit.js";
+import { addProperty, appendToArray, holdsComment, removeArrayElement, removeProperty, replaceValue } from "../../setup/json-text-edit.js";
 import { CLAUDE_HOOK_EVENTS } from "./claude-map.js";
 import { HOOK_SCRIPT_NAME } from "./claude-runtime.js";
 
@@ -100,12 +100,12 @@ export function withoutCaptureEntries(text: string, path = "settings.local.json"
       const groups = (parseOrRefuse(out, path).hooks as Record<string, Group[]>)[event];
       const handlers = groups[gi].hooks as unknown[];
       if (handlers.length > 1) out = removeArrayElement(out, ["hooks", event, gi, "hooks"], hi);
-      else if (groups.length > 1) out = removeArrayElement(out, ["hooks", event], gi);
+      else if (groups.length > 1 || holdsComment(out, ["hooks", event])) out = removeArrayElement(out, ["hooks", event], gi);
       else out = removeProperty(out, ["hooks"], event);
     }
   }
   const left = parseOrRefuse(out, path).hooks;
-  if (typeof left === "object" && left !== null && !Array.isArray(left) && Object.keys(left).length === 0) out = removeProperty(out, [], "hooks");
+  if (typeof left === "object" && left !== null && !Array.isArray(left) && Object.keys(left).length === 0 && !holdsComment(out, ["hooks"])) out = removeProperty(out, [], "hooks");
   return out;
 }
 

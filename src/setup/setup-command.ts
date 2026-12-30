@@ -7,9 +7,10 @@ import { existsSync } from "node:fs";
 import { askLine, confirmYesNo, isInteractive } from "../confirm.js";
 import { resolveToken, resolveTokenWithSource, TOKEN_ENV } from "../credentials.js";
 import { login } from "../commands/login.js";
+import { offerTracking } from "../commands/track.js";
 import { flagValue, unrecognizedArgs } from "../flags.js";
 import { UsageError } from "../usage-error.js";
-import { SetupRefusedError } from "./errors.js";
+import { FilesChangedError, SetupRefusedError } from "./errors.js";
 import { actionOf, applyChanges, backupStamp, fileMode, formatChanges, writeBackup } from "./file-changes.js";
 import { HARNESSES } from "./harnesses/index.js";
 import { HARNESS_IDS, isHarnessId, type Harness, type HarnessId, type SetupPlan } from "./harnesses/types.js";
@@ -213,6 +214,17 @@ type Outcome = "done" | "nothing" | "dry-run" | "declined" | "needs-consent" | "
 /** The harnesses that install the plugin from the `release` branch (ahood#1018 step B); opencode reads npm. */
 const READS_RELEASE_BRANCH: readonly HarnessId[] = ["claude", "codex"];
 
+/** runOne, where a file that changed after its plan was made ends this harness only. */
+async function runGuarded(harness: Harness, parsed: Parsed, stamp: string, releaseBranch: boolean | null): Promise<Outcome> {
+  try {
+    return await runOne(harness, parsed, stamp, releaseBranch);
+  } catch (error) {
+    if (!(error instanceof FilesChangedError)) throw error;
+    console.error(`  ${harness.label}: refused -- ${error.message}`);
+    return "refused";
+  }
+}
+
 async function runOne(harness: Harness, parsed: Parsed, stamp: string, releaseBranch: boolean | null): Promise<Outcome> {
   let plan: SetupPlan;
   try {
@@ -252,7 +264,7 @@ async function runOne(harness: Harness, parsed: Parsed, stamp: string, releaseBr
   // (claude's settings.json) is backed up now, as the user had it -- unless
   // setup itself just edited it, which already backed it up.
   for (const path of new Set(plan.afterCommands.map((d) => d.path))) {
-    if (existsSync(path) && !applied.some((a) => a.path === path && a.action !== "unchanged")) {
+    if (existsSync(path) && !applied.some((a) => a.path === path && a.action !== "unchanged" && a.action !== "restrict")) {
       // A token setup stored there is redacted, as in every other backup (ahood#990).
       const secrets = path === harness.tokenStore?.file() ? [harness.tokenStore.stored()].filter((t): t is string => t !== null) : [];
       console.log(`  backed up    ${displayPath(path)} (backup: ${displayPath(writeBackup(path, stamp, secrets))})`);
@@ -284,7 +296,7 @@ export async function setup(args: string[]): Promise<void> {
   const stamp = backupStamp();
   const outcomes: Outcome[] = [];
   const releaseBranch = !parsed.remove && targets.some((id) => READS_RELEASE_BRANCH.includes(id)) ? await releaseBranchExists() : null;
-  for (const id of targets) outcomes.push(await runOne(HARNESSES[id], parsed, stamp, releaseBranch));
+  for (const id of targets) outcomes.push(await runGuarded(HARNESSES[id], parsed, stamp, releaseBranch));
 
   if (outcomes.includes("dry-run")) console.log("\nNothing was changed (--dry-run).");
   if (outcomes.some((o) => o === "refused" || o === "failed")) process.exitCode = 1;
@@ -294,4 +306,7 @@ export async function setup(args: string[]): Promise<void> {
         "Re-run with --yes to apply the changes above, or --dry-run to only see them.",
     );
   }
+  // Only ever a question to a person: --yes says nothing about being recorded (ahood-cli#319).
+  const asked = isInteractive() && !parsed.yes && !parsed.dryRun && !parsed.remove;
+  if (asked && outcomes.some((o) => o === "done" || o === "nothing")) await offerTracking();
 }

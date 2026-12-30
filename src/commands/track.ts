@@ -1,8 +1,10 @@
-import { existsSync } from "node:fs";
-import { confirm, isInteractive } from "../confirm.js";
+import { existsSync, realpathSync } from "node:fs";
+import { dirname } from "node:path";
+import { confirm, isInteractive, PromptUnansweredError } from "../confirm.js";
 import { parseArgs } from "../flags.js";
 import { trackUsage } from "../help.js";
 import { printJson } from "../json-output.js";
+import { homeDir } from "../setup/paths.js";
 import { sanitizeForTerminal } from "../terminal-safe.js";
 import { UsageError } from "../usage-error.js";
 import {
@@ -20,6 +22,8 @@ import {
   resolveProjectRoot,
   setPaused,
   sharedIdUploads,
+  SYNC_CONSENT_TEXT,
+  SYNC_CONSENT_VERSION,
   type ProjectConsent,
 } from "../tracker/consent.js";
 import { deleteConnection } from "../tracker/connection.js";
@@ -31,6 +35,7 @@ import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
 import { syncProjects } from "../tracker/uploader.js";
+import { describeUploadFields, uploadFields } from "../tracker/upload-context.js";
 import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, refreshCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
@@ -135,6 +140,10 @@ function printStatus(s: TrackStatus): void {
   console.log(`Cursor:   server ${cursors.length ? cursors.join(", ") : "none yet"}`);
   const rej = Object.entries(y.rejected).filter(([, n]) => n > 0);
   console.log(`Rejected: ${rej.length ? rej.map(([k, n]) => `${k} ${n}`).join(", ") : "none"}`);
+  if (y.sessions_at_limit > 0) {
+    const [who, whose] = y.sessions_at_limit === 1 ? ["One session", "its"] : [`${y.sessions_at_limit} sessions`, "their"];
+    console.log(`${who} reached the limit of 20,000 stored events. Later events are not counted, so ${whose} totals may be too low. Start a new session to be counted in full.`);
+  }
   for (const r of y.dropped_ranges) console.log(`Dropped:  ${r.count} event(s) (${r.reason}) between ${r.first_at ?? "?"} and ${r.last_at ?? "?"}`);
   if (y.last_error) console.log(`Last error: ${sanitizeForTerminal(y.last_error, 200)}`);
   if (y.state === "revoked") console.log("The server refused the upload credential. Run `ahood track connect` to sync again.");
@@ -183,8 +192,7 @@ async function enable(args: string[]): Promise<void> {
         `Tracking records what agents do in a project, so it needs your explicit consent. ${json ? "--json leaves" : "There is"} no terminal to ask on: re-run with --consent (a generic --yes or -y never enables tracking).\n${trackUsage("enable")}`,
       );
     }
-    for (const line of CONSENT_TEXT) console.error(line);
-    for (const line of captureConsentLines(capture)) console.error(line);
+    printConsentText(capture);
     console.error(`Project: ${sanitizeForTerminal(root, 300)}`);
     if (!(await confirm("Type yes to enable local tracking for this project: "))) {
       console.error("Aborted. Tracking stays off.");
@@ -192,8 +200,7 @@ async function enable(args: string[]): Promise<void> {
     }
   } else {
     // Stderr, so a --json caller still gets the words it agreed to in its logs.
-    for (const line of CONSENT_TEXT) console.error(line);
-    for (const line of captureConsentLines(capture)) console.error(line);
+    printConsentText(capture);
   }
   const { consent } = enableProject(root);
   const changes = capture ? installCaptures(root) : [];
@@ -213,11 +220,49 @@ async function enable(args: string[]): Promise<void> {
       capture: changes,
       capture_skipped: !capture,
     },
-    () => {
-      console.log(`Local tracking is on for ${sanitizeForTerminal(root, 300)} (${consent.project_id}). \`ahood track preview\` shows exactly what is recorded; \`ahood track disable\` turns it off.`);
-      printCapture(changes, []);
-    },
+    () => printEnabled(consent, changes),
   );
+}
+
+/** What is agreed to, on stderr: the consent text, and what changes in the agents found on this machine. */
+function printConsentText(capture: boolean): void {
+  for (const line of [...CONSENT_TEXT, ...captureConsentLines(capture)]) console.error(line);
+}
+
+function printEnabled(consent: ProjectConsent, changes: CaptureChange[]): void {
+  console.log(`Local tracking is on for ${sanitizeForTerminal(consent.root, 300)} (${consent.project_id}). \`ahood track preview\` shows exactly what is recorded; \`ahood track disable\` turns it off.`);
+  printCapture(changes, []);
+}
+
+/**
+ * The last, optional step of an interactive `ahood setup` (ahood-cli#319): `enable --local` for the current project,
+ * asked with the same words and off unless the user types yes. Nothing is written before that. A project the user has
+ * decided about before, on or off, is not asked about again.
+ */
+export async function offerTracking(): Promise<void> {
+  const root = resolveConsentRoot();
+  if (consentProblem() || consentFor(root)) return;
+  if (root === realpathSync(homeDir()) || dirname(root) === root) {
+    console.log("\nSession tracking is off. It is optional and set per project: run `ahood track enable --local` in a project to turn it on.");
+    return;
+  }
+  console.error("\nOptional: session tracking for this project. It is off, and stays off unless you type yes.");
+  printConsentText(true);
+  console.error("Sending anything to ahood is a separate step, `ahood track connect`, which asks again and shows every field first:");
+  for (const line of SYNC_CONSENT_TEXT.slice(0, 3)) console.error(`  ${line}`);
+  console.error(`Project: ${sanitizeForTerminal(root, 300)}`);
+  let agreed = false;
+  try {
+    agreed = await confirm("Type yes to enable local tracking for this project (anything else is no): ");
+  } catch (error) {
+    if (!(error instanceof PromptUnansweredError)) throw error;
+  }
+  if (!agreed) {
+    console.error("Tracking stays off. `ahood track enable --local` turns it on later.");
+    return;
+  }
+  const { consent } = enableProject(root);
+  printEnabled(consent, installCaptures(root));
 }
 
 /** What the consent text says about capture, naming the agents found on this machine and exactly what will change for each. */
@@ -227,7 +272,7 @@ function captureConsentLines(capture: boolean): string[] {
   if (found.length === 0) {
     return [`Capture: no supported coding agent (${ADAPTERS.map((a) => a.label).join(", ")}) was found on this machine, so nothing is installed and nothing will be recorded yet.`];
   }
-  return ["Capture is set up for the coding agents found on this machine:", ...found.map((a) => `  - ${a.describeInstall()}`), "`ahood track disable` removes only what was added here; --no-capture skips this."];
+  return ["Capture is set up for the coding agents found on this machine:", ...found.map((a) => `  - ${a.describeInstall()}`), "`ahood track disable` removes only what was added here; `ahood track enable --local --no-capture` skips this."];
 }
 
 function printCapture(changes: CaptureChange[], inspected: CaptureInspection[]): void {
@@ -244,6 +289,8 @@ function preview(args: string[]): void {
   const consent = consentFor(root);
   const event = sampleToolEvent(consent?.project_id);
   const fields = fieldPaths(event);
+  const syncing = consent?.enabled && consent.mode === "sync" ? consent.sync : undefined;
+  const context = uploadFields(syncing?.consent_version ?? SYNC_CONSENT_VERSION);
   out(
     p.has("--json"),
     {
@@ -253,12 +300,14 @@ function preview(args: string[]): void {
       enabled_fields: consent?.fields ?? { metadata: true, sanitized_names: false },
       never_recorded: NEVER_RECORDED,
       fields,
+      upload_fields: context,
       sample_event: event,
     },
     () => {
       console.log("A synthetic event, built the way a real one is. Real events carry exactly these fields and no others.");
       console.log(JSON.stringify(event, null, 2));
       console.log(`\nFields: ${fields.join(", ")}`);
+      console.log(`With each upload${syncing ? "" : ", once you run `ahood track connect`"}: ${describeUploadFields(context)}`);
       console.log(`Never recorded: ${NEVER_RECORDED.join(", ")}.`);
       console.log(consentProblem() ?? (consent?.enabled ? `Written to: ${trackerHome()}` : "Tracking is off for this project, so nothing is written."));
     },

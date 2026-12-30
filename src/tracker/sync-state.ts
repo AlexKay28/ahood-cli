@@ -28,7 +28,7 @@ export type ConnectionSeq = {
   server_cursor: number | null;
 };
 
-export type SessionTrack = { harness: Harness; session_id: string; last_event_at: string; last_heartbeat_at: string | null };
+export type SessionTrack = { harness: Harness; session_id: string; last_event_at: string; last_heartbeat_at: string | null; /** The server refused an event of it because it is full (session_event_cap). */ at_limit?: true };
 
 export type LastBatch = {
   batch_id: string;

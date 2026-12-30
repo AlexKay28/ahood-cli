@@ -321,8 +321,8 @@ describe("hooks/snap-prompt.mjs", () => {
     expect(bad.stdout).toBe("");
   });
 
-  it("cannot reach the network or run the CLI: the snap hooks import node:fs, node:os, node:path, node:url and their own snap-signals.mjs only", () => {
-    const allowed = new Set(["node:fs", "node:os", "node:path", "node:url", "./snap-signals.mjs"]);
+  it("cannot reach the network or run the CLI: the snap hooks import node:fs, node:os, node:path, node:url and their own snap-signals.mjs and mask.mjs only", () => {
+    const allowed = new Set(["node:fs", "node:os", "node:path", "node:url", "./snap-signals.mjs", "./mask.mjs"]);
     for (const name of ["snap-prompt.mjs", "snap-signals.mjs", "correction-flag.mjs", "failure-flag.mjs"]) {
       const source = readFileSync(join(PLUGIN, "hooks", name), "utf-8");
       const imports = [...source.matchAll(/^import .* from "([^"]+)";$/gm)].map((m) => m[1]);
@@ -330,6 +330,8 @@ describe("hooks/snap-prompt.mjs", () => {
       for (const imported of imports) expect(allowed.has(imported), `${name} imports ${imported}`).toBe(true);
       expect(source, name).not.toMatch(/\bfetch\(|node:http|node:https|node:net|child_process|import\(/);
     }
+    // The masking module reads and writes nothing at all.
+    expect(readFileSync(join(PLUGIN, "hooks", "mask.mjs"), "utf-8")).not.toMatch(/^import |\bfetch\(|\brequire\(|import\(|\bprocess\b/m);
   });
 });
 

@@ -22,7 +22,7 @@ No event has a free-text field. Every string is an opaque identifier (`[A-Za-z0-
 
 ## States
 
-Evaluated at `now` (default: newest event timestamp; pass a real clock in the app). First match wins.
+Evaluated at `now` (default: newest event timestamp; pass a real clock in the app). First match wins. A heartbeat may be a `tracker.heartbeat` event or a time in `seen_at`: the web's ingest does not store heartbeats (#2162), it keeps the last contact in `agent_sessions.last_seen_at` and passes that.
 
 | State | Rule |
 |---|---|
@@ -34,11 +34,15 @@ Evaluated at `now` (default: newest event timestamp; pass a real clock in the ap
 | `quiet` | No non-heartbeat event for `quiet_after_s` (default 60 s), but the tracker is alive. |
 | `running` | Otherwise. |
 
+A subagent whose end was not seen is `running` until its session is over, then `ended` with no `ended_at`.
+
 `attention` is `likely_blocked`, then `waiting_for_user`, then `failed`, or null; null once ended.
 
 ## Alert: `likely_blocked`
 
-Per (task, `check_key`). The 3rd failure of the same `check_key` in the same task with no `file_change` completed in that task between failures raises it. A file change resets the failure streak. It is cleared only by a pass (`tool.completed`) of the same `check_key` after a file change made since it was raised; a pass of another check, or a pass with no change, does not clear it. The alert is kept on the check node (`active: false`, `cleared_by`) and every failed attempt stays a node.
+Per (task, `check_key`). The 3rd failure of the same `check_key` in the same task with no `file_change` completed in that task between failures raises it. A file change resets the failure streak. It is cleared only by a pass (`tool.completed`) of the same `check_key` after a file change made since it was raised; a pass of another check, or a pass with no change, does not clear it. The alert is kept on the check node (`active: false`, `cleared_by`) and every failed attempt stays a node. An alert that is neither active nor cleared was active when the session reached its event limit (see "The event limit").
+
+Events with the same timestamp have no known order, because a resend can number them differently (#2263). The result is the same for every order. A file change or a pass at the same moment as a failure ends the streak, so an alert is raised only on three failures in a row that no order breaks; a change and a pass at the same moment clear it. An alert may still outlast one that another order would have raised earlier and cleared. Attempt numbers and a check's latest result still follow `seq`.
 
 ## Attempt results
 
@@ -126,6 +130,14 @@ Stored rows are the source: `agent_sessions.summary` is the projection's `Sessio
 | `PUT /api/v1/activity/projects/[projectId]/name` | `{ name: string \| null }` (#2168): the owner's name for a project, 1 to 60 characters after trimming, no control characters (`project-names.ts`); null or empty clears it. A project the caller has no session or connection in is a 404. Last write wins; the project's sessions are touched (`updated_at` only) so the next delta carries the name. |
 
 `live-state.ts` is the client-safe half: `stateAt()` moves a stored state down by silence (running, quiet, stale, ended_inferred; never up), poll cadence (2.5 s while any session is live, 20 s idle, 60 s cap on backoff) and `describeLiveStatus()`, which tells nothing attached, paused, quiet, tracker silent and updates delayed apart.
+
+## The event limit (#2268)
+
+A session stores 20,000 events on the server, and a reserve of 500 more that only the events deciding its state can use. The rules are the web's (`session-limit.ts` and its README); what concerns this copy:
+
+- **Sending does not change.** A refused event comes back in `rejected` with `session_event_cap`, is not sent again, and counts as contact like a heartbeat. `sync-state.ts` marks the session, and `ahood track status` says it.
+- **Likely blocked.** `project()` takes `full_since` and then has no active alert: the edit and the pass that clear one may have been refused. The alternative was to keep it with a note, but the alert puts a session under "Needs you", which asks for an action on something that may long be fixed. The check node keeps the alert as history, neither active nor cleared.
+- **`ahood activity` never passes `full_since`.** It projects the local queue, where nothing was refused.
 
 ## Project names (#2168)
 

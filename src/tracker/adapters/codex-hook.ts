@@ -5,7 +5,9 @@ import { codexHome } from "../../setup/paths.js";
 import { consentFor, ensureDeviceSecret, resolveConsentRoot } from "../consent.js";
 import { noteSkippedRoot } from "../skipped.js";
 import { ensureDir, FILE_MODE, hookStateDir } from "../paths.js";
-import { idOf, mapCodexHook, newCodexState, type CodexSessionState } from "./codex-map.js";
+import { checkExitHidden } from "../classify.js";
+import { idOf, mapCodexHook, newCodexState, shellCommandOf, type CodexSessionState } from "./codex-map.js";
+import { codexExitCodesOn, EXIT_WAIT_MS, readCodexExit } from "./codex-rollout.js";
 
 // What runs when Codex fires a tracking hook (ahood#2146). It is started once per hook by the stable shim
 // (codex-runtime.ts), with the hook's JSON on stdin, and it is built to disappear:
@@ -74,8 +76,15 @@ export function autoReviewIn(cwd: string, home: string = codexHome()): boolean {
   return reviewer === "auto_review";
 }
 
+/** The exit code of the shell command a hook reports, or null. The rollout is only opened when its code would be used. */
+async function shellExitOf(payload: Record<string, unknown>, waitMs: number): Promise<number | null> {
+  const command = shellCommandOf(payload);
+  if (command === null || !codexExitCodesOn() || checkExitHidden(command)) return null;
+  return readCodexExit(payload.transcript_path, payload.tool_use_id, payload.turn_id, waitMs);
+}
+
 /** One hook input in, at most a few queued events out. Pure of process concerns, so tests call it directly. */
-export async function handleCodexHook(input: string, now: Date = new Date()): Promise<HookOutcome> {
+export async function handleCodexHook(input: string, now: Date = new Date(), exitWaitMs: number = EXIT_WAIT_MS): Promise<HookOutcome> {
   let payload: Record<string, unknown>;
   try {
     const parsed: unknown = JSON.parse(input);
@@ -103,10 +112,12 @@ export async function handleCodexHook(input: string, now: Date = new Date()): Pr
   ensureDir(dir);
   const stateFile = join(dir, `${safeId}.json`);
   const autoReview = payload.hook_event_name === "PermissionRequest" ? autoReviewIn(cwd) : false;
+  // Before the lock: the session's other hooks do not wait for it.
+  const shellExit = await shellExitOf(payload, exitWaitMs);
   let queued = 0;
   withLock(stateFile, () => {
     const state = loadState(stateFile, () => newCodexState(now));
-    const events = mapCodexHook(payload, state, { now, projectId: consent.project_id, secret, autoReview });
+    const events = mapCodexHook(payload, state, { now, projectId: consent.project_id, secret, autoReview, shellExit });
     state.touched = now.getTime();
     state.projects = [...new Set([...(state.projects ?? []), consent.project_id])];
     writeFileAtomic(stateFile, JSON.stringify(state), FILE_MODE);
@@ -128,9 +139,12 @@ async function readStdin(): Promise<string> {
 
 /** The process entry. Never throws, prints nothing, and does not outlive a stuck stdin. */
 export async function runCodexHookMain(): Promise<void> {
+  const started = Date.now();
   setTimeout(() => process.exit(0), 1200).unref();
   try {
-    await handleCodexHook(await readStdin());
+    const input = await readStdin();
+    // On a machine so slow that the limit above is near, an event without its exit code beats no event.
+    await handleCodexHook(input, new Date(), Math.max(0, Math.min(EXIT_WAIT_MS, 600 - (Date.now() - started))));
   } catch {
     // a tracker must never be the reason a turn goes wrong
   }

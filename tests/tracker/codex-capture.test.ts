@@ -100,6 +100,7 @@ describe("codex capture", () => {
       expect(text).toContain(CODEX_HOOK_EVENTS.join(", "));
       expect(text).toContain("~/.codex/hooks.json");
       expect(text).toMatch(/first the folder/);
+      expect(text).toMatch(/exit code, and nothing else, .*session file.*AHOOD_CODEX_EXIT_CODES=off/); // ahood-cli#320
       expect(text).toMatch(/Hooks need review/);
     });
   });
@@ -250,6 +251,19 @@ describe("codex capture", () => {
       expect(added).toContain("// keep");
       expect(withCaptureHooks(added, command, "hooks.json")).toBe(added);
       expect(withoutCaptureHooks(added, "hooks.json")).toBe(text);
+    });
+
+    it("keeps a comment where there is nothing else, in a file, an object or a list", () => {
+      const command = codexHookCommand("/t/hooks/" + CODEX_SHIM_NAME);
+      for (const text of ["{\n  // mine\n}\n", "{ /* mine */ }\n", '{\n  "hooks": {\n    // mine\n  }\n}\n', '{\n  "hooks": {\n    "Stop": [\n      // mine\n    ]\n  }\n}\n', "// mine\n"]) {
+        const added = withCaptureHooks(text, command, "hooks.json");
+        expect(added, text).toContain("mine");
+        expect(withCaptureHooks(added, command, "hooks.json")).toBe(added);
+        const removed = withoutCaptureHooks(added, "hooks.json");
+        expect(removed, text).toContain("mine");
+        expect(removed).not.toContain(CODEX_SHIM_NAME);
+      }
+      expect(withoutCaptureHooks(withCaptureHooks("{\n  // mine\n}\n", command, "hooks.json"), "hooks.json")).toBe("{\n  // mine\n}\n");
     });
   });
 

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { parseRetryAfterMs } from "../http.js";
 import { CLI_VERSION } from "../version.js";
+import { uploadContext } from "./upload-context.js";
 import { validateEvent, type AgentActivityEvent, type EventKind, type Harness } from "./agent-activity/schema.js";
 import { readConnection, type TrackerConnection } from "./connection.js";
 import { readConsent, type ProjectConsent } from "./consent.js";
@@ -218,9 +219,11 @@ function buildBatch(projectId: string, state: SyncState, now: Date, t: Tuning, c
   return { batch };
 }
 
+const sessionKey = (event: AgentActivityEvent): string => `${event.harness}:${event.session_id}`;
+
 function trackSession(state: SyncState, event: AgentActivityEvent, now: Date): void {
   if (event.event === "tracker.heartbeat") return;
-  const key = `${event.harness}:${event.session_id}`;
+  const key = sessionKey(event);
   if (event.event === "session.ended") {
     delete state.sessions[key];
     return;
@@ -232,6 +235,7 @@ function trackSession(state: SyncState, event: AgentActivityEvent, now: Date): v
     session_id: event.session_id,
     last_event_at: have && Date.parse(have.last_event_at) > at ? have.last_event_at : event.timestamp,
     last_heartbeat_at: have?.last_heartbeat_at ?? now.toISOString(),
+    ...(have?.at_limit && { at_limit: true }),
   };
 }
 
@@ -256,8 +260,10 @@ function reconcile(projectId: string, batch: InflightBatch): void {
 
 type ServerBody = { error?: unknown; code?: unknown; cursor?: unknown; accepted?: unknown; duplicates?: unknown; rejected?: unknown };
 
+type Refused = { index?: number; code?: string };
+
 type Outcome =
-  | { kind: "ok"; body: { cursor: number; accepted: number; duplicates: number; rejected: { code?: string }[] } }
+  | { kind: "ok"; body: { cursor: number; accepted: number; duplicates: number; rejected: Refused[] } }
   | { kind: "halt"; reason: "revoked" | "unavailable"; detail: string }
   | { kind: "server_paused"; retryAfterMs: number }
   | { kind: "permanent"; status: number; detail: string }
@@ -268,8 +274,7 @@ async function post(conn: TrackerConnection, batch: InflightBatch, consent: Proj
   const body = JSON.stringify({
     batch_id: batch.batch_id,
     connection_id: batch.connection_id,
-    adapter_version: `cli-${CLI_VERSION}`,
-    consent_version: `sync-${consent.sync?.consent_version ?? 0}`,
+    ...uploadContext(consent.sync?.consent_version ?? 0),
     events: batch.events,
   });
   let res: Response;
@@ -299,7 +304,7 @@ async function post(conn: TrackerConnection, batch: InflightBatch, consent: Proj
   const retryAfter = parseRetryAfterMs(res.headers.get("retry-after"));
   const s = res.status;
   if (s === 200 && typeof parsed.cursor === "number" && typeof parsed.accepted === "number") {
-    const rejected = Array.isArray(parsed.rejected) ? (parsed.rejected as { code?: string }[]) : [];
+    const rejected = Array.isArray(parsed.rejected) ? (parsed.rejected as Refused[]) : [];
     return { kind: "ok", body: { cursor: parsed.cursor, accepted: parsed.accepted, duplicates: typeof parsed.duplicates === "number" ? parsed.duplicates : 0, rejected } };
   }
   if (s === 401 || s === 403) return { kind: "halt", reason: "revoked", detail: code || message };
@@ -329,6 +334,13 @@ function applyOutcome(projectId: string, batch: InflightBatch, outcome: Outcome,
         for (const r of outcome.body.rejected) {
           const k = typeof r.code === "string" ? r.code : "unknown";
           s.rejected[k] = (s.rejected[k] ?? 0) + 1;
+          // A full session. Its events are still sent: the server keeps those that decide its state, and the others
+          // show that it is alive (ahood#2268). The mark is for `track status` and goes with the session.
+          if (k === "session_event_cap") {
+            const event = Number.isInteger(r.index) ? (batch.events[r.index!] as AgentActivityEvent | undefined) : undefined;
+            const session = event && s.sessions[sessionKey(event)];
+            if (session) session.at_limit = true;
+          }
         }
         const conn = s.connections[batch.harness];
         if (conn && conn.connection_id === batch.connection_id) conn.server_cursor = outcome.body.cursor;

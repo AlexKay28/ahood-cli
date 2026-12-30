@@ -19,7 +19,7 @@ import { validateEvent } from "../../src/tracker/agent-activity/schema.js";
 // Knobs let a test make it misbehave; everything it saw is in `requests` and `stored`.
 
 export type StoredEvent = { event: Record<string, unknown>; batch_id: string; received_at: number };
-export type SeenRequest = { at: number; token: string | null; batch_id: string; connection_id: string; count: number; status: number; events: Record<string, unknown>[] };
+export type SeenRequest = { at: number; token: string | null; batch_id: string; connection_id: string; count: number; status: number; events: Record<string, unknown>[]; /** The body without its events. */ envelope: Record<string, unknown> };
 
 export class FakeServer {
   url = "";
@@ -122,8 +122,10 @@ export class FakeServer {
   private batch(req: IncomingMessage, res: ServerResponse, text: string): void {
     if (this.noRoute) return this.json(res, 404, { error: "Not found" });
     const token = (req.headers.authorization ?? "").replace(/^Bearer /, "") || null;
-    const seen = (status: number, parsed?: { batch_id?: string; connection_id?: string; events?: Record<string, unknown>[] }) =>
-      this.requests.push({ at: Date.now(), token, batch_id: parsed?.batch_id ?? "", connection_id: parsed?.connection_id ?? "", count: parsed?.events?.length ?? 0, status, events: parsed?.events ?? [] });
+    const seen = (status: number, parsed?: { batch_id?: string; connection_id?: string; events?: Record<string, unknown>[] }) => {
+      const { events: _events, ...envelope } = (parsed ?? {}) as Record<string, unknown>;
+      this.requests.push({ at: Date.now(), token, batch_id: parsed?.batch_id ?? "", connection_id: parsed?.connection_id ?? "", count: parsed?.events?.length ?? 0, status, events: parsed?.events ?? [], envelope });
+    };
     if (!token || !this.tokens.has(token)) {
       this.probes++;
       return this.json(res, 401, { error: "Unauthorized" });

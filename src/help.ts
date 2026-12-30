@@ -220,10 +220,13 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       ".claude/settings.local.json, which exit at once without your consent. Codex CLI: it adds five hooks to " +
       "$CODEX_HOME/hooks.json (~/.codex/hooks.json by default), all running one script that does nothing in a project you " +
       "did not enable; Codex skips hooks until you trust them, so the first run asks twice -- trust the folder, then " +
-      "\"Hooks need review\": Review, Trust all -- and `status` says \"installed not trusted\" until you have. " +
+      "\"Hooks need review\": Review, Trust all -- and `status` says \"installed not trusted\" until you have. Its hooks carry no " +
+      "exit code, so that one number is read from the session file Codex keeps on this machine (AHOOD_CODEX_EXIT_CODES=off in " +
+      "Codex's environment stops that; a result that is not found is \"not reported\"). " +
       "--no-capture records consent only and changes no agent's configuration. " +
       "`disable` removes only what `enable` added; `status` and `doctor` say whether capture is installed and firing. `preview` prints the " +
-      "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
+      "exact fields one event carries, from a synthetic sample, and what goes with each upload (two random ids, the ahood CLI version, the version of your consent and the " +
+      "operating system family: darwin, linux, win32 or other), and writes nothing. `pause`/`resume` stop and restart " +
       "recording. `disable` withdraws consent for this project only and keeps what was queued; add --delete-data to " +
       "delete everything recorded for this project on this machine. `connect` turns local tracking into syncing: it shows the destination " +
       "account, this device, the project and the exact fields that will be sent, asks for consent of its own (a terminal " +
@@ -334,12 +337,15 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "it asks about per harness (--store-token says yes up front; --yes alone does not store it). A file setup " +
       "creates for the token is 0600; an existing one other users can read is tightened only on a separate yes. " +
       "The token is never printed, and backups have it redacted. Only ahood's own entries are ever added or changed; a file is backed up to " +
-      "<file>.ahood-backup-<timestamp> before it is edited, a re-run with nothing to change writes nothing, and a " +
+      "<file>.ahood-backup-<timestamp> before it is edited, a file that changed while setup was asking is left alone (run it again), " +
+      "a re-run with nothing to change writes nothing, and a " +
       "malformed config or a same-named entry of yours is refused untouched. --remove takes out only ahood's " +
-      "entries and keeps the backups.",
+      "entries and keeps the backups. In a terminal, setup ends with an optional offer to turn on local session tracking for " +
+      "the current project (see `ahood track`): it says what is recorded and what is never sent, the default is no, and --yes " +
+      "or a run without a terminal never turns it on. A project you decided about before is not asked about again.",
     flags: [
       "--remove <harness>  Remove ahood's entries from that harness instead.",
-      "--yes               Apply without asking.",
+      "--yes               Apply without asking. Never turns session tracking on.",
       "--dry-run           Print what would change; write and run nothing.",
       "--store-token       Store the ahood token in each harness's config (no question asked).",
       "--no-store-token    Never store it; the configs name $AHOOD_TOKEN (a token setup stored is taken out).",
