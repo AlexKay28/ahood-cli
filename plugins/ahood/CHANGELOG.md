@@ -9,73 +9,72 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
-## Unreleased
+## 1.0.4
+
+1.0.3 was tagged but never published to npm, so an update from 1.0.2 brings the changes of both sections.
+
+**After the update, if you use activity tracking:**
+
+- Run any `ahood track` command once (`ahood track status` will do). It moves the installed hooks to the new
+  version, and from then on Codex checks get their result. Codex does not ask for a new hook review.
+- Projects that already sync go on as before. To also send your operating system family, run
+  `ahood track connect` there again: it shows the new consent text, and needs no new approval in the browser.
+- Nothing else needs a new consent, and the update turns nothing on.
+
+### Security
+
+- `ahood track disable --delete-data` only deletes under project ids that ahood made. An id in `consent.json`
+  that was edited by hand is refused, and nothing is read, written or deleted under it. Ids made by ahood were
+  never affected.
+- Failed commands kept for snap suggestions are masked.
+- `ahood setup --store-token` makes a config that already holds the token user-only, as it says, also when nothing
+  else in it changes.
+- `ahood setup --remove`, where a config is a link and would be deleted: the file the link leads to is emptied, so
+  no token stays in it, and the link is kept.
 
 ### Added
 
 - `ahood setup` in a terminal ends with an optional offer to turn on local session tracking for the current
   project, and says what is recorded and what is never sent. The default is no. `--yes`, a run without a
   terminal and an upgrade never turn it on, and nothing is written for tracking before you type `yes` (#319).
-- Activity sync: with each upload the operating system family (`darwin`, `linux`, `win32` or `other`) can be sent
-  beside the CLI version. Only for projects connected from this version on: the consent text names it.
-  Projects that already sync go on as before; run `ahood track connect` there to agree to it (AlexKay28/ahood#2162).
+- Activity sync: with each upload the operating system family (`darwin`, `linux`, `win32` or `other`) is sent
+  beside the CLI version, for projects connected under the new consent text (AlexKay28/ahood#2162).
+- `ahood track status` says when an open session has reached the server's limit of 20,000 stored events, so that
+  its totals may be too low (`sessions_at_limit` under `sync` in `--json`; AlexKay28/ahood#2268).
 
-### Changed
+### Changed: results of checks
 
-- Activity tracking on Codex: a check is now recorded with the exit code of its command line, so a failing one
-  shows as failed. Codex's hooks carry no exit code, so it is read from the session file Codex keeps on this
-  machine: that one number, joined by the tool and turn ids, and nothing else. A result that is not found there
-  stays "result not reported". As on Claude Code, the code is the whole line's: in `npm test && npm run build`
-  a failing build reads as a failing check.
-  On by default; `AHOOD_CODEX_EXIT_CODES=off` in Codex's environment turns it off. Codex does not ask for
-  a new hook review (#320).
+- Codex: a check is recorded with the exit code of its command line, so a failing one shows as failed. Codex's
+  hooks carry no exit code, so it is read from the session file Codex keeps on this machine: that one number,
+  joined by the tool and turn ids, and nothing else. A result that is not found there stays "result not
+  reported". As on Claude Code, the code is the whole line's: in `npm test && npm run build` a failing build
+  reads as a failing check. `AHOOD_CODEX_EXIT_CODES=off` in Codex's environment turns this off (#320).
+- More rare command shapes that hide a check's exit code are recorded as "result not reported" instead of
+  passed, for example `check; > log`, `exec other; check`, or a saved status that `printf -v`, `%n` or
+  arithmetic changes before it is handed back. A check on a line after a `<<<` is now recognised (#328).
+- A very long command (over 64 KB, heredoc text not counted) is not looked into, and its result is recorded as
+  not reported. Reading one could take longer than a hook may (#328).
 
-### Security
-
-- Failed commands kept for snap suggestions are masked.
-
-### Fixed
+### Fixed: your agents' config files
 
 - `ahood setup`, and tracking when it edits the Codex or OpenCode config, check before they write that the file is
   still the one they read. If you or a program changed it meanwhile (for example while a question was open),
   they name the file and write nothing of that set. Before, the edit was replaced and only a backup kept it.
-- Adding ahood's hooks keeps a comment that stands alone in the config.
-- `ahood setup --store-token` makes a config that already holds the token user-only, as it says, also when nothing
-  else in it changes.
-- `ahood setup --remove`, where a config is a link and would be deleted: the file the link leads to is emptied, so
-  no token stays in it, and the link is kept. Before, only the link was removed.
+- Adding or removing ahood's hooks keeps a comment that stands alone in the config.
 
-## 1.0.4
+### Fixed: tracking data
 
-1.0.3 was tagged but never published to npm, so an update from 1.0.2 brings the changes of both sections.
-
-### Security
-
-- **1.0.0 to 1.0.3 have an unsafe delete, fixed here.** `ahood track disable` took the project id from
-  `consent.json` as it was, and with `--delete-data` deleted the folder it named: an edited id such as
-  `../..` could remove files outside the tracker's folder. Ids that ahood made were never affected. Now an id
-  it did not make is refused, and nothing is read, written or deleted under it.
-
-### Fixed
-
-- Activity tracking: more rare command shapes that hide a check's exit code are recorded as "result not
-  reported" instead of passed, for example `check; > log`, `exec other; check`, or a saved status that
-  `printf -v`, `%n` or arithmetic changes before it is handed back. A check on a line after a `<<<` is now
-  recognised (#328).
-- Activity tracking: a very long command (over 64 KB, heredoc text not counted) is not looked into, and its
-  result is recorded as not reported. Reading one could take longer than a hook may (#328).
-- Activity tracking: a subagent transcript that was rewritten longer than before no longer counts a
-  request twice (#328).
 - `ahood track disable --delete-data` deletes everything recorded for the project on this machine, as the
   consent text says, and not only its queue: also upload state, what the hooks remember of its sessions,
   and the note of its folder. A hook or an upload running at that moment does not write it back.
   If something cannot be deleted, the command says so and a second run finishes the job.
-- Activity tracking: when two folders share a project id, disabling one no longer deletes the other's data
-  and credential. Pausing one no longer drops what waits to be uploaded while the other is syncing.
-- Activity tracking: when `consent.json` or its folder cannot be read, `ahood track disable --delete-data` and the other
-  commands no longer say that tracking was not enabled. They fail, say where the file and the data are, and
-  change nothing. A record of an unknown form is no longer dropped when another project changes.
-  `ahood track status --json` has a new value for that case, `mode: "unknown"`.
+- When two folders share a project id, disabling one no longer deletes the other's data and credential. Pausing
+  one no longer drops what waits to be uploaded while the other is syncing.
+- When `consent.json` or its folder cannot be read, `ahood track disable --delete-data` and the other commands no
+  longer say that tracking was not enabled. They fail, say where the file and the data are, and change nothing.
+  A record of an unknown form is no longer dropped when another project changes. `ahood track status --json`
+  has a new value for that case, `mode: "unknown"`.
+- A subagent transcript that was rewritten longer than before no longer counts a request twice (#328).
 
 ## 1.0.3
 
