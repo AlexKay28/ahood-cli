@@ -100,6 +100,7 @@ describe("codex capture", () => {
       expect(text).toContain(CODEX_HOOK_EVENTS.join(", "));
       expect(text).toContain("~/.codex/hooks.json");
       expect(text).toMatch(/first the folder/);
+      expect(text).toMatch(/exit code, and nothing else, .*session file.*AHOOD_CODEX_EXIT_CODES=off/); // ahood-cli#320
       expect(text).toMatch(/Hooks need review/);
     });
   });

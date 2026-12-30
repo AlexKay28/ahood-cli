@@ -151,6 +151,7 @@ export const codexAdapter: CaptureAdapter = {
   describeInstall() {
     return (
       `${label}: adds ${CODEX_HOOK_EVENTS.length} hooks (${CODEX_HOOK_EVENTS.join(", ")}) to ${displayPath(hooksFilePath())}, with a backup of the file, all running one script that does nothing in a project you did not enable tracking for. ` +
+      "For a command's exit code, and nothing else, it looks into the session file Codex keeps on this machine (AHOOD_CODEX_EXIT_CODES=off turns that off). " +
       "Codex asks you to trust them on its first run: first the folder, then \"Hooks need review\" (Review, then Trust all)."
     );
   },

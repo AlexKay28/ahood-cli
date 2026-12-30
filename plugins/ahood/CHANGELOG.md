@@ -9,6 +9,16 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## Unreleased
+
+### Changed
+
+- Activity tracking on Codex: a failing check is now recorded as failed, and a passing one as passed. Codex's
+  hooks carry no exit code, so it is read from the session file Codex keeps on this machine: that one number,
+  joined by the tool id, and nothing else. A result that is not found there stays "result not reported".
+  On by default; `AHOOD_CODEX_EXIT_CODES=off` in Codex's environment turns it off. Codex does not ask for
+  a new hook review (#320).
+
 ## 1.0.4
 
 1.0.3 was tagged but never published to npm, so an update from 1.0.2 brings the changes of both sections.

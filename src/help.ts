@@ -220,7 +220,9 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       ".claude/settings.local.json, which exit at once without your consent. Codex CLI: it adds five hooks to " +
       "$CODEX_HOME/hooks.json (~/.codex/hooks.json by default), all running one script that does nothing in a project you " +
       "did not enable; Codex skips hooks until you trust them, so the first run asks twice -- trust the folder, then " +
-      "\"Hooks need review\": Review, Trust all -- and `status` says \"installed not trusted\" until you have. " +
+      "\"Hooks need review\": Review, Trust all -- and `status` says \"installed not trusted\" until you have. Its hooks carry no " +
+      "exit code, so that one number is read from the session file Codex keeps on this machine (AHOOD_CODEX_EXIT_CODES=off in " +
+      "Codex's environment stops that; a result that is not found is \"not reported\"). " +
       "--no-capture records consent only and changes no agent's configuration. " +
       "`disable` removes only what `enable` added; `status` and `doctor` say whether capture is installed and firing. `preview` prints the " +
       "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
