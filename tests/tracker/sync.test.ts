@@ -105,7 +105,7 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
       expect(err.join("\n")).toContain("ABCD-1234");
 
       const consent = consentFor(repo)!;
-      expect(consent).toMatchObject({ enabled: true, mode: "sync", sync: { consent_version: 1 } });
+      expect(consent).toMatchObject({ enabled: true, mode: "sync", sync: { consent_version: 2 } });
       const conn = readConnection(consent.project_id)!;
       expect(conn.api_url).toBe(server.url);
       expect(conn.account).toBe("alice");

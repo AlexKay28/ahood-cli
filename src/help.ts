@@ -225,7 +225,8 @@ export const TOP_LEVEL_COMMANDS_HELP: CommandHelp[] = [
       "Codex's environment stops that; a result that is not found is \"not reported\"). " +
       "--no-capture records consent only and changes no agent's configuration. " +
       "`disable` removes only what `enable` added; `status` and `doctor` say whether capture is installed and firing. `preview` prints the " +
-      "exact fields one event carries, from a synthetic sample, and writes nothing. `pause`/`resume` stop and restart " +
+      "exact fields one event carries, from a synthetic sample, and what goes with each upload (the ahood CLI version and the " +
+      "operating system family: darwin, linux, win32 or other), and writes nothing. `pause`/`resume` stop and restart " +
       "recording. `disable` withdraws consent for this project only and keeps what was queued; add --delete-data to " +
       "delete everything recorded for this project on this machine. `connect` turns local tracking into syncing: it shows the destination " +
       "account, this device, the project and the exact fields that will be sent, asks for consent of its own (a terminal " +

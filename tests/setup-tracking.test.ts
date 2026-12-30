@@ -66,7 +66,7 @@ describe("the offer", () => {
     await setup(["--no-store-token"]);
     expect(asked()).toEqual([expect.stringMatching(/^Type yes to enable local tracking for this project/)]);
     const said = io.stderr();
-    for (const line of [...CONSENT_TEXT, ...SYNC_CONSENT_TEXT.slice(0, 2)]) expect(said).toContain(line);
+    for (const line of [...CONSENT_TEXT, ...SYNC_CONSENT_TEXT.slice(0, 3)]) expect(said).toContain(line);
     expect(said).toContain(repo);
     expect(said).toMatch(/Codex: adds 5 hooks/);
     expect(said).toContain("`ahood track connect`");

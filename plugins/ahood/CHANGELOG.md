@@ -16,6 +16,9 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 - `ahood setup` in a terminal ends with an optional offer to turn on local session tracking for the current
   project, and says what is recorded and what is never sent. The default is no. `--yes`, a run without a
   terminal and an upgrade never turn it on, and nothing is written for tracking before you type `yes` (#319).
+- Activity sync: with each upload the operating system family (`darwin`, `linux`, `win32` or `other`) can be sent
+  beside the CLI version. Only for projects connected from this version on: the consent text names it.
+  Projects that already sync go on as before; run `ahood track connect` there to agree to it (AlexKay28/ahood#2162).
 
 ### Changed
 

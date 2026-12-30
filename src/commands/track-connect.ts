@@ -13,6 +13,7 @@ import { consentFor, enableProject, resolveConsentRoot, setSyncMode, SYNC_CONSEN
 import { discardPending, keepLocalOnly, pendingCount } from "../tracker/queue.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 import { abandonInflight, readSyncState, updateSyncState } from "../tracker/sync-state.js";
+import { describeUploadContext, uploadContext } from "../tracker/upload-context.js";
 
 // `ahood track connect` (ahood#2143): turns local tracking into syncing. It shows what will be sent and where,
 // asks for consent that is its own decision (a generic --yes never suffices), runs the device flow for a token
@@ -76,27 +77,31 @@ export async function connect(args: string[]): Promise<void> {
   const loginName = await loginAccount();
   const existingConn = before?.enabled && before.mode === "sync" ? readConnection(before.project_id) : null;
   // Already syncing, and not asked to switch: logged out, or logged in as the account that is already the destination.
-  if (before && existingConn && !readSyncState(before.project_id).halted && (loginName === null || loginName === existingConn.account)) {
-    const conn = existingConn;
-    const doc = { connected: true, already_connected: true, mode: "sync", project_id: before.project_id, destination: { api_url: conn.api_url, account: conn.account } };
+  const already = before && existingConn && !readSyncState(before.project_id).halted && (loginName === null || loginName === existingConn.account) ? { project: before, conn: existingConn } : null;
+  const reportAlready = (consentVersion: number): void => {
+    const { project, conn } = already!;
+    const doc = { connected: true, already_connected: true, mode: "sync", project_id: project.project_id, destination: { api_url: conn.api_url, account: conn.account }, sync_consent_version: consentVersion };
     if (json) printJson(doc);
     else console.log(`Already syncing ${sanitizeForTerminal(root, 300)} to ${conn.account ?? "your account"} at ${conn.api_url}. \`ahood track status\` shows progress; \`ahood track disable\` stops it.`);
-    return;
-  }
+  };
+  // Agreed to an older text: running `connect` again is where the current one is asked about (ahood#2162), when it can be.
+  const agreed = already?.project.sync?.consent_version ?? 0;
+  if (already && (agreed >= SYNC_CONSENT_VERSION || (!p.has("--consent") && (json || !isInteractive())))) return reportAlready(agreed);
 
   const projectId = before?.project_id ?? null;
   const priorAccount = projectId ? readSyncState(projectId).account : null;
   const sample = sampleToolEvent(projectId ?? undefined);
   const fields = fieldPaths(sample);
+  const context = uploadContext(SYNC_CONSENT_VERSION);
   const discard = p.has("--discard-queued");
 
   // What the user is agreeing to, on stderr so --json callers keep a clean stdout and still have the words in their logs.
   const say = (line: string) => console.error(line);
-  say("Connecting this project to ahood. Syncing will send:");
-  say(`  Destination: ${apiUrl} -- ${loginName ? `account ${sanitizeForTerminal(loginName, 80)} (your CLI login; you approve the account in the browser next)` : "the account you approve in the browser next"}`);
+  say(already ? "This project already syncs. What syncing sends has changed since you agreed to it; with your consent it will send:" : "Connecting this project to ahood. Syncing will send:");
+  say(`  Destination: ${already ? already.conn.api_url : apiUrl} -- ${already ? `account ${sanitizeForTerminal(already.conn.account ?? "of the stored credential", 80)}` : loginName ? `account ${sanitizeForTerminal(loginName, 80)} (your CLI login; you approve the account in the browser next)` : "the account you approve in the browser next"}`);
   say(`  Device:      ${sanitizeForTerminal(hostname(), 80)} (${platform()}) -- the name stays on this machine; events carry random ids only`);
   say(`  Project:     ${sanitizeForTerminal(root, 300)}${projectId ? ` (${projectId})` : ""}`);
-  say(`  Fields:      ${fields.join(", ")}`);
+  say(`  Fields:      ${fields.join(", ")}; with each upload: ${describeUploadContext(context)}`);
   say(`  Never sent:  ${NEVER_RECORDED.join(", ")}`);
   for (const line of SYNC_CONSENT_TEXT) say(line);
 
@@ -106,10 +111,14 @@ export async function connect(args: string[]): Promise<void> {
         `Syncing sends activity to your ahood account, so it needs your explicit consent. ${json ? "--json leaves" : "There is"} no terminal to ask on: re-run with --consent (a generic --yes or -y never starts syncing).\n${trackUsage("connect")}`,
       );
     }
-    if (!(await confirm("Type yes to start syncing this project: "))) {
-      console.error("Aborted. Nothing was uploaded and no credential was stored.");
+    if (!(await confirm(already ? "Type yes to agree to this: " : "Type yes to start syncing this project: "))) {
+      console.error(already ? "Nothing was changed: this project keeps syncing as before, without the operating system family." : "Aborted. Nothing was uploaded and no credential was stored.");
       return;
     }
+  }
+  if (already) {
+    setSyncMode(root);
+    return reportAlready(SYNC_CONSENT_VERSION);
   }
 
   // A queue still holding events for another account's connection is not handed to this one.
@@ -167,6 +176,7 @@ export async function connect(args: string[]): Promise<void> {
     destination: { api_url: apiUrl, account },
     device: { hostname: hostname(), platform: platform() },
     fields,
+    upload_fields: context,
     sync_consent_version: SYNC_CONSENT_VERSION,
     recorded_before_connect: "stays local",
   };

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { parseRetryAfterMs } from "../http.js";
 import { CLI_VERSION } from "../version.js";
+import { uploadContext } from "./upload-context.js";
 import { validateEvent, type AgentActivityEvent, type EventKind, type Harness } from "./agent-activity/schema.js";
 import { readConnection, type TrackerConnection } from "./connection.js";
 import { readConsent, type ProjectConsent } from "./consent.js";
@@ -268,7 +269,7 @@ async function post(conn: TrackerConnection, batch: InflightBatch, consent: Proj
   const body = JSON.stringify({
     batch_id: batch.batch_id,
     connection_id: batch.connection_id,
-    adapter_version: `cli-${CLI_VERSION}`,
+    ...uploadContext(consent.sync?.consent_version ?? 0),
     consent_version: `sync-${consent.sync?.consent_version ?? 0}`,
     events: batch.events,
   });

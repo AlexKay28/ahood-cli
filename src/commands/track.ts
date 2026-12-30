@@ -23,6 +23,7 @@ import {
   setPaused,
   sharedIdUploads,
   SYNC_CONSENT_TEXT,
+  SYNC_CONSENT_VERSION,
   type ProjectConsent,
 } from "../tracker/consent.js";
 import { deleteConnection } from "../tracker/connection.js";
@@ -34,6 +35,7 @@ import { abandonInflight } from "../tracker/sync-state.js";
 import { syncStatus, type SyncStatus } from "../tracker/sync-status.js";
 import { stopWorker } from "../tracker/worker.js";
 import { syncProjects } from "../tracker/uploader.js";
+import { describeUploadContext, uploadContext } from "../tracker/upload-context.js";
 import { connect } from "./track-connect.js";
 import { fieldPaths, NEVER_RECORDED, sampleToolEvent } from "../tracker/record.js";
 import { ADAPTERS, detectedAdapters, inspectCaptures, installCaptures, refreshCaptures, removeCaptures, type CaptureChange, type CaptureInspection } from "../tracker/adapters/index.js";
@@ -243,7 +245,7 @@ export async function offerTracking(): Promise<void> {
   console.error("\nOptional: session tracking for this project. It is off, and stays off unless you type yes.");
   printConsentText(true);
   console.error("Sending anything to ahood is a separate step, `ahood track connect`, which asks again and lists every field:");
-  for (const line of SYNC_CONSENT_TEXT.slice(0, 2)) console.error(`  ${line}`);
+  for (const line of SYNC_CONSENT_TEXT.slice(0, 3)) console.error(`  ${line}`);
   console.error(`Project: ${sanitizeForTerminal(root, 300)}`);
   let agreed = false;
   try {
@@ -283,6 +285,8 @@ function preview(args: string[]): void {
   const consent = consentFor(root);
   const event = sampleToolEvent(consent?.project_id);
   const fields = fieldPaths(event);
+  const syncing = consent?.enabled && consent.mode === "sync" ? consent.sync : undefined;
+  const context = uploadContext(syncing?.consent_version ?? SYNC_CONSENT_VERSION);
   out(
     p.has("--json"),
     {
@@ -292,12 +296,14 @@ function preview(args: string[]): void {
       enabled_fields: consent?.fields ?? { metadata: true, sanitized_names: false },
       never_recorded: NEVER_RECORDED,
       fields,
+      upload_fields: context,
       sample_event: event,
     },
     () => {
       console.log("A synthetic event, built the way a real one is. Real events carry exactly these fields and no others.");
       console.log(JSON.stringify(event, null, 2));
       console.log(`\nFields: ${fields.join(", ")}`);
+      console.log(`With each upload${syncing ? "" : ", once you run `ahood track connect`"}: ${describeUploadContext(context)}`);
       console.log(`Never recorded: ${NEVER_RECORDED.join(", ")}.`);
       console.log(consentProblem() ?? (consent?.enabled ? `Written to: ${trackerHome()}` : "Tracking is off for this project, so nothing is written."));
     },
