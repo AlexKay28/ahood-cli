@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/phases.ts from AlexKay28/ahood@2d21d8e0 (decision D2, ahood#2135); only its relative imports gain their NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/phases.ts from AlexKay28/ahood@e624a05f (decision D2, ahood#2135); only its relative imports gain their NodeNext ".js" extension.
 /**
  * Flow (#2178): events -> phases per agent lane. Pure and deterministic, beside `project()`.
  *
