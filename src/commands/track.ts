@@ -140,6 +140,10 @@ function printStatus(s: TrackStatus): void {
   console.log(`Cursor:   server ${cursors.length ? cursors.join(", ") : "none yet"}`);
   const rej = Object.entries(y.rejected).filter(([, n]) => n > 0);
   console.log(`Rejected: ${rej.length ? rej.map(([k, n]) => `${k} ${n}`).join(", ") : "none"}`);
+  if (y.sessions_at_limit > 0) {
+    const [who, whose] = y.sessions_at_limit === 1 ? ["One session", "its"] : [`${y.sessions_at_limit} sessions`, "their"];
+    console.log(`${who} reached the limit of 20,000 stored events. Later events are not counted, so ${whose} totals may be too low. Start a new session to be counted in full.`);
+  }
   for (const r of y.dropped_ranges) console.log(`Dropped:  ${r.count} event(s) (${r.reason}) between ${r.first_at ?? "?"} and ${r.last_at ?? "?"}`);
   if (y.last_error) console.log(`Last error: ${sanitizeForTerminal(y.last_error, 200)}`);
   if (y.state === "revoked") console.log("The server refused the upload credential. Run `ahood track connect` to sync again.");

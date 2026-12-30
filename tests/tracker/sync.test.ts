@@ -472,6 +472,71 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
       expect(readSyncState(projectId).batches_refused).toBe(0);
     });
 
+    describe("a session at the server's event limit (ahood#2268)", () => {
+      const status = async () => {
+        out = [];
+        await track(["status"]);
+        const prose = out.join("\n");
+        await track(["status", "--json"]);
+        return { prose, sync: json().sync };
+      };
+      /** One batch of three events of `session`, the second one refused for the limit. */
+      async function capped(projectId: string, c: ReturnType<typeof clockFor>, session: string) {
+        for (let i = 0; i < 3; i++) append(projectId, tev(projectId, "turn.started", c.t + i, { session_id: session }), c.t + i);
+        server.forceReject.push({ index: 1, code: "session_event_cap" });
+        expect((await c.tick()).status).toBe("sent");
+      }
+
+      it("is said in `track status`, and counted once however many batches were refused; nothing is sent again or held back", async () => {
+        const { projectId } = syncedProject(repo, server);
+        const c = clockFor(projectId);
+        expect((await status()).sync.sessions_at_limit).toBe(0);
+        expect((await status()).prose).not.toContain("limit of 20,000");
+        await capped(projectId, c, "sess_1");
+        c.advance(15_000);
+        await capped(projectId, c, "sess_1");
+        c.advance(15_000);
+        append(projectId, tev(projectId, "turn.ended", c.t), c.t);
+        expect((await c.tick()).status).toBe("sent");
+        expect(server.requests).toHaveLength(3);
+        const sent = server.requests.flatMap((r) => r.events.filter((e) => e.event !== "tracker.heartbeat").map((e) => e.event_id));
+        expect(sent).toHaveLength(7);
+        expect(new Set(sent).size).toBe(7);
+        expect(server.connections.size).toBe(1);
+        const { prose, sync } = await status();
+        expect(prose.split("\n").filter((l) => l.includes("20,000"))).toEqual([
+          "One session reached the limit of 20,000 stored events. Later events are not counted, so its totals may be too low. Start a new session to be counted in full.",
+        ]);
+        expect(sync).toMatchObject({ sessions_at_limit: 1, rejected: { session_event_cap: 2 } });
+      });
+
+      it("counts two sessions as two, and forgets one that ended", async () => {
+        const { projectId } = syncedProject(repo, server);
+        const c = clockFor(projectId);
+        await capped(projectId, c, "sess_1");
+        c.advance(15_000);
+        await capped(projectId, c, "sess_2");
+        expect((await status()).prose).toContain("2 sessions reached the limit of 20,000 stored events. Later events are not counted, so their totals may be too low.");
+        c.advance(15_000);
+        append(projectId, tev(projectId, "session.ended", c.t), c.t);
+        await c.tick();
+        expect((await status()).sync).toMatchObject({ sessions_at_limit: 1, rejected: { session_event_cap: 2 } });
+      });
+
+      it("another refusal, or a record without a usable index, marks no session", async () => {
+        const { projectId } = syncedProject(repo, server);
+        const c = clockFor(projectId);
+        append(projectId, tev(projectId, "turn.started", c.t), c.t);
+        for (const rejected of [[{ index: 0, code: "expired" }], [{ code: "session_event_cap" }], [{ index: 7, code: "session_event_cap" }], [{ index: "0", code: "session_event_cap" }]]) {
+          const answer = { cursor: 1, accepted: 0, duplicates: 0, rejected };
+          append(projectId, tev(projectId, "tool.failed", c.t), c.t);
+          await uploadTick(projectId, { now: c.now, tuning: TUNING, fetch: async () => new Response(JSON.stringify(answer), { status: 200 }) });
+          c.advance(15_000);
+        }
+        expect((await status()).sync.sessions_at_limit).toBe(0);
+      });
+    });
+
     it("a seq the server already tombstoned is counted as seq_already_committed and is not retried", async () => {
       const { projectId } = syncedProject(repo, server);
       const c = clockFor(projectId);
