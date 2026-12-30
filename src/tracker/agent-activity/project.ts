@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@dd11e054 (decision D2, ahood#2135); only its relative imports gain their NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@2d21d8e0 (decision D2, ahood#2135); only its relative imports gain their NodeNext ".js" extension.
 /**
  * Pure, deterministic projection: events -> sessions, graph, totals.
  *
@@ -37,6 +37,13 @@ export interface ProjectOptions {
   quiet_after_s?: number;
   stale_after_s?: number;
   ended_inferred_after_s?: number;
+  /** By session id: when its tracker was last in touch, where that is not among the events (#2162). An earlier time than the events show changes nothing. */
+  seen_at?: Readonly<Record<string, string>>;
+  /**
+   * By session id: from when on events of the session were refused, so what follows is not all there is (#2268). No alert
+   * is raised from then on, and none is active: the change and the pass that clear it may be among what is missing.
+   */
+  full_since?: Readonly<Record<string, string>>;
 }
 
 export type SessionState =
@@ -354,14 +361,61 @@ const RESULT_TEXT: Record<AttemptResult, string> = {
 };
 
 interface Tracker {
-  task_ref: string | null;
   check: CheckAcc;
+  /** Failures in a row that no file change or pass can have come between, whatever the order of equal timestamps. */
   fails: number;
-  changed: boolean;
   changedSinceAlert: boolean;
 }
 
-const iso = (ms: number): string => new Date(ms).toISOString().replace(/\.000Z$/, "Z");
+/** What one timestamp holds for the alerts. Its events have no known order: `seq` numbers an upload, and a resend can number them differently. */
+interface Moment {
+  /** Event ids of the attempts, by check node. */
+  failed: Map<string, string[]>;
+  passed: Map<string, string[]>;
+  /** Tasks with a file change. */
+  changed: Set<string | null>;
+}
+
+/**
+ * Moves the "likely blocked" alerts over one moment and empties it (#2263), the same for every order of its events. A
+ * file change or a pass in it may have come last, so it ends the run: an alert is raised only on failures in a row that
+ * no order breaks. It is cleared as soon as one order of the moment clears it. It is not a claim about every order of
+ * the whole session: another order may have raised it earlier and so cleared it by a pass that does not clear this one.
+ */
+function settleMoment(moment: Moment, trackers: Map<string, Tracker>): void {
+  if (moment.failed.size + moment.passed.size + moment.changed.size === 0) return;
+  for (const [nodeId, tr] of trackers) {
+    const failed = moment.failed.get(nodeId)?.sort() ?? [];
+    const passed = moment.passed.get(nodeId)?.sort() ?? [];
+    const changed = moment.changed.has(tr.check.task_ref);
+    let active = tr.check.alerts.find((a) => a.active);
+    if (active && passed.length > 0 && (tr.changedSinceAlert || changed)) {
+      active.active = false;
+      active.cleared_by = passed[0];
+      active = undefined;
+    }
+    if (active && changed) tr.changedSinceAlert = true;
+    tr.fails = changed || passed.length > 0 ? 0 : tr.fails + failed.length;
+    if (failed.length === 0 || tr.fails < LIKELY_BLOCKED_FAILURES) continue;
+    const reason = `${tr.fails} equal failures, no change between`;
+    if (active) active.reason = reason;
+    else {
+      tr.check.alerts.push({ kind: "likely_blocked", reason, raised_by: failed[failed.length - 1], cleared_by: null, active: true });
+      tr.changedSinceAlert = false;
+    }
+  }
+  moment.failed.clear();
+  moment.passed.clear();
+  moment.changed.clear();
+}
+
+const addTo = (byNode: Map<string, string[]>, nodeId: string, eventId: string): void => {
+  byNode.set(nodeId, [...(byNode.get(nodeId) ?? []), eventId]);
+};
+
+/** The projection's form of a time: ISO UTC, without the milliseconds when there are none. */
+export const isoSeconds = (at: number | string): string => new Date(at).toISOString().replace(/\.000Z$/, "Z");
+const iso = isoSeconds;
 export const CHECK_CATEGORIES: readonly ToolCategory[] = ["test", "lint", "build"];
 
 /** Whether a finished tool event is an attempt of a check: a test, lint or build with a key to group it by. */
@@ -404,13 +458,15 @@ function projectSession(
   events: AnyEvent[],
   now: number,
   th: Record<keyof typeof DEFAULT_THRESHOLDS, number>,
+  seenAt: string | undefined,
+  fullSince: string | undefined,
 ): SessionProjection {
   const first = events[0];
   let startedAt = t(first);
   let sawStart = false;
   let endedAt: number | null = null;
   let lastEvent = t(first);
-  let lastSeen = t(first);
+  let lastSeen = seenAt === undefined ? t(first) : Math.max(t(first), Date.parse(seenAt));
   let model: string | null = null;
   let compactions = 0;
   let eventCount = 0;
@@ -427,6 +483,9 @@ function projectSession(
   const requests = new Map<string, RequestEntry[]>();
   const checks = new Map<string, CheckAcc>();
   const trackers = new Map<string, Tracker>();
+  const moment: Moment = { failed: new Map(), passed: new Map(), changed: new Set() };
+  let momentTs = t(first);
+  const fullFrom = fullSince === undefined ? Number.POSITIVE_INFINITY : Date.parse(fullSince);
   const seenAttempts = new Set<string>();
   const observedTasks = new Set<string>();
   const plans: PlanSnapshot[] = [];
@@ -448,6 +507,10 @@ function projectSession(
     eventCount += 1;
     connections.add(e.connection_id);
     if (ts > lastSeen) lastSeen = ts;
+    if (ts !== momentTs) {
+      settleMoment(moment, trackers);
+      momentTs = ts;
+    }
     if (e.event === "tracker.heartbeat") continue;
     lastEvent = ts;
     if (e.agent_id !== null) agent(e.agent_id, ts, e.parent_agent_id);
@@ -528,12 +591,7 @@ function projectSession(
         const tool = e.tool;
         if (typeof tool.duration_ms === "number" && tool.duration_ms > 0) toolSpans.push([ts - tool.duration_ms, ts]);
         if (!failed && tool.category === "file_change") {
-          for (const tr of trackers.values()) {
-            if (tr.task_ref === e.task_ref) {
-              tr.changed = true;
-              if (tr.check.alerts.some((a) => a.active)) tr.changedSinceAlert = true;
-            }
-          }
+          if (ts < fullFrom) moment.changed.add(e.task_ref);
           break;
         }
         if (!isCheckRun(tool)) break;
@@ -542,51 +600,23 @@ function projectSession(
         if (!check) {
           check = { node_id: nodeId, task_ref: e.task_ref, category: tool.category, label: null, attempts: [], alerts: [] };
           checks.set(nodeId, check);
+          trackers.set(nodeId, { check, fails: 0, changedSinceAlert: false });
         }
         if (seenAttempts.has(e.event_id)) break;
         seenAttempts.add(e.event_id);
         const result = toolResult(e.event, tool);
         check.attempts.push({ event_id: e.event_id, ts, result });
         if (check.label === null && tool.check_label) check.label = tool.check_label;
-        let tr = trackers.get(nodeId);
-        if (!tr) {
-          tr = { task_ref: e.task_ref, check, fails: 0, changed: false, changedSinceAlert: false };
-          trackers.set(nodeId, tr);
-        }
-        const active = check.alerts.find((a) => a.active);
-        if (result === "unknown") break;
-        if (result === "failed") {
-          if (tr.changed) {
-            tr.fails = 0;
-            tr.changed = false;
-          }
-          tr.fails += 1;
-          if (tr.fails >= LIKELY_BLOCKED_FAILURES && !active) {
-            check.alerts.push({
-              kind: "likely_blocked",
-              reason: `${tr.fails} equal failures, no change between`,
-              raised_by: e.event_id,
-              cleared_by: null,
-              active: true,
-            });
-            tr.changedSinceAlert = false;
-          } else if (active) {
-            active.reason = `${tr.fails} equal failures, no change between`;
-          }
-        } else {
-          if (active && tr.changedSinceAlert) {
-            active.active = false;
-            active.cleared_by = e.event_id;
-          }
-          tr.fails = 0;
-          tr.changed = false;
-        }
+        if (result !== "unknown" && ts < fullFrom) addTo(moment[result], nodeId, e.event_id);
         break;
       }
       default:
         break;
     }
   }
+
+  settleMoment(moment, trackers);
+  if (fullSince !== undefined) for (const { alerts } of checks.values()) for (const a of alerts) a.active = false;
 
   // --- time -------------------------------------------------------------
   if (openTurn !== null) turnSpans.push([openTurn, lastEvent]);
@@ -661,6 +691,8 @@ function projectSession(
     alerts: [],
   });
 
+  // An agent whose end was not seen does not outlive its session.
+  const over = state === "ended" || state === "ended_inferred";
   const agentSummaries: AgentSummary[] = [];
   const agentIds = [...agents.keys()].sort();
   const childrenOf = (id: string | null): string[] => agentIds.filter((x) => (agents.get(x)!.parent ?? null) === id);
@@ -669,7 +701,7 @@ function projectSession(
     const a = agents.get(id)!;
     const span = agentSpans.get(id)!;
     const aState: AgentSummary["state"] =
-      a.ended === null ? "running" : a.outcome === "failed" ? "failed" : a.outcome === "interrupted" ? "interrupted" : "ended";
+      a.ended === null ? (over ? "ended" : "running") : a.outcome === "failed" ? "failed" : a.outcome === "interrupted" ? "interrupted" : "ended";
     const family = new Set([id, ...descendants(id)]);
     agentSummaries.push({
       agent_id: id,
@@ -842,7 +874,7 @@ export function project(events: readonly AgentActivityEvent[], options: ProjectO
     bySession.set(e.session_id, list);
   }
 
-  const parts = [...bySession.keys()].sort().map((sid) => projectSession(sid, bySession.get(sid)!, now, th));
+  const parts = [...bySession.keys()].sort().map((sid) => projectSession(sid, bySession.get(sid)!, now, th, options.seen_at?.[sid], options.full_since?.[sid]));
   const nodes = parts.flatMap((p) => p.nodes).sort(byId);
   const seenEdges = new Set<string>();
   const edges = parts

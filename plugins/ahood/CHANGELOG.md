@@ -52,6 +52,8 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 - More rare command shapes that hide a check's exit code are recorded as "result not reported" instead of
   passed, for example `check; > log`, `exec other; check`, or a saved status that `printf -v`, `%n` or
   arithmetic changes before it is handed back. A check on a line after a `<<<` is now recognised (#328).
+- `ahood activity` no longer says "likely blocked" when an edit or a pass at the same moment may have come between
+  the failures: the same rule as the web app (AlexKay28/ahood#2263).
 - A very long command (over 64 KB, heredoc text not counted) is not looked into, and its result is recorded as
   not reported. Reading one could take longer than a hook may (#328).
 
