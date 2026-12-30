@@ -136,7 +136,7 @@ function classOfError(error: unknown): "timeout" | "tool_error" {
  * A command Claude Code only STARTED: PostToolUse comes at once and says nothing about how it will end. It was asked for
  * in the background, or moved there while it ran; of the response only the presence of a task id is looked at.
  */
-function runsInBackground(input: Raw, response: unknown): boolean {
+export function runsInBackground(input: Raw, response: unknown): boolean {
   if (input.run_in_background === true || input.run_in_background === "true") return true;
   return typeof response === "object" && response !== null && str((response as Raw).backgroundTaskId) !== null;
 }

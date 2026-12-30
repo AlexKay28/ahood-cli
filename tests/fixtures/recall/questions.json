@@ -1,0 +1,47 @@
+{
+  "known": [
+    ["reward normalization baseline", "s_reward"],
+    ["what did we find about the collapse of the reward?", "s_reward"],
+    ["which ablation of the normalizer was the best", "s_reward"],
+    ["why did the CI jobs download packages every time", "s_ci"],
+    ["dataloader deadlock with many workers", "s_loader"],
+    ["flaky checkpoint test cause", "s_flaky"],
+    ["how did we reduce GPU memory for bigger batches", "s_memory"],
+    ["прогрев и скорость обучения", "s_ru"],
+    ["какие потери были без прогрева", "s_ru"],
+    ["slow first request of the inference server", "s_deploy"],
+    ["evaluation of runs 41 and 57", "s_eval"],
+    ["mypy errors in the replay buffer", "s_types"]
+  ],
+  "reworded": [
+    ["NaN divergence of the objective", "s_reward"],
+    ["cold start latency", "s_deploy"],
+    ["OOM during fine-tuning", "s_memory"]
+  ],
+  "absent": [
+    "kubernetes ingress certificate renewal",
+    "how did we migrate the database to postgres",
+    "training on TPU with jax",
+    "dropout schedule for the critic network",
+    "run the mobile app on the new simulator",
+    "интеграция с платежной системой",
+    "configuration of the message queue"
+  ],
+  "heldOut": [
+    ["why was the cache never hit", "s_ci"],
+    ["tokenizers parallelism hang", "s_loader"],
+    ["does gradient checkpointing slow down training", "s_memory"],
+    ["half precision float comparison", "s_flaky"],
+    ["step time with the new config", "s_run_config"],
+    ["did clipping gradients help", "s_reward"],
+    ["how much better is run 57", "s_eval"],
+    ["README section on config keys", "s_docs"]
+  ],
+  "heldOutAbsent": [
+    "gradient accumulation across nodes",
+    "test coverage report upload",
+    "reward model for summarization",
+    "cache the tokenizer output on disk",
+    "memory leak in the web server"
+  ]
+}

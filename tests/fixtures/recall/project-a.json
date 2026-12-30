@@ -1,0 +1,36 @@
+[
+  {"session": "s_reward", "day": "2026-12-18", "branch": "reward-norm", "turns": [
+    {"ask": "find out why the reward collapses after step 20k", "commands": [["python train.py --config configs/rn.yaml", 0], ["pytest tests/test_reward.py", 1]], "answer": "Baseline is run 41 (runs/41/log.txt). Gradient clipping did not help. Next: log the per-batch std of the reward."},
+    {"ask": "try normalizing the reward with a running mean instead", "commands": [["python train.py --config configs/rn.yaml --reward-norm running", 0]], "edits": ["src/rl/reward_normalizer.py"], "answer": "Running-mean normalization keeps the return stable until step 60k. It is the best ablation so far: +11% over the baseline of run 41."}
+  ]},
+  {"session": "s_ci", "day": "2026-12-20", "branch": "ci-cache", "turns": [
+    {"ask": "fix the CI cache, every job downloads all packages again", "commands": [["gh run list --limit 5", 0], ["act -j build", 1]], "edits": [".github/workflows/ci.yml"], "answer": "The cache key contained the run id, so it never matched. It now uses the hash of the lockfile."}
+  ]},
+  {"session": "s_loader", "day": "2026-11-30", "branch": "main", "turns": [
+    {"ask": "the data loader hangs when num_workers is above 4", "commands": [["python -m pytest tests/test_loader.py -x", null], ["python tools/bench_loader.py --workers 8", 1]], "answer": "Deadlock: the tokenizer was forked while a thread held its lock. Setting TOKENIZERS_PARALLELISM=false avoids it; spawn also works but starts slower."}
+  ]},
+  {"session": "s_flaky", "day": "2026-12-22", "branch": "main", "turns": [
+    {"ask": "test_checkpoint_resume is flaky, find the cause", "commands": [["pytest tests/test_checkpoint.py --count 50", 1]], "answer": "The test compares floats saved in half precision. The hypothesis of a race in saveCheckpoint was wrong: the file is complete every time."}
+  ]},
+  {"session": "s_memory", "day": "2026-12-05", "branch": "mem", "turns": [
+    {"ask": "training runs out of GPU memory at batch size 64", "commands": [["nvidia-smi", 0], ["python train.py --batch-size 64 --grad-checkpoint", 0]], "edits": ["src/model/attention.py"], "answer": "Gradient checkpointing in the attention blocks brings the peak from 23 GB to 14 GB and costs 18% speed."}
+  ]},
+  {"session": "s_docs", "day": "2026-12-23", "branch": "docs", "turns": [
+    {"ask": "write the README section about the config files", "commands": [["npx prettier --check README.md", 0]], "edits": ["README.md"], "answer": "The section lists every key of configs/rn.yaml with its default."}
+  ]},
+  {"session": "s_ru", "day": "2026-12-10", "branch": "lr-sweep", "turns": [
+    {"ask": "подбери скорость обучения, потери скачут в начале", "commands": [["python sweep.py --lr 1e-4,3e-4,1e-3", 0]], "answer": "Лучшая скорость обучения 3e-4 с прогревом 500 шагов. Без прогрева потери скачут при любой скорости."}
+  ]},
+  {"session": "s_deploy", "day": "2026-12-12", "branch": "serve", "turns": [
+    {"ask": "the inference server answers slowly after a deploy", "commands": [["curl -s localhost:8000/health", 0], ["docker compose up -d server", 0]], "edits": ["serve/warmup.py"], "answer": "The first request compiled the graph. A warmup request at start brings the first answer from 40 s to 0.3 s."}
+  ]},
+  {"session": "s_eval", "day": "2026-12-15", "branch": "eval", "turns": [
+    {"ask": "compare the evaluation scores of run 41 and run 57", "commands": [["python eval.py --run 41", 0], ["python eval.py --run 57", 0]], "answer": "Run 57 scores 0.71 against 0.64. The gain comes only from long episodes; short ones got worse."}
+  ]},
+  {"session": "s_types", "day": "2026-12-21", "branch": "main", "turns": [
+    {"ask": "make mypy pass on the whole repository", "commands": [["mypy src", 1], ["mypy src", 0]], "edits": ["src/rl/buffer.py", "src/model/attention.py"], "answer": "Forty errors fixed, most of them missing Optional. Two ignores stay in the replay buffer."}
+  ]},
+  {"session": "s_run_config", "day": "2026-12-24", "branch": "main", "turns": [
+    {"ask": "run the training with the new config and tell me the step time", "commands": [["python train.py --config configs/new.yaml --steps 200", 0]], "answer": "The step time is 210 ms with the new config, the same as the training before."}
+  ]}
+]
