@@ -39,6 +39,7 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 - `ahood setup`, and tracking when it edits the Codex or OpenCode config, check before they write that the file is
   still the one they read. If you or a program changed it meanwhile (for example while a question was open),
   they name the file and write nothing of that set. Before, the edit was replaced and only a backup kept it.
+- Adding ahood's hooks keeps a comment that stands alone in the config.
 - `ahood setup --store-token` makes a config that already holds the token user-only, as it says, also when nothing
   else in it changes.
 - `ahood setup --remove`, where a config is a link and would be deleted: the file the link leads to is emptied, so

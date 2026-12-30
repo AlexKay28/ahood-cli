@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maskSecrets, REMOVED } from "../src/mask.js";
+import { maskSecrets, MAX_TEXT, REMOVED } from "../src/mask.js";
 
 // Every value here is made up. S is the part that must not survive.
 const S = "Zq7mXw2Lp9Rt";
@@ -21,7 +21,7 @@ describe("maskSecrets removes", () => {
     `os.environ["API_KEY"] = "${S}"`,
     `password = ${S}`,
     `password: ${S}`,
-    `PASS​WORD=${S}`,
+    `PASS\u200bWORD=${S}`,
     // flags
     `tool --password ${S}`,
     `tool --password=${S}`,
@@ -61,6 +61,7 @@ describe("maskSecrets removes", () => {
     `postgres://user:${S}@db.internal/app`,
     `postgres://user:a/${S}@db.internal/app`,
     `git clone https://${S}@github.com/a/b`,
+    `postgres://user:12345/${S}@db.internal/app`,
     `curl "https://b.s3.amazonaws.com/f?X-Amz-Signature=${S}&X-Amz-Date=1"`,
     `https://app.dev/cb#access_token=${S}`,
     `https://hooks.slack.com/services/T0/B0/${S}`,
@@ -126,6 +127,9 @@ describe("maskSecrets keeps", () => {
     "id 6f1c2b7a-1d3e-4f5a-8b9c-0d1e2f3a4b5c",
     "TransformerBlock2LayerNorm resnet50 gpt-4o-mini-2024-07-18 claude-opus-5-6",
     "auth: false, token: null",
+    "tool --token-limit 5 --max-token-count 7 --key-size 2048",
+    "grep -rn password src/ lib/a.ts && rg token ./packages/x1",
+    "postgres://localhost:5432/app",
     "npm_config_cache hf_hub_download",
     "Обучение падает после шага 20k, смотри configs/rn.yaml",
   ])("%j as it is", (text) => {
@@ -145,11 +149,27 @@ describe("maskSecrets", () => {
     }
   });
 
-  it("stays fast on long and hostile text", () => {
-    for (const text of ["a".repeat(200_000), "password=".repeat(20_000), `"${"\\".repeat(100_000)}`, "key: ".repeat(30_000), "x:".repeat(80_000), "echo ".repeat(30_000), "://".repeat(50_000), "mysql ".repeat(20_000), "-----BEGIN PRIVATE KEY-----".repeat(5_000), "(".repeat(100_000), "TOKEN=$(".repeat(10_000)]) {
-      const started = Date.now();
-      maskSecrets(text);
-      expect(Date.now() - started, text.slice(0, 20)).toBeLessThan(2000);
+  // 1 MB of each, as a hook would get it: a hook has five seconds for everything.
+  it.each([
+    "a.", "a-", "a+", "a_", "a/", "a:", "a@", "a=", "A=", "A1=", "a b", "a1B2-", "-", "--a ", "://", "a://", "a://b@", "x:y@", "\"", "\\", "'", "(", "[", "{", "$(", "TOKEN=$(", "TOKEN={", "TOKEN='",
+    "password=", "password ", "password: ", "key: ", "bearer ", "Cookie: ", "<password>", "echo ", "echo a|", "sudo -a", "mysql ", "mysql -u ", "docker login ", "sshpass -a ", "htpasswd -b", "zip ", "redis-cli ",
+    "eyJ", "eyJa.", "SG.", "sk-", "sk_a_", "hf_", "npm-", "ghp_", "xoxb-", "123456789:", "-----BEGIN ", "-----BEGIN PRIVATE KEY-----", "hooks.slack.com/services/", "-u a:", "set ", "<<<", " ", "\n", "\t", "\u200b", "п", "пароль ",
+  ])("masks 1 MB of %j repeated in well under a hook's time", (shape) => {
+    const text = shape.repeat(Math.ceil(1_000_000 / shape.length));
+    const started = performance.now();
+    maskSecrets(text);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  it("looks at the first part of a very long text only, and leaves the rest and the word at the cut away", () => {
+    const secret = `ghp_${S}${S}`;
+    for (const shift of [0, 1, 5, 12, 20, 30]) {
+      const masked = maskSecrets(`${"word ".repeat(MAX_TEXT / 5 - 6)}${"x".repeat(shift)} ${secret} ${"tail ".repeat(1000)}${secret}`);
+      for (let i = 0; i + 6 <= S.length; i++) expect(masked).not.toContain(S.slice(i, i + 6));
+      expect(masked.length).toBeLessThanOrEqual(MAX_TEXT + REMOVED.length);
+      expect(masked.startsWith("word word")).toBe(true);
     }
+    expect(maskSecrets("Zq7m".repeat(MAX_TEXT))).toBe(REMOVED); // one endless word: nothing of it is known to be harmless
+    expect(maskSecrets("word ".repeat(100))).toBe("word ".repeat(100));
   });
 });
