@@ -9,7 +9,16 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
-## Unreleased
+## 1.0.4
+
+1.0.3 was tagged but never published to npm, so an update from 1.0.2 brings the changes of both sections.
+
+### Security
+
+- **1.0.0 to 1.0.3 have an unsafe delete, fixed here.** `ahood track disable` took the project id from
+  `consent.json` as it was, and with `--delete-data` deleted the folder it named: an edited id such as
+  `../..` could remove files outside the tracker's folder. Ids that ahood made were never affected. Now an id
+  it did not make is refused, and nothing is read, written or deleted under it.
 
 ### Fixed
 
@@ -25,10 +34,8 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
   consent text says, and not only its queue: also upload state, what the hooks remember of its sessions,
   and the note of its folder. A hook or an upload running at that moment does not write it back.
   If something cannot be deleted, the command says so and a second run finishes the job.
-- Activity tracking: a project id in `consent.json` that ahood did not make is refused, and nothing is read,
-  written or deleted under it. An edited id such as `../..` could name a folder outside the tracker's.
-  When two folders share an id, disabling one no longer deletes the other's data and credential.
-  Pausing one no longer drops what waits to be uploaded while the other is syncing.
+- Activity tracking: when two folders share a project id, disabling one no longer deletes the other's data
+  and credential. Pausing one no longer drops what waits to be uploaded while the other is syncing.
 - Activity tracking: when `consent.json` or its folder cannot be read, `ahood track disable --delete-data` and the other
   commands no longer say that tracking was not enabled. They fail, say where the file and the data are, and
   change nothing. A record of an unknown form is no longer dropped when another project changes.
