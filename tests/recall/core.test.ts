@@ -73,6 +73,13 @@ describe("capture: what one hook leaves", () => {
     expect(captureHook(bash("cat a.txt"), ctx({ look: () => { throw new Error("x"); } }))).toBeNull();
   });
 
+  it.each(["```\n", "~~~\n````\n", "<<A ", "<<A\n", "cat a/b.txt ", "$(", "a.", "\\\n", "' "])("is quick with 1 MB of %j", (shape) => {
+    const text = shape.repeat(1_000_000 / shape.length);
+    const started = performance.now();
+    for (const hook of [ask(text), bash(text), failed(text, 1), stop(text)]) captureHook(hook, ctx());
+    expect(performance.now() - started).toBeLessThan(2500);
+  });
+
   it("planted secrets are in no byte of what is kept, wherever a cut falls", () => {
     const forms = [
       `HF_TOKEN=${S}`, `MY_API_KEY=${S}`, `PGPASSWORD=${S}`, `--password ${S}`, `curl -u user:${S} x`, `{"password": "${S}"}`, `hf_${S}abcd`, `npm_${S}abcdefgh`, `https://b.s3.amazonaws.com/f?X-Amz-Signature=${S}`,

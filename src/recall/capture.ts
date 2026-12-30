@@ -28,6 +28,8 @@ export const MAX_COMMAND = 600;
 /** The answer keeps this many characters of its start and as many of its end, where the conclusion is. */
 export const MAX_ANSWER_PART = 1000;
 export const MAX_FILES = 20;
+/** File names are looked for in this much of a command. */
+const MAX_LOOKED_AT = 20_000;
 
 /** What a file is right now: null when it is not there; `h` is left out when it was not hashed. */
 export type Look = (absolutePath: string) => { h?: string } | null;
@@ -83,7 +85,7 @@ function pathOf(path: string, cwd: string, root: string): { p: string; absolute:
 /** Words of a command that read as a file: they have a slash or an extension, and no sign of a pattern, a URL or an option. */
 function filesNamedIn(command: string, cwd: string, ctx: CaptureContext): FileRef[] {
   const found = new Map<string, FileRef>();
-  for (const word of command.split(/[\s"'`;|&<>()=,]+/)) {
+  for (const word of new Set(command.slice(0, MAX_LOOKED_AT).split(/[\s"'`;|&<>()=,]+/))) {
     if (found.size >= MAX_FILES) break;
     if (word.length < 3 || word.length > 300 || word.startsWith("-") || /[*?{}$\\[\]@:~]/.test(word)) continue;
     if (!/^(?:[^/]*\/)+[^/]+$/.test(word) && !/^[\w-][\w.-]*\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(word)) continue;
