@@ -20,6 +20,10 @@
 
 No event has a free-text field. Every string is an opaque identifier (`[A-Za-z0-9_.:@-]{1,128}`) or a member of a closed set, and every object is closed: the validator rejects any unlisted key (`prompt`, `command`, `path`, `error`, ...). `null` means unknown, never zero. Provenance is a map of field name to `observed|derived|inferred[:source]`.
 
+## Strange events (#2275)
+
+An event that passes the schema is stored, so nothing on the way of an upload may throw on it: the tracker would send the batch for ever. Agents that are their own ancestors: the circle is cut at its first agent by id, which then has no parent. Two connections with one event id: the check run that is first in event order counts. A time the calendar does not have (November 31) is refused by `checkRecords`: JavaScript takes it for another day, Postgres refuses the whole upload. A full session is folded in a straight line, whatever it has many of.
+
 ## States
 
 Evaluated at `now` (default: newest event timestamp; pass a real clock in the app). First match wins. A heartbeat may be a `tracker.heartbeat` event or a time in `seen_at`: the web's ingest does not store heartbeats (#2162), it keeps the last contact in `agent_sessions.last_seen_at` and passes that.
@@ -75,9 +79,9 @@ Nodes: `session`, `agent`, `task`, `check` (one per task and `check_key`), `atte
 | `active_ms` | Union of intervals (root turns, agent spans, tool spans from `duration_ms`); concurrent work counts once. |
 | `worker_ms` | Sum of root-turn spans and agent spans; concurrent work counts each time. |
 | `usage.*` | Summed once per unique `request_id` per session. If several events carry the same request (a parent summary), the one attributed to an agent wins, else the earliest. A child's usage is stored on the child (`own`) and only added to ancestors in `rollup`, at read time. |
-| `usage.input` | As reported when `input_includes_cache` is true; `input + cache_read + cache_write` when false. Cache is never added twice. `cache_read`, `cache_write` are reported separately. `reasoning` is a subset of `output` and never added. |
+| `usage.input` | As reported when `input_includes_cache` is true; `input + cache_read + cache_write` when false. Cache is never added twice. `cache_read`, `cache_write` are reported separately. `reasoning` is a subset of `output` and never added. One event counts for at most 1e10 per counter, $1e10, and 1e10 ms of a tool run: far above anything real, and low enough that every sum is exact and fits its column. |
 | `usage.unknown_requests` | Per counter, requests where it was null. A counter is null when no request knew it. |
-| `cost` | Per request, `billed_usd` if present, else `estimated_usd`, else unknown. `billed_usd`, `estimated_usd`, `usd` (their sum) and `unknown_requests` are reported separately. When no request has a known cost (`unknown_requests` equals the request count) `billed_usd`, `estimated_usd` and `usd` are `null`, never `0`, and the stored `cost_usd` is null; a partly known total stays a number with `unknown_requests` beside it. |
+| `cost` | Per request, `billed_usd` if present, else `estimated_usd`, else unknown. `billed_usd`, `estimated_usd`, `usd` (their sum) and `unknown_requests` are reported separately. When no request has a known cost (`unknown_requests` equals the request count) `billed_usd`, `estimated_usd` and `usd` are `null`, never `0`, and the stored `cost_usd` is null; a partly known total stays a number with `unknown_requests` beside it. Amounts are added as whole numbers of 1e-15 dollar and rounded to a billionth at the end, half up, so the order of adding never shows (#2269). |
 
 Reconciliation fixture: parent 0 to 10 min, child 3 to 7, requests of $0.20 and $0.05 (one repeated in a parent summary): 10 active minutes, 14 worker minutes, $0.25; 1,000 input including 400 cached contributes 1,000.
 
@@ -133,7 +137,7 @@ Stored rows are the source: `agent_sessions.summary` is the projection's `Sessio
 
 ## The event limit (#2268)
 
-A session stores 20,000 events on the server, and a reserve of 500 more that only the events deciding its state can use. The rules are the web's (`session-limit.ts` and its README); what concerns this copy:
+The server stores a limited number of events per session, and a small reserve that only the events deciding its state can use. The server decides the number, so nothing here names it. The rules are the web's (`session-limit.ts` and its README); what concerns this copy:
 
 - **Sending does not change.** A refused event comes back in `rejected` with `session_event_cap`, is not sent again, and counts as contact like a heartbeat. `sync-state.ts` marks the session, and `ahood track status` says it.
 - **Likely blocked.** `project()` takes `full_since` and then has no active alert: the edit and the pass that clear one may have been refused. The alternative was to keep it with a note, but the alert puts a session under "Needs you", which asks for an action on something that may long be fixed. The check node keeps the alert as history, neither active nor cleared.

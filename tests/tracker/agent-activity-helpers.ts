@@ -12,7 +12,7 @@ export function loadFixture(name: (typeof FIXTURES)[number]): AgentActivityEvent
 }
 
 /** Deterministic PRNG so a failing shuffle is reproducible. */
-function mulberry32(seed: number): () => number {
+export function seeded(seed: number): () => number {
   let a = seed;
   return () => {
     a = (a + 0x6d2b79f5) | 0;
@@ -24,7 +24,7 @@ function mulberry32(seed: number): () => number {
 
 export function shuffled<T>(xs: readonly T[], seed: number): T[] {
   const out = [...xs];
-  const rnd = mulberry32(seed);
+  const rnd = seeded(seed);
   for (let i = out.length - 1; i > 0; i--) {
     const j = Math.floor(rnd() * (i + 1));
     [out[i], out[j]] = [out[j], out[i]];

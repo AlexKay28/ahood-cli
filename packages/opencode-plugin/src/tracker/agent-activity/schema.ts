@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/schema.ts from AlexKay28/ahood@e624a05f (decision D2, ahood#2135); no changes.
+// Verbatim copy of lib/agent-activity/schema.ts from AlexKay28/ahood@34cb7756 (decision D2, ahood#2135); no changes.
 /**
  * Normalized agent-activity event contract, schema_version 1.
  *
