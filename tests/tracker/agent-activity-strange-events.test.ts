@@ -1,4 +1,4 @@
-// Ported from AlexKay28/ahood tests/lib/agent-activity-strange-events.test.ts @34cb7756 (without the parts about web-only modules).
+// Ported from AlexKay28/ahood tests/lib/agent-activity-strange-events.test.ts @f6f0594e (without the parts about web-only modules).
 import { describe, expect, it } from "vitest";
 import { project, type SessionSummary } from "../../src/tracker/agent-activity/project.js";
 import type { AgentActivityEvent } from "../../src/tracker/agent-activity/schema.js";

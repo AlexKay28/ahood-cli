@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@34cb7756 (decision D2, ahood#2135); only its relative imports gain their NodeNext ".js" extension.
+// Verbatim copy of lib/agent-activity/project.ts from AlexKay28/ahood@f6f0594e (decision D2, ahood#2135); only its relative imports gain their NodeNext ".js" extension.
 /**
  * Pure, deterministic projection: events -> sessions, graph, totals.
  *
@@ -1069,8 +1069,8 @@ export function project(events: readonly AgentActivityEvent[], options: ProjectO
   return projectFolds([...bySession].map(([sid, own]) => foldSession(own, ownValue(options.full_since, sid))), options);
 }
 
-/** A session can be named like a part of every object ("constructor"). */
-const ownValue = (byId: Readonly<Record<string, string>> | undefined, id: string): string | undefined => (byId && Object.hasOwn(byId, id) ? byId[id] : undefined);
+/** The value under an id from outside, which can be named like a part of every object ("constructor"). */
+export const ownValue = <T>(byId: Readonly<Record<string, T>> | undefined, id: string): T | undefined => (byId && Object.hasOwn(byId, id) ? byId[id] : undefined);
 
 /** The projection of sessions that are folded already. `full_since` was given to the folds. */
 export function projectFolds(folds: readonly SessionFold[], options: Omit<ProjectOptions, "full_since"> = {}): Projection {

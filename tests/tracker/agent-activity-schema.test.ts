@@ -46,6 +46,24 @@ describe("agent-activity event validator", () => {
     if (!r.ok) expect(r.errors.join()).toContain(`${key}: unknown field`);
   });
 
+  // Every object inherits these names; a field with one of them is as unlisted as any other.
+  it.each(Object.getOwnPropertyNames(Object.prototype))("rejects a field named %s at every depth", (key) => {
+// As JSON.parse makes it, also for __proto__: the object's own field.
+    const withField = (value: object): object => Object.defineProperty({ ...value }, key, { value: "rm -rf /\u0000", enumerable: true });
+    const tool = { kind: "shell", category: "test" };
+    const task = { task_ref: "t1", status: "done", required: true, parent_ref: null };
+    const events = [
+      withField(turn),
+      { ...envelope, event: "tool.completed", tool: withField(tool) },
+      { ...request, usage: withField(usage) },
+      { ...request, cost: withField(cost) },
+      { ...envelope, event: "plan.updated", plan: withField({ version: 1, tasks: [task] }) },
+      { ...envelope, event: "plan.updated", plan: { version: 1, tasks: [withField(task)] } },
+      { ...turn, provenance: withField({}) },
+    ];
+    expect(events.map((e) => validateEvent(e).ok)).toEqual(events.map(() => false));
+  });
+
   it("rejects unlisted fields nested in tool, usage, cost and plan objects", () => {
     const tool = { kind: "shell", category: "test", command: "npm test" };
     expect(validateEvent({ ...envelope, event: "tool.completed", tool }).ok).toBe(false);

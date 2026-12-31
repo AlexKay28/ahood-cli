@@ -1,4 +1,4 @@
-// Ported from AlexKay28/ahood tests/lib/agent-activity-exact-sums.test.ts @34cb7756 (without the web-only quarter hours).
+// Ported from AlexKay28/ahood tests/lib/agent-activity-exact-sums.test.ts @f6f0594e (without the web-only quarter hours).
 import { describe, expect, it } from "vitest";
 import { addRequest, noRequests, project, totalsOfSums, type UsageAndCost } from "../../src/tracker/agent-activity/project.js";
 import type { Cost, Usage } from "../../src/tracker/agent-activity/schema.js";

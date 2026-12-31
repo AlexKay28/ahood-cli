@@ -1,4 +1,4 @@
-// Verbatim copy of lib/agent-activity/schema.ts from AlexKay28/ahood@34cb7756 (decision D2, ahood#2135); no changes.
+// Verbatim copy of lib/agent-activity/schema.ts from AlexKay28/ahood@f6f0594e (decision D2, ahood#2135); no changes.
 /**
  * Normalized agent-activity event contract, schema_version 1.
  *
@@ -406,10 +406,10 @@ function check(spec: Spec, value: unknown, path: string, errors: string[]): void
         return;
       }
       for (const key of Object.keys(value)) {
-        if (!(key in spec.fields)) errors.push(`${path}.${key}: unknown field`);
+        if (!Object.hasOwn(spec.fields, key)) errors.push(`${path}.${key}: unknown field`);
       }
       for (const [key, sub] of Object.entries(spec.fields)) {
-        if (!(key in value) && sub.t !== "optional") {
+        if (!Object.hasOwn(value, key) && sub.t !== "optional") {
           errors.push(`${path}.${key}: required`);
           continue;
         }
