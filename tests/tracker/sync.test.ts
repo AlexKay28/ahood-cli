@@ -26,7 +26,7 @@ import { connectionFile, queueDir, syncStateFile, trackerHome } from "../../src/
 import { recordEvent } from "../../src/tracker/record.js";
 import { readInflight, readSyncState, updateSyncState } from "../../src/tracker/sync-state.js";
 import { syncStatus } from "../../src/tracker/sync-status.js";
-import { MAX_BATCH_EVENTS, uploadTick } from "../../src/tracker/uploader.js";
+import { ACTIVE_WINDOW_MS, MAX_BATCH_EVENTS, uploadTick } from "../../src/tracker/uploader.js";
 import { startFakeServer, type FakeServer } from "./fake-server.js";
 import { allFiles, tempTrackerHome } from "./helpers.js";
 import { append, clockFor, iso, newRepo, syncedProject, T0, TUNING, tev } from "./sync-helpers.js";
@@ -491,7 +491,7 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
         const { projectId } = syncedProject(repo, server);
         const c = clockFor(projectId);
         expect((await status()).sync.sessions_at_limit).toBe(0);
-        expect((await status()).prose).not.toContain("limit of 20,000");
+        expect((await status()).prose).not.toContain("event limit");
         await capped(projectId, c, "sess_1");
         c.advance(15_000);
         await capped(projectId, c, "sess_1");
@@ -504,8 +504,8 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
         expect(new Set(sent).size).toBe(7);
         expect(server.connections.size).toBe(1);
         const { prose, sync } = await status();
-        expect(prose.split("\n").filter((l) => l.includes("20,000"))).toEqual([
-          "One session reached the limit of 20,000 stored events. Later events are not counted, so its totals may be too low. Start a new session to be counted in full.",
+        expect(prose.split("\n").filter((l) => l.includes("limit"))).toEqual([
+          "One session reached the event limit of the server. Later events are not counted, so its totals may be too low. Start a new session to be counted in full.",
         ]);
         expect(sync).toMatchObject({ sessions_at_limit: 1, rejected: { session_event_cap: 2 } });
       });
@@ -516,11 +516,22 @@ describe("tracker sync: uploader, connect, pause, revoke", () => {
         await capped(projectId, c, "sess_1");
         c.advance(15_000);
         await capped(projectId, c, "sess_2");
-        expect((await status()).prose).toContain("2 sessions reached the limit of 20,000 stored events. Later events are not counted, so their totals may be too low.");
+        expect((await status()).prose).toContain("2 sessions reached the event limit of the server. Later events are not counted, so their totals may be too low.");
         c.advance(15_000);
         append(projectId, tev(projectId, "session.ended", c.t), c.t);
         await c.tick();
         expect((await status()).sync).toMatchObject({ sessions_at_limit: 1, rejected: { session_event_cap: 2 } });
+      });
+
+      it("does not name a session that has been silent since: nothing it does is missed", async () => {
+        const { projectId } = syncedProject(repo, server);
+        const c = clockFor(projectId);
+        await capped(projectId, c, "sess_1");
+        const at = (ms: number) => syncStatus(consentFor(repo)!, new Date(T0 + ms))!.sessions_at_limit;
+        expect(at(ACTIVE_WINDOW_MS - 1000)).toBe(1);
+        expect(at(ACTIVE_WINDOW_MS + 1000)).toBe(0);
+        expect(at(24 * 3600_000)).toBe(0);
+        expect(readSyncState(projectId).rejected).toEqual({ session_event_cap: 1 });
       });
 
       it("another refusal, or a record without a usable index, marks no session", async () => {

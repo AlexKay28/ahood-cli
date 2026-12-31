@@ -9,6 +9,20 @@ Releasing: add the `## <version>` section here and commit it **before** `npm ver
 `preversion` hook (and the release workflow) refuse a version without one
 (`scripts/check-changelog.mjs`).
 
+## Unreleased
+
+### Changed
+
+- `ahood track status` names no number for the server's event limit, because the server decides it, and no longer
+  names a session that has been silent for more than 10 minutes (#332).
+- `ahood activity` adds costs exactly, like the web app: the order of the requests no longer shows in the last digit
+  of a total (AlexKay28/ahood#2269).
+
+### Fixed
+
+- `ahood activity` no longer fails on odd events, such as agents recorded as their own ancestors
+  (AlexKay28/ahood#2275).
+
 ## 1.0.4
 
 1.0.3 was tagged but never published to npm, so an update from 1.0.2 brings the changes of both sections.
