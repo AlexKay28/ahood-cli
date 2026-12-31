@@ -1,8 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { SUBPROCESS_TEST_TIMEOUT } from "../helpers/subprocess-timeout.js";
+
+vi.setConfig({ testTimeout: SUBPROCESS_TEST_TIMEOUT });
 
 // ahood#2139 "done when": with tracking never enabled, an upgrade starts no
 // process and writes no file. Checked on the built CLI, as a real subprocess,
